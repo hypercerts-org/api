@@ -943,7 +943,9 @@ function expectedGetBadgeAwardSql({ responseMatch, definitionMatch }) {
   const definitionVersion =
     definitionMatch === "exact" ? "AND badge.cid = award.record::jsonb->'badge'->>'cid' " : "";
   const responseVersion =
-    responseMatch === "exact" ? "AND response.record::jsonb->'badgeAward'->>'cid' = award.cid " : "";
+    responseMatch === "exact"
+      ? "AND response.record::jsonb->'badgeAward'->>'cid' = award.cid "
+      : "";
   return (
     "SELECT award.uri, award.did, award.cid, award.indexed_at::text AS indexed_at, " +
     "award.record::text AS record, badge.uri AS badge_uri, badge.cid AS badge_cid, " +
