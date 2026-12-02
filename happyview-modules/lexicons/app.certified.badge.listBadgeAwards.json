@@ -40,7 +40,7 @@
           },
           "issuedByDefinitionAuthor": {
             "type": "boolean",
-            "description": "When true, return only awards published by the account that published the referenced badge definition, the DID in the award's badge.uri: the issuer rule for membership badges. The definition's allowedIssuers is not checked; read it from badge.record. When omitted or false, no issuer filter applies."
+            "description": "When true, return only awards whose badge definition lives in the award author's own repository: badge.uri must start with at://<award author DID>/app.certified.badge.definition/. A convention for membership badges, where an organization defines and awards its own membership; the Lexicon defines no issuer rule. The definition's allowedIssuers is not read, so any other issuer it lists is excluded too. When omitted or false, no issuer filter applies."
           },
           "responseMatch": {
             "type": "string",

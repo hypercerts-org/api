@@ -411,8 +411,13 @@ export function buildChecks(get) {
       own.totalCount <= all.totalCount || near(own.totalCount, all.totalCount),
       `issuedByDefinitionAuthor counted ${own.totalCount} of ${all.totalCount} awards`,
     );
-    const foreign = own.badgeAwards.filter((a) => a.record?.badge?.uri?.split("/")[2] !== a.did);
-    expect(!foreign.length, `${foreign.length} award(s) not published by the definition's author`);
+    const foreign = own.badgeAwards.filter(
+      (a) => !a.record?.badge?.uri?.startsWith(`at://${a.did}/app.certified.badge.definition/`),
+    );
+    expect(
+      !foreign.length,
+      `${foreign.length} award(s) whose definition is not in the issuer's repo`,
+    );
     // Matching by URI drops the CID condition, so it can only answer more awards.
     const exact = await getOk(LB, { limit: 1, includeTotal: "true", responses: "unanswered" });
     const byUri = await membership({ limit: 1, responses: "unanswered", responseMatch: "uri" });

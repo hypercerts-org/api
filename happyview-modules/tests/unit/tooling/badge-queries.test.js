@@ -749,8 +749,10 @@ assert(sql:find("badge.record::jsonb->>'badgeType' IN", 1, true))
 assert(sql:find("AND badge.uri = award.record::jsonb->'badge'->>'uri' LEFT JOIN LATERAL", 1, true),
   'the definition is joined by URI alone')
 assert(not sql:find("badge.cid = award.record::jsonb->'badge'->>'cid'", 1, true))
-assert(sql:find("split_part(award.record::jsonb->'badge'->>'uri', '/', 3) = award.did", 1, true),
-  'only awards published by the definition author')
+assert(sql:find("starts_with(award.record::jsonb->'badge'->>'uri', 'at://' || award.did || " ..
+  "'/app.certified.badge.definition/')", 1, true),
+  'only awards whose definition lives in the issuer repository, by exact prefix')
+assert(not sql:find(" LIKE ", 1, true), 'DIDs may contain _ and %, so no LIKE pattern')
 assert(sql:find("response.did = CASE WHEN", 1, true), 'only the subject can answer')
 assert(sql:find("response.record::jsonb->'badgeAward'->>'uri' = award.uri", 1, true))
 assert(not sql:find("response.record::jsonb->'badgeAward'->>'cid'", 1, true), 'uri matching ignores the award CID')
@@ -778,7 +780,7 @@ end
 local default_sql = run({})
 assert(default_sql:find("response.record::jsonb->'badgeAward'->>'cid' = award.cid", 1, true))
 assert(default_sql:find("AND badge.cid = award.record::jsonb->'badge'->>'cid' ", 1, true))
-assert(not default_sql:find("split_part(award.record::jsonb->'badge'", 1, true))
+assert(not default_sql:find("starts_with(", 1, true))
 for _, explicit in ipairs(${lua(params)}) do
   assert(run(explicit) == default_sql, 'explicit defaults leave the query unchanged')
 end

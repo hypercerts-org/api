@@ -262,6 +262,8 @@ test("listBadgeAwards returns the full feed with exact-version and actor-sidecar
       canonicalRecords.awardMembership.uri,
       canonicalRecords.awardMembershipEnded.uri,
       canonicalRecords.awardMembershipImpostor.uri,
+      canonicalRecords.awardMembershipAuthorityOnly.uri,
+      canonicalRecords.awardMembershipOtherScheme.uri,
     ],
   );
   const awardA = body.badgeAwards.find(({ uri }) => uri === canonicalRecords.awardA.uri);
@@ -411,7 +413,7 @@ test("listBadgeAwards combines discriminating filters and traverses ties in both
 test("listBadgeAwards totalCount counts filtered awards before cursor and limit only when requested", async () => {
   const filters = { authors: [badgeQueryDids.publisher], badgeUris: [definitionUri] };
   const counts = [
-    [{}, 9],
+    [{}, 11],
     [filters, 4],
     // awardD references an unavailable definition version, so badgeTypes excludes it.
     [{ ...filters, badgeTypes: ["certification"] }, 3],
@@ -597,6 +599,28 @@ test("listBadgeAwards reads a person's memberships: definition-author issuer, me
   assert.equal(exactUnanswered.response.status, 200, JSON.stringify(exactUnanswered.body));
   assert.deepEqual(uris(exactUnanswered.body), [canonicalRecords.awardMembershipEnded.uri]);
 
+  // Without a badge type, the issuer rule alone drops the unrelated account's award and the
+  // organization's awards whose badge.uri is not a definition in its own repository.
+  const anyType = { subjects: [badgeQueryDids.member], sortDirection: "asc" };
+  const allToMember = await requestBadgeEndpoint(endpoints.listBadgeAwards, anyType);
+  assert.equal(allToMember.response.status, 200, JSON.stringify(allToMember.body));
+  assert.deepEqual(uris(allToMember.body), [
+    canonicalRecords.awardMembership.uri,
+    canonicalRecords.awardMembershipEnded.uri,
+    canonicalRecords.awardMembershipImpostor.uri,
+    canonicalRecords.awardMembershipAuthorityOnly.uri,
+    canonicalRecords.awardMembershipOtherScheme.uri,
+  ]);
+  const issuedToMember = await requestBadgeEndpoint(endpoints.listBadgeAwards, {
+    ...anyType,
+    issuedByDefinitionAuthor: true,
+  });
+  assert.equal(issuedToMember.response.status, 200, JSON.stringify(issuedToMember.body));
+  assert.deepEqual(uris(issuedToMember.body), [
+    canonicalRecords.awardMembership.uri,
+    canonicalRecords.awardMembershipEnded.uri,
+  ]);
+
   // The issuer rule needs no badge type or indexed definition and leaves self-published awards of other
   // types alone; the definition join alone never filters.
   for (const definitionMatch of ["exact", "uri"]) {
@@ -611,10 +635,15 @@ test("listBadgeAwards reads a person's memberships: definition-author issuer, me
     assert.equal(ownAwards.body.totalCount, 7, definitionMatch);
     assert.ok(
       ownAwards.body.badgeAwards.every(({ did, record }) =>
-        record.badge.uri.startsWith(`at://${did}/`),
+        record.badge.uri.startsWith(`at://${did}/app.certified.badge.definition/`),
       ),
     );
-    for (const excluded of ["awardOtherAuthor", "awardMembershipImpostor"]) {
+    for (const excluded of [
+      "awardOtherAuthor",
+      "awardMembershipImpostor",
+      "awardMembershipAuthorityOnly",
+      "awardMembershipOtherScheme",
+    ]) {
       assert.ok(!uris(ownAwards.body).includes(canonicalRecords[excluded].uri), excluded);
     }
   }

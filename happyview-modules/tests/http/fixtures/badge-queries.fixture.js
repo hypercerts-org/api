@@ -178,6 +178,40 @@ const awardMembershipImpostor = record(
     createdAt: "2025-03-07T00:00:00.000Z",
   },
 );
+// Awards by the organization whose badge.uri names its repository but no definition in it: the issuer
+// filter needs the exact at://<issuer>/app.certified.badge.definition/ prefix, not just the authority.
+const awardMembershipAuthorityOnly = record(
+  collections.award,
+  organization,
+  "query-award-membership-authority-only",
+  {
+    badge: { uri: `at://${organization}`, cid: definitionCids.definitionMembership },
+    subject: memberSubject,
+    createdAt: "2025-03-08T00:00:00.000Z",
+  },
+);
+const awardMembershipOtherScheme = record(
+  collections.award,
+  organization,
+  "query-award-membership-other-scheme",
+  {
+    badge: {
+      uri: `https://${organization}/${collections.definition}/query-badge-membership`,
+      cid: definitionCids.definitionMembership,
+    },
+    subject: memberSubject,
+    createdAt: "2025-03-09T00:00:00.000Z",
+  },
+);
+
+// The ended award as the member accepted it, before validUntil was set.
+const { awardMembershipBeforeEnd } = await cidsFor({
+  awardMembershipBeforeEnd: {
+    record: Object.fromEntries(
+      Object.entries(awardMembershipEnded.record).filter(([key]) => key !== "validUntil"),
+    ),
+  },
+});
 
 const awardCids = await cidsFor({
   awardA,
@@ -189,6 +223,8 @@ const awardCids = await cidsFor({
   awardMembership,
   awardMembershipEnded,
   awardMembershipImpostor,
+  awardMembershipAuthorityOnly,
+  awardMembershipOtherScheme,
 });
 const response = (
   did,
@@ -308,7 +344,7 @@ const responses = {
     badgeQueryDids.member,
     "query-response-membership-before-end",
     awardMembershipEnded,
-    "bafyre-membership-before-end",
+    awardMembershipBeforeEnd,
     "accepted",
   ),
   // The newest response to the ended award, but the organization cannot answer for the member.
@@ -357,6 +393,8 @@ export const canonicalRecords = {
   awardMembership,
   awardMembershipEnded,
   awardMembershipImpostor,
+  awardMembershipAuthorityOnly,
+  awardMembershipOtherScheme,
   ...responses,
   ...actors,
 };

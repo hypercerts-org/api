@@ -207,8 +207,10 @@ local function list_badge_awards(filters, limit, cursor, direction, include_tota
     add_filter(where, values, "badge.record::jsonb->>'badgeType'", filters.badge_types)
   end
   if filters.issued_by_definition_author then
-    -- The definition's author is the account in the award's badge.uri; this needs no indexed definition.
-    where[#where + 1] = "split_part(award.record::jsonb->'badge'->>'uri', '/', 3) = award.did"
+    -- The badge's definition lives in the award author's own repository. An exact prefix test, so a
+    -- malformed badge.uri cannot pass and needs no indexed definition; not LIKE, as DIDs may contain _ and %.
+    where[#where + 1] = "starts_with(award.record::jsonb->'badge'->>'uri', 'at://' || award.did || '/" ..
+      DEFINITION .. "/')"
   end
   local responses = filters.responses
   if responses then
