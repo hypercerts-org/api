@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { genericInvariants, installedQueryIds } from "../../../tooling/smoke.js";
-import { SMOKE_CASES, SmokeFailure } from "../../../tooling/smoke-cases.js";
+import { checkRecipientResponse, SMOKE_CASES, SmokeFailure } from "../../../tooling/smoke-cases.js";
 import {
   assertReadOnlyRequest,
   createHttpClient,
@@ -170,6 +170,46 @@ test("single-DID getProfile and getOrganization still send one actor", () => {
     {
       actor: "did:plc:a",
     },
+  );
+});
+
+test("getBadgeAward smoke checks that the recipient response is the subject's answer to that award", () => {
+  const getCase = SMOKE_CASES["app.certified.badge.getBadgeAward"];
+  assert.equal(getCase.check, checkRecipientResponse);
+  assert.deepEqual(getCase.params({ badgeAward: "at://did:plc:org/app.certified.badge.award/a" }), {
+    uri: "at://did:plc:org/app.certified.badge.award/a",
+  });
+  const uri = "at://did:plc:org/app.certified.badge.award/a";
+  const answer = (did, awardUri = uri, status = "accepted") => ({
+    did,
+    record: { badgeAward: { uri: awardUri, cid: "bafy-old" }, response: status },
+  });
+  const award = (subject, recipientResponse, responseStatus = "accepted") => ({
+    badgeAward: { uri, record: { subject }, recipientResponse, responseStatus },
+  });
+  const member = "did:plc:member";
+  const didSubject = { $type: "app.certified.defs#did", did: member };
+  const recordSubject = { uri: `at://${member}/org.hypercerts.claim.activity/x`, cid: "bafy" };
+
+  assert.deepEqual(checkRecipientResponse(award(didSubject, answer(member))), []);
+  assert.deepEqual(checkRecipientResponse(award(member, answer(member))), []);
+  assert.deepEqual(checkRecipientResponse(award(recordSubject, answer(member))), []);
+  assert.deepEqual(checkRecipientResponse(award(didSubject, null, "unanswered")), []);
+  assert.match(
+    checkRecipientResponse(award(didSubject, answer("did:plc:other"))).join(),
+    /not the award subject/,
+  );
+  assert.match(
+    checkRecipientResponse(award(didSubject, answer(member, `${uri}x`))).join(),
+    /does not name this award/,
+  );
+  assert.match(
+    checkRecipientResponse(award(didSubject, answer(member), "rejected")).join(),
+    /does not match/,
+  );
+  assert.match(
+    checkRecipientResponse(award(didSubject, null)).join(),
+    /without a recipientResponse/,
   );
 });
 

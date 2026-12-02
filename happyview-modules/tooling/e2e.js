@@ -395,6 +395,34 @@ export function buildChecks(get) {
     return expectConsistentWalk(w, (a) => a.uri, "responses=rejected");
   });
 
+  check("listBadgeAwards: membership filters narrow as declared", async () => {
+    // This job runs from main against every environment; one deployed before these parameters
+    // rejects them as unknown, which is not a failure of the deployed release.
+    const membership = async (params) => {
+      const res = await get(LB, { limit: 100, includeTotal: "true", ...params });
+      if (res.status !== 200 && /unknown query parameter/.test(String(res.json?.message)))
+        throw new Skip("deployment predates issuedByDefinitionAuthor and responseMatch");
+      expect(res.status === 200, `${LB} returned HTTP ${res.status}`);
+      return res.json;
+    };
+    const all = await getOk(LB, { limit: 1, includeTotal: "true" });
+    const own = await membership({ issuedByDefinitionAuthor: "true" });
+    expect(
+      own.totalCount <= all.totalCount || near(own.totalCount, all.totalCount),
+      `issuedByDefinitionAuthor counted ${own.totalCount} of ${all.totalCount} awards`,
+    );
+    const foreign = own.badgeAwards.filter((a) => a.record?.badge?.uri?.split("/")[2] !== a.did);
+    expect(!foreign.length, `${foreign.length} award(s) not published by the definition's author`);
+    // Matching by URI drops the CID condition, so it can only answer more awards.
+    const exact = await getOk(LB, { limit: 1, includeTotal: "true", responses: "unanswered" });
+    const byUri = await membership({ limit: 1, responses: "unanswered", responseMatch: "uri" });
+    expect(
+      byUri.totalCount <= exact.totalCount || near(byUri.totalCount, exact.totalCount),
+      `responseMatch=uri left ${byUri.totalCount} unanswered, exact ${exact.totalCount}`,
+    );
+    return `${own.totalCount}/${all.totalCount} by definition author; unanswered ${byUri.totalCount} by URI, ${exact.totalCount} exact`;
+  });
+
   for (const [nsid, key] of [
     ["org.hypercerts.claim.listActivities", "activities"],
     ["org.hypercerts.collection.listCollections", "collections"],

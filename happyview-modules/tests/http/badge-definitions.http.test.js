@@ -171,7 +171,7 @@ test("listBadgeDefinitions paginates createdAt ties by URI without repeats or om
   assert.equal(sixth.response.status, 200, JSON.stringify(sixth.body));
   assert.deepEqual(
     sixth.body.badgeDefinitions.map(({ uri }) => uri),
-    [canonicalRecords.definitionUnlisted.uri],
+    [canonicalRecords.definitionUnlisted.uri, canonicalRecords.definitionMembership.uri],
   );
   assert.equal(Object.hasOwn(sixth.body, "cursor"), false);
 });

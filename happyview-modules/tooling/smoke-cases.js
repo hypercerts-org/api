@@ -142,6 +142,36 @@ function checkActorProjection(actor, did, { handleAllowed }) {
   return errors;
 }
 
+/** DID of the account a badge award is for: a DID subject, or the repository of a record subject. */
+function awardSubjectDid(record) {
+  const subject = record?.subject;
+  if (typeof subject === "string") return subject;
+  if (typeof subject?.did === "string") return subject.did;
+  return typeof subject?.uri === "string" ? subject.uri.split("/")[2] : undefined;
+}
+
+/**
+ * The derived response is the award subject's own answer to this award: consent read by membership
+ * profiles. Holds for every responseMatch, so the check needs no parameter a deployment may predate.
+ * @param {any} json
+ */
+export function checkRecipientResponse(json) {
+  const award = json.badgeAward;
+  const response = award?.recipientResponse;
+  if (!response)
+    return award?.responseStatus === "unanswered"
+      ? []
+      : [`responseStatus ${award?.responseStatus} without a recipientResponse`];
+  const errors = [];
+  if (response.did !== awardSubjectDid(award.record))
+    errors.push(`recipientResponse is written by ${response.did}, not the award subject`);
+  if (response.record?.badgeAward?.uri !== award.uri)
+    errors.push("recipientResponse does not name this award");
+  if (award.responseStatus !== response.record?.response)
+    errors.push("responseStatus does not match recipientResponse");
+  return errors;
+}
+
 /** @type {Record<string, SmokeCase>} */
 export const SMOKE_CASES = {
   // ---- phase 1: lists that need no input ----
@@ -201,7 +231,7 @@ export const SMOKE_CASES = {
   [`${NS.workscope}.listWorkscopeTags`]: listCase("workscopeTags", "workscopeTag"),
 
   // ---- phase 2: get by URI ----
-  [`${NS.badge}.getBadgeAward`]: getByUri("badgeAward"),
+  [`${NS.badge}.getBadgeAward`]: { ...getByUri("badgeAward"), check: checkRecipientResponse },
   [`${NS.badge}.getBadgeDefinition`]: getByUri("badgeDefinition"),
   [`${NS.badge}.getBadgeResponse`]: getByUri("badgeResponse"),
   [`${NS.link}.getEvmLink`]: getByUri("evmLink"),

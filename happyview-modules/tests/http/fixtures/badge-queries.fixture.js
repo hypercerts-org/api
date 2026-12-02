@@ -15,7 +15,12 @@ export const badgeQueryDids = {
   unlistedAuthor: "did:web:badge-query-unlisted-author.invalid",
   recipient: "did:web:badge-query-recipient.invalid",
   recordRecipient: "did:web:badge-query-record-recipient.invalid",
+  member: "did:web:badge-query-member.invalid",
 };
+
+// Membership (TECH-959): the partner organization publishes a `membership` definition and its awards;
+// the member consents in their own repository.
+const organization = badgeQueryDids.partner;
 
 const definitionCreatedAt = "2025-03-01T00:00:00.000Z";
 const awardCreatedAt = "2025-03-02T00:00:00.000Z";
@@ -69,6 +74,12 @@ const definitions = {
       createdAt: "2025-03-03T00:00:00.000Z",
     },
   ),
+  definitionMembership: record(collections.definition, organization, "query-badge-membership", {
+    title: "Cedar Partner Member",
+    badgeType: "membership",
+    allowedIssuers: [{ $type: "app.certified.defs#did", did: organization }],
+    createdAt: "2025-03-05T00:00:00.000Z",
+  }),
 };
 
 async function cidsFor(records) {
@@ -123,7 +134,55 @@ const awardOtherAuthor = record(
   },
 );
 
-const awardCids = await cidsFor({ awardA, awardB, awardC, awardD, awardPartner, awardOtherAuthor });
+const memberSubject = { $type: "app.certified.defs#did", did: badgeQueryDids.member };
+const membershipBadge = {
+  uri: definitions.definitionMembership.uri,
+  cid: definitionCids.definitionMembership,
+};
+const awardMembership = record(collections.award, organization, "query-award-membership", {
+  badge: membershipBadge,
+  subject: memberSubject,
+  note: "Treasurer",
+  validFrom: "2024-01-01T00:00:00.000Z",
+  createdAt: "2025-03-05T00:00:00.000Z",
+});
+// Ended by setting validUntil after the member accepted, so the award's CID changed.
+const awardMembershipEnded = record(
+  collections.award,
+  organization,
+  "query-award-membership-ended",
+  {
+    badge: membershipBadge,
+    subject: memberSubject,
+    note: "Secretary",
+    validFrom: "2023-01-01T00:00:00.000Z",
+    validUntil: "2024-06-01T00:00:00.000Z",
+    createdAt: "2025-03-06T00:00:00.000Z",
+  },
+);
+// An unrelated account awarding the organization's membership badge.
+const awardMembershipImpostor = record(
+  collections.award,
+  badgeQueryDids.publisher,
+  "query-award-membership-impostor",
+  {
+    badge: membershipBadge,
+    subject: memberSubject,
+    createdAt: "2025-03-07T00:00:00.000Z",
+  },
+);
+
+const awardCids = await cidsFor({
+  awardA,
+  awardB,
+  awardC,
+  awardD,
+  awardPartner,
+  awardOtherAuthor,
+  awardMembership,
+  awardMembershipEnded,
+  awardMembershipImpostor,
+});
 const response = (
   did,
   rkey,
@@ -231,6 +290,37 @@ const responses = {
     awardCids.awardC,
     "accepted",
   ),
+  responseMembership: response(
+    badgeQueryDids.member,
+    "query-response-membership",
+    awardMembership,
+    awardCids.awardMembership,
+    "accepted",
+  ),
+  responseMembershipBeforeEnd: response(
+    badgeQueryDids.member,
+    "query-response-membership-before-end",
+    awardMembershipEnded,
+    "bafyre-membership-before-end",
+    "accepted",
+  ),
+  // The newest response to the ended award, but the organization cannot answer for the member.
+  responseMembershipByOrganization: response(
+    organization,
+    "query-response-membership-by-organization",
+    awardMembershipEnded,
+    awardCids.awardMembershipEnded,
+    "rejected",
+    responseCreatedAt,
+    "2025-04-07T00:00:00.000Z",
+  ),
+  responseMembershipImpostor: response(
+    badgeQueryDids.member,
+    "query-response-membership-impostor",
+    awardMembershipImpostor,
+    awardCids.awardMembershipImpostor,
+    "accepted",
+  ),
 };
 
 const actors = {
@@ -257,6 +347,9 @@ export const canonicalRecords = {
   awardD,
   awardPartner,
   awardOtherAuthor,
+  awardMembership,
+  awardMembershipEnded,
+  awardMembershipImpostor,
   ...responses,
   ...actors,
 };
