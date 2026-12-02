@@ -172,6 +172,27 @@ export function checkRecipientResponse(json) {
   return errors;
 }
 
+/**
+ * The joined definition is the version the award names, by URI and CID, or null when that version is not
+ * indexed. That is the default definitionMatch, which smoke uses so it needs no parameter a deployment may
+ * predate.
+ * @param {any} json
+ */
+export function checkAwardDefinition(json) {
+  const award = json.badgeAward;
+  const badge = award?.badge;
+  if (!badge) return [];
+  const named = award.record?.badge;
+  if (badge.uri !== named?.uri) return ["badge is not the definition the award names"];
+  if (badge.cid !== named?.cid) return ["badge is not the definition version the award names"];
+  return [];
+}
+
+/** @param {any} json */
+export function checkBadgeAward(json) {
+  return [...checkRecipientResponse(json), ...checkAwardDefinition(json)];
+}
+
 /** @type {Record<string, SmokeCase>} */
 export const SMOKE_CASES = {
   // ---- phase 1: lists that need no input ----
@@ -231,7 +252,7 @@ export const SMOKE_CASES = {
   [`${NS.workscope}.listWorkscopeTags`]: listCase("workscopeTags", "workscopeTag"),
 
   // ---- phase 2: get by URI ----
-  [`${NS.badge}.getBadgeAward`]: { ...getByUri("badgeAward"), check: checkRecipientResponse },
+  [`${NS.badge}.getBadgeAward`]: { ...getByUri("badgeAward"), check: checkBadgeAward },
   [`${NS.badge}.getBadgeDefinition`]: getByUri("badgeDefinition"),
   [`${NS.badge}.getBadgeResponse`]: getByUri("badgeResponse"),
   [`${NS.link}.getEvmLink`]: getByUri("evmLink"),

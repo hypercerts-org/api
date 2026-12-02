@@ -23,7 +23,7 @@
           "badgeTypes": {
             "type": "array",
             "maxLength": 100,
-            "description": "Exact badgeType values from the referenced definition version.",
+            "description": "Exact badgeType values from the referenced definition: the version the award names, or its latest indexed version with definitionMatch=uri.",
             "items": { "type": "string", "maxLength": 100 }
           },
           "subjects": {
@@ -46,6 +46,11 @@
             "type": "string",
             "enum": ["exact", "uri"],
             "description": "How a recipient response is matched to each award, for responseStatus, recipientResponse and the responses filter. When omitted, exact: the response's badgeAward must name this award version's URI and CID. uri matches the award URI alone, so a response survives an edit to the award, such as setting validUntil to end a membership. Only a response written by the award's subject counts either way."
+          },
+          "definitionMatch": {
+            "type": "string",
+            "enum": ["exact", "uri"],
+            "description": "How each award's badge definition is joined, for the badge field and the badgeTypes filter. When omitted, exact: the indexed definition must be the version the award's badge strongRef names, by URI and CID, so an award that names an older version has a null badge and no badgeType. uri joins the definition's latest indexed version by URI alone, so the award keeps its badge and badgeType after the definition is edited, such as a renamed group; badge.cid can then differ from record.badge.cid."
           },
           "sortDirection": {
             "type": "string",

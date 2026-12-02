@@ -415,6 +415,8 @@ test("listBadgeAwards totalCount counts filtered awards before cursor and limit 
     [filters, 4],
     // awardD references an unavailable definition version, so badgeTypes excludes it.
     [{ ...filters, badgeTypes: ["certification"] }, 3],
+    // Joined by URI, awardD gets definition A's indexed version, so it counts again.
+    [{ ...filters, badgeTypes: ["certification"], definitionMatch: "uri" }, 4],
     [
       {
         ...filters,
@@ -497,12 +499,17 @@ test("listBadgeAwards returns InvalidRequest through the pinned runtime error re
   await assertRuntimeError(endpoints.listBadgeAwards, { responseMatch: "cid" }, "InvalidRequest");
   await assertRuntimeError(
     endpoints.listBadgeAwards,
+    { definitionMatch: "latest" },
+    "InvalidRequest",
+  );
+  await assertRuntimeError(
+    endpoints.listBadgeAwards,
     { issuedByDefinitionAuthor: "yes" },
     "InvalidRequest",
   );
 });
 
-test("listBadgeAwards reads a person's memberships: definition-author issuer, membership type and URI-matched consent", async () => {
+test("listBadgeAwards reads a person's memberships: definition-author issuer, membership type, latest definition and URI-matched consent", async () => {
   const membership = {
     subjects: [badgeQueryDids.member],
     badgeTypes: ["membership"],
@@ -510,25 +517,27 @@ test("listBadgeAwards reads a person's memberships: definition-author issuer, me
   };
   const uris = (page) => page.badgeAwards.map(({ uri }) => uri);
 
-  // Without the issuer rule an unrelated account's award of the badge is listed, and by default the
-  // member's consent to the award before it was ended no longer counts.
+  // By default the current membership is missing: it names the definition version from before the group
+  // was renamed, which is no longer indexed, so it has no badgeType. An unrelated account's award of the
+  // badge is listed, and the member's consent to the ended award, given before it was ended, does not count.
   const unfiltered = await requestBadgeEndpoint(endpoints.listBadgeAwards, membership);
   assert.equal(unfiltered.response.status, 200, JSON.stringify(unfiltered.body));
   assert.deepEqual(uris(unfiltered.body), [
-    canonicalRecords.awardMembership.uri,
     canonicalRecords.awardMembershipEnded.uri,
     canonicalRecords.awardMembershipImpostor.uri,
   ]);
   assert.deepEqual(
     unfiltered.body.badgeAwards.map(({ responseStatus }) => responseStatus),
-    ["accepted", "unanswered", "accepted"],
+    ["unanswered", "accepted"],
   );
 
-  const { response, body } = await requestBadgeEndpoint(endpoints.listBadgeAwards, {
+  const read = {
     ...membership,
     issuedByDefinitionAuthor: true,
     responseMatch: "uri",
-  });
+    definitionMatch: "uri",
+  };
+  const { response, body } = await requestBadgeEndpoint(endpoints.listBadgeAwards, read);
   assert.equal(response.status, 200, JSON.stringify(body));
   assert.deepEqual(uris(body), [
     canonicalRecords.awardMembership.uri,
@@ -540,12 +549,18 @@ test("listBadgeAwards reads a person's memberships: definition-author issuer, me
     assert.equal(award.author.did, badgeQueryDids.partner);
     assert.equal(award.author.organization.record.visibility, "public");
     assert.equal(award.badge.uri, canonicalRecords.definitionMembership.uri);
+    assert.equal(award.badge.cid, canonicalCids.definitionMembership);
     assert.equal(award.badge.did, badgeQueryDids.partner);
     assert.deepEqual(award.badge.record, canonicalRecords.definitionMembership.record);
     assert.equal(award.responseStatus, "accepted");
     assert.equal(award.recipientResponse.did, badgeQueryDids.member);
   }
   assert.deepEqual(current.record, canonicalRecords.awardMembership.record);
+  assert.notEqual(
+    current.record.badge.cid,
+    current.badge.cid,
+    "the renamed definition, not the named one",
+  );
   assert.equal(current.record.note, "Treasurer");
   assert.equal(current.record.validFrom, "2024-01-01T00:00:00.000Z");
   assert.equal(Object.hasOwn(current.record, "validUntil"), false);
@@ -557,15 +572,22 @@ test("listBadgeAwards reads a person's memberships: definition-author issuer, me
   assert.notEqual(ended.recipientResponse.record.badgeAward.cid, ended.cid);
 
   const accepted = await requestBadgeEndpoint(endpoints.listBadgeAwards, {
-    ...membership,
-    issuedByDefinitionAuthor: true,
-    responseMatch: "uri",
+    ...read,
     responses: ["accepted"],
     includeTotal: true,
   });
   assert.equal(accepted.response.status, 200, JSON.stringify(accepted.body));
   assert.deepEqual(uris(accepted.body), uris(body));
   assert.equal(accepted.body.totalCount, 2);
+
+  // Without definitionMatch=uri the rename hides the current membership.
+  const exactDefinition = await requestBadgeEndpoint(endpoints.listBadgeAwards, {
+    ...membership,
+    issuedByDefinitionAuthor: true,
+    responseMatch: "uri",
+  });
+  assert.equal(exactDefinition.response.status, 200, JSON.stringify(exactDefinition.body));
+  assert.deepEqual(uris(exactDefinition.body), [canonicalRecords.awardMembershipEnded.uri]);
 
   const exactUnanswered = await requestBadgeEndpoint(endpoints.listBadgeAwards, {
     ...membership,
@@ -575,27 +597,32 @@ test("listBadgeAwards reads a person's memberships: definition-author issuer, me
   assert.equal(exactUnanswered.response.status, 200, JSON.stringify(exactUnanswered.body));
   assert.deepEqual(uris(exactUnanswered.body), [canonicalRecords.awardMembershipEnded.uri]);
 
-  // The issuer rule needs no badge type and leaves self-published awards of other types alone.
-  const ownAwards = await requestBadgeEndpoint(endpoints.listBadgeAwards, {
-    authors: [badgeQueryDids.publisher, badgeQueryDids.partner],
-    issuedByDefinitionAuthor: true,
-    includeTotal: true,
-    limit: 100,
-  });
-  assert.equal(ownAwards.response.status, 200, JSON.stringify(ownAwards.body));
-  assert.equal(ownAwards.body.totalCount, 7);
-  assert.ok(
-    ownAwards.body.badgeAwards.every(({ did, record }) =>
-      record.badge.uri.startsWith(`at://${did}/`),
-    ),
-  );
-  for (const excluded of ["awardOtherAuthor", "awardMembershipImpostor"]) {
-    assert.ok(!uris(ownAwards.body).includes(canonicalRecords[excluded].uri), excluded);
+  // The issuer rule needs no badge type or indexed definition and leaves self-published awards of other
+  // types alone; the definition join alone never filters.
+  for (const definitionMatch of ["exact", "uri"]) {
+    const ownAwards = await requestBadgeEndpoint(endpoints.listBadgeAwards, {
+      authors: [badgeQueryDids.publisher, badgeQueryDids.partner],
+      issuedByDefinitionAuthor: true,
+      definitionMatch,
+      includeTotal: true,
+      limit: 100,
+    });
+    assert.equal(ownAwards.response.status, 200, JSON.stringify(ownAwards.body));
+    assert.equal(ownAwards.body.totalCount, 7, definitionMatch);
+    assert.ok(
+      ownAwards.body.badgeAwards.every(({ did, record }) =>
+        record.badge.uri.startsWith(`at://${did}/`),
+      ),
+    );
+    for (const excluded of ["awardOtherAuthor", "awardMembershipImpostor"]) {
+      assert.ok(!uris(ownAwards.body).includes(canonicalRecords[excluded].uri), excluded);
+    }
   }
 
   for (const explicitDefaults of [
     { issuedByDefinitionAuthor: false },
     { responseMatch: "exact" },
+    { definitionMatch: "exact" },
   ]) {
     const explicit = await requestBadgeEndpoint(endpoints.listBadgeAwards, {
       ...membership,
@@ -626,6 +653,33 @@ test("getBadgeAward matches the member's consent by award URI only with response
   await assertRuntimeError(
     endpoints.getBadgeAward,
     { uri, responseMatch: "latest" },
+    "InvalidRequest",
+  );
+});
+
+test("getBadgeAward joins a renamed definition's latest version only with definitionMatch=uri", async () => {
+  const uri = canonicalRecords.awardMembership.uri;
+  const exact = await requestBadgeEndpoint(endpoints.getBadgeAward, { uri });
+  assert.equal(exact.response.status, 200, JSON.stringify(exact.body));
+  assert.equal(exact.body.badgeAward.badge, null);
+  assert.equal(exact.body.badgeAward.responseStatus, "accepted");
+
+  const latest = await requestBadgeEndpoint(endpoints.getBadgeAward, {
+    uri,
+    definitionMatch: "uri",
+  });
+  assert.equal(latest.response.status, 200, JSON.stringify(latest.body));
+  const { badgeAward } = latest.body;
+  assert.equal(badgeAward.badge.uri, canonicalRecords.definitionMembership.uri);
+  assert.equal(badgeAward.badge.cid, canonicalCids.definitionMembership);
+  assert.notEqual(badgeAward.record.badge.cid, badgeAward.badge.cid);
+  assert.deepEqual(badgeAward.badge.record, canonicalRecords.definitionMembership.record);
+  assert.equal(badgeAward.responseStatus, "accepted");
+  assert.equal(badgeAward.recipientResponse.uri, canonicalRecords.responseMembership.uri);
+
+  await assertRuntimeError(
+    endpoints.getBadgeAward,
+    { uri, definitionMatch: "latest" },
     "InvalidRequest",
   );
 });

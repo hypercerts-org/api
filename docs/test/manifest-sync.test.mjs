@@ -205,9 +205,9 @@ test("committed explorer operations and endpoint snapshots match the registered 
   for (const [id, expected] of [
     [
       "app.certified.badge.listBadgeAwards",
-      { issuedByDefinitionAuthor: "boolean", responseMatch: "string" },
+      { issuedByDefinitionAuthor: "boolean", responseMatch: "string", definitionMatch: "string" },
     ],
-    ["app.certified.badge.getBadgeAward", { responseMatch: "string" }],
+    ["app.certified.badge.getBadgeAward", { responseMatch: "string", definitionMatch: "string" }],
   ]) {
     const parameters = openapi.paths[`/xrpc/${id}`].get.parameters;
     for (const [name, type] of Object.entries(expected)) {
@@ -221,7 +221,7 @@ test("committed explorer operations and endpoint snapshots match the registered 
         false,
         `${id} ${name} has no default`,
       );
-      if (name === "responseMatch") assert.deepEqual(parameter.schema.enum, ["exact", "uri"]);
+      if (name.endsWith("Match")) assert.deepEqual(parameter.schema.enum, ["exact", "uri"]);
     }
   }
 

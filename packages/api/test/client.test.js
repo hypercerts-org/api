@@ -120,6 +120,7 @@ test("listBadgeAwards sends the membership parameters only when they are set", a
     badgeTypes: ["membership"],
     issuedByDefinitionAuthor: true,
     responseMatch: "uri",
+    definitionMatch: "uri",
     responses: ["accepted"],
   });
 
@@ -127,9 +128,11 @@ test("listBadgeAwards sends the membership parameters only when they are set", a
   const [plain, membership] = requests.map(({ searchParams }) => searchParams);
   assert.equal(plain?.has("issuedByDefinitionAuthor"), false);
   assert.equal(plain?.has("responseMatch"), false);
+  assert.equal(plain?.has("definitionMatch"), false);
   assert.deepEqual(membership?.getAll("subjects"), ["did:plc:abc123"]);
   assert.deepEqual(membership?.getAll("badgeTypes"), ["membership"]);
   assert.equal(membership?.get("issuedByDefinitionAuthor"), "true");
   assert.equal(membership?.get("responseMatch"), "uri");
+  assert.equal(membership?.get("definitionMatch"), "uri");
   assert.deepEqual(membership?.getAll("responses"), ["accepted"]);
 });

@@ -14,7 +14,7 @@ type $nsid = typeof $nsid;
 
 export { $nsid };
 
-export const $params = /*#__PURE__*/ l.params({"uri":/*#__PURE__*/ l.string({"format":"at-uri"}),"responseMatch":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.enum(["exact","uri"]))});
+export const $params = /*#__PURE__*/ l.params({"uri":/*#__PURE__*/ l.string({"format":"at-uri"}),"responseMatch":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.enum(["exact","uri"])),"definitionMatch":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.enum(["exact","uri"]))});
 
 export type $Params = l.InferOutput<typeof $params>;
 
@@ -42,12 +42,12 @@ const output = /*#__PURE__*/ l.typedObject<Output>($nsid, "output", /*#__PURE__*
 
 export { output };
 
-/** Exact indexed badge-definition version referenced by the award. */
+/** Indexed badge-definition record referenced by the award: the exact version it names, or its latest indexed version with definitionMatch=uri. */
 type BadgeDefinitionRecordView = { $type?: "app.certified.badge.getBadgeAward#badgeDefinitionRecordView";"uri":l.AtUriString;"cid":l.CidString;"indexedAt":l.DatetimeString | null;"did":l.DidString;"record":BadgeDefinition.Main };
 
 export type { BadgeDefinitionRecordView };
 
-/** Exact indexed badge-definition version referenced by the award. */
+/** Indexed badge-definition record referenced by the award: the exact version it names, or its latest indexed version with definitionMatch=uri. */
 const badgeDefinitionRecordView = /*#__PURE__*/ l.typedObject<BadgeDefinitionRecordView>($nsid, "badgeDefinitionRecordView", /*#__PURE__*/ l.object({"uri":/*#__PURE__*/ l.string({"format":"at-uri"}),"cid":/*#__PURE__*/ l.string({"format":"cid"}),"indexedAt":/*#__PURE__*/ l.nullable(/*#__PURE__*/ l.string({"format":"datetime"})),"did":/*#__PURE__*/ l.string({"format":"did"}),"record":/*#__PURE__*/ l.ref<BadgeDefinition.Main>((() => BadgeDefinition.main) as any)}));
 
 export { badgeDefinitionRecordView };
@@ -62,11 +62,11 @@ const badgeResponseRecordView = /*#__PURE__*/ l.typedObject<BadgeResponseRecordV
 
 export { badgeResponseRecordView };
 
-/** Badge award with its publisher, exact definition version, and recipient response status. */
+/** Badge award with its publisher, referenced definition, and recipient response status. */
 type BadgeAwardView = { $type?: "app.certified.badge.getBadgeAward#badgeAwardView";"uri":l.AtUriString;"cid":l.CidString;"indexedAt":l.DatetimeString | null;"did":l.DidString;"author":ApiDefs.ActorView;"record":BadgeAward.Main;
 
   /**
-   * The referenced definition version, or null when it is unavailable.
+   * The referenced definition, or null when it is unavailable: by default when the exact version the award names is not indexed.
    */
   "badge":BadgeDefinitionRecordView | null;
 
@@ -82,7 +82,7 @@ type BadgeAwardView = { $type?: "app.certified.badge.getBadgeAward#badgeAwardVie
 
 export type { BadgeAwardView };
 
-/** Badge award with its publisher, exact definition version, and recipient response status. */
+/** Badge award with its publisher, referenced definition, and recipient response status. */
 const badgeAwardView = /*#__PURE__*/ l.typedObject<BadgeAwardView>($nsid, "badgeAwardView", /*#__PURE__*/ l.object({"uri":/*#__PURE__*/ l.string({"format":"at-uri"}),"cid":/*#__PURE__*/ l.string({"format":"cid"}),"indexedAt":/*#__PURE__*/ l.nullable(/*#__PURE__*/ l.string({"format":"datetime"})),"did":/*#__PURE__*/ l.string({"format":"did"}),"author":/*#__PURE__*/ l.ref<ApiDefs.ActorView>((() => ApiDefs.actorView) as any),"record":/*#__PURE__*/ l.ref<BadgeAward.Main>((() => BadgeAward.main) as any),"badge":/*#__PURE__*/ l.nullable(/*#__PURE__*/ l.ref<BadgeDefinitionRecordView>((() => badgeDefinitionRecordView) as any)),"responseStatus":/*#__PURE__*/ l.enum(["accepted","rejected","unanswered"]),"recipientResponse":/*#__PURE__*/ l.nullable(/*#__PURE__*/ l.ref<BadgeResponseRecordView>((() => badgeResponseRecordView) as any))}));
 
 export { badgeAwardView };

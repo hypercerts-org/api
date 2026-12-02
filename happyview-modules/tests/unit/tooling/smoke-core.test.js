@@ -4,7 +4,13 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { genericInvariants, installedQueryIds } from "../../../tooling/smoke.js";
-import { checkRecipientResponse, SMOKE_CASES, SmokeFailure } from "../../../tooling/smoke-cases.js";
+import {
+  checkAwardDefinition,
+  checkBadgeAward,
+  checkRecipientResponse,
+  SMOKE_CASES,
+  SmokeFailure,
+} from "../../../tooling/smoke-cases.js";
 import {
   assertReadOnlyRequest,
   createHttpClient,
@@ -175,7 +181,7 @@ test("single-DID getProfile and getOrganization still send one actor", () => {
 
 test("getBadgeAward smoke checks that the recipient response is the subject's answer to that award", () => {
   const getCase = SMOKE_CASES["app.certified.badge.getBadgeAward"];
-  assert.equal(getCase.check, checkRecipientResponse);
+  assert.equal(getCase.check, checkBadgeAward);
   assert.deepEqual(getCase.params({ badgeAward: "at://did:plc:org/app.certified.badge.award/a" }), {
     uri: "at://did:plc:org/app.certified.badge.award/a",
   });
@@ -211,6 +217,32 @@ test("getBadgeAward smoke checks that the recipient response is the subject's an
     checkRecipientResponse(award(didSubject, null)).join(),
     /without a recipientResponse/,
   );
+});
+
+test("getBadgeAward smoke checks that the joined definition is the version the award names", () => {
+  const definition = "at://did:plc:org/app.certified.badge.definition/member";
+  const award = (badge) => ({
+    badgeAward: {
+      uri: "at://did:plc:org/app.certified.badge.award/a",
+      record: { badge: { uri: definition, cid: "bafy-v1" }, subject: "did:plc:member" },
+      badge,
+      recipientResponse: null,
+      responseStatus: "unanswered",
+    },
+  });
+
+  assert.deepEqual(checkAwardDefinition(award({ uri: definition, cid: "bafy-v1" })), []);
+  assert.deepEqual(checkAwardDefinition(award(null)), [], "the named version is not indexed");
+  assert.match(
+    checkAwardDefinition(award({ uri: definition, cid: "bafy-v2" })).join(),
+    /not the definition version/,
+  );
+  assert.match(
+    checkAwardDefinition(award({ uri: `${definition}x`, cid: "bafy-v1" })).join(),
+    /not the definition the award names/,
+  );
+  assert.deepEqual(checkBadgeAward(award({ uri: definition, cid: "bafy-v1" })), []);
+  assert.equal(checkBadgeAward(award({ uri: definition, cid: "bafy-v2" })).length, 1);
 });
 
 const result = (name, status) => ({ name, status, ms: 0, detail: "" });

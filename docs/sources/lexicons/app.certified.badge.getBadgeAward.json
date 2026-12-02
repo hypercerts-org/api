@@ -23,6 +23,14 @@
               "uri"
             ],
             "description": "How the recipient response is matched to the award, for responseStatus and recipientResponse. When omitted, exact: the response's badgeAward must name this award version's URI and CID. uri matches the award URI alone, so a response survives an edit to the award, such as setting validUntil to end a membership. Only a response written by the award's subject counts either way."
+          },
+          "definitionMatch": {
+            "type": "string",
+            "enum": [
+              "exact",
+              "uri"
+            ],
+            "description": "How the award's badge definition is joined, for the badge field. When omitted, exact: the indexed definition must be the version the award's badge strongRef names, by URI and CID, so an award that names an older version has a null badge. uri joins the definition's latest indexed version by URI alone, so the award keeps its badge after the definition is edited, such as a renamed group; badge.cid can then differ from record.badge.cid."
           }
         }
       },
@@ -36,7 +44,7 @@
       "errors": [
         {
           "name": "InvalidRequest",
-          "description": "The URI is invalid or is not a badge-award AT-URI, or responseMatch is invalid."
+          "description": "The URI is invalid or is not a badge-award AT-URI, or responseMatch or definitionMatch is invalid."
         },
         {
           "name": "RecordNotFound",
@@ -62,7 +70,7 @@
     },
     "badgeDefinitionRecordView": {
       "type": "object",
-      "description": "Exact indexed badge-definition version referenced by the award.",
+      "description": "Indexed badge-definition record referenced by the award: the exact version it names, or its latest indexed version with definitionMatch=uri.",
       "required": [
         "uri",
         "cid",
@@ -134,7 +142,7 @@
     },
     "badgeAwardView": {
       "type": "object",
-      "description": "Badge award with its publisher, exact definition version, and recipient response status.",
+      "description": "Badge award with its publisher, referenced definition, and recipient response status.",
       "required": [
         "uri",
         "cid",
@@ -179,7 +187,7 @@
         "badge": {
           "type": "ref",
           "ref": "#badgeDefinitionRecordView",
-          "description": "The referenced definition version, or null when it is unavailable."
+          "description": "The referenced definition, or null when it is unavailable: by default when the exact version the award names is not indexed."
         },
         "responseStatus": {
           "type": "string",

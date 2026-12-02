@@ -760,6 +760,19 @@
                 "uri"
               ]
             }
+          },
+          {
+            "name": "definitionMatch",
+            "in": "query",
+            "required": false,
+            "description": "How the award's badge definition is joined, for the badge field. When omitted, exact: the indexed definition must be the version the award's badge strongRef names, by URI and CID, so an award that names an older version has a null badge. uri joins the definition's latest indexed version by URI alone, so the award keeps its badge after the definition is edited, such as a renamed group; badge.cid can then differ from record.badge.cid.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "exact",
+                "uri"
+              ]
+            }
           }
         ],
         "responses": {
@@ -778,7 +791,7 @@
         "x-lexicon-errors": [
           {
             "name": "InvalidRequest",
-            "description": "The URI is invalid or is not a badge-award AT-URI, or responseMatch is invalid."
+            "description": "The URI is invalid or is not a badge-award AT-URI, or responseMatch or definitionMatch is invalid."
           },
           {
             "name": "RecordNotFound",
@@ -927,7 +940,7 @@
             "name": "badgeTypes",
             "in": "query",
             "required": false,
-            "description": "Exact badgeType values from the referenced definition version.",
+            "description": "Exact badgeType values from the referenced definition: the version the award names, or its latest indexed version with definitionMatch=uri.",
             "schema": {
               "type": "array",
               "maxItems": 100,
@@ -988,6 +1001,19 @@
             "in": "query",
             "required": false,
             "description": "How a recipient response is matched to each award, for responseStatus, recipientResponse and the responses filter. When omitted, exact: the response's badgeAward must name this award version's URI and CID. uri matches the award URI alone, so a response survives an edit to the award, such as setting validUntil to end a membership. Only a response written by the award's subject counts either way.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "exact",
+                "uri"
+              ]
+            }
+          },
+          {
+            "name": "definitionMatch",
+            "in": "query",
+            "required": false,
+            "description": "How each award's badge definition is joined, for the badge field and the badgeTypes filter. When omitted, exact: the indexed definition must be the version the award's badge strongRef names, by URI and CID, so an award that names an older version has a null badge and no badgeType. uri joins the definition's latest indexed version by URI alone, so the award keeps its badge and badgeType after the definition is edited, such as a renamed group; badge.cid can then differ from record.badge.cid.",
             "schema": {
               "type": "string",
               "enum": [
@@ -5612,7 +5638,7 @@
       },
       "app.certified.badge.getBadgeAward.badgeDefinitionRecordView": {
         "type": "object",
-        "description": "Exact indexed badge-definition version referenced by the award.",
+        "description": "Indexed badge-definition record referenced by the award: the exact version it names, or its latest indexed version with definitionMatch=uri.",
         "required": [
           "uri",
           "cid",
@@ -5694,7 +5720,7 @@
       },
       "app.certified.badge.getBadgeAward.badgeAwardView": {
         "type": "object",
-        "description": "Badge award with its publisher, exact definition version, and recipient response status.",
+        "description": "Badge award with its publisher, referenced definition, and recipient response status.",
         "required": [
           "uri",
           "cid",

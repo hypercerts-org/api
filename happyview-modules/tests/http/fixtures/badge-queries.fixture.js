@@ -139,8 +139,15 @@ const membershipBadge = {
   uri: definitions.definitionMembership.uri,
   cid: definitionCids.definitionMembership,
 };
+// The definition before the group was renamed; only the renamed version is indexed.
+const { definitionMembershipBeforeRename } = await cidsFor({
+  definitionMembershipBeforeRename: {
+    record: { ...definitions.definitionMembership.record, title: "Cedar Partner Members" },
+  },
+});
+// Issued before the rename, so it names the definition version that is no longer indexed.
 const awardMembership = record(collections.award, organization, "query-award-membership", {
-  badge: membershipBadge,
+  badge: { uri: definitions.definitionMembership.uri, cid: definitionMembershipBeforeRename },
   subject: memberSubject,
   note: "Treasurer",
   validFrom: "2024-01-01T00:00:00.000Z",

@@ -662,8 +662,9 @@ assert(has(calls[1].values, '${recipient}') and has(calls[1].values, '${subjectU
 
 // The membership read (TECH-959): an organization publishes a `membership` definition and its awards in
 // its own repo; the member consents with a response in theirs. Ending a membership edits the award
-// (validUntil), which changes its CID, so the consent is matched by award URI.
-test("listBadgeAwards answers the membership read: subject DID, badge type, definition-author issuer and URI-matched consent", async () => {
+// (validUntil), which changes its CID, so the consent is matched by award URI. Renaming the group edits the
+// definition, which changes its CID, so the definition is joined by URI to its latest version.
+test("listBadgeAwards answers the membership read: subject DID, badge type, definition-author issuer, latest definition and URI-matched consent", async () => {
   const organization = "did:plc:oooooooooooooooooooooooo";
   const member = "did:plc:mmmmmmmmmmmmmmmmmmmmmmmm";
   const definitionUri = `at://${organization}/${definitionCollection}/membership`;
@@ -677,7 +678,8 @@ test("listBadgeAwards answers the membership read: subject DID, badge type, defi
     record: "membership-award",
     record_json: {
       $type: awardCollection,
-      badge: { uri: definitionUri, cid: "bafy-membership-definition" },
+      // The award names the definition version before the group was renamed.
+      badge: { uri: definitionUri, cid: "bafy-membership-definition-v1" },
       subject: { $type: "app.certified.defs#did", did: member },
       note: "Treasurer",
       validFrom: "2024-01-01T00:00:00.000Z",
@@ -685,7 +687,7 @@ test("listBadgeAwards answers the membership read: subject DID, badge type, defi
       createdAt: "2024-01-01T00:00:00.000Z",
     },
     badge_uri: definitionUri,
-    badge_cid: "bafy-membership-definition",
+    badge_cid: "bafy-membership-definition-v2",
     badge_indexed_at: indexedAt,
     badge_did: organization,
     badge_record: "membership-definition",
@@ -706,13 +708,14 @@ test("listBadgeAwards answers the membership read: subject DID, badge type, defi
       badgeTypes: "membership",
       issuedByDefinitionAuthor: "true",
       responseMatch: "uri",
+      definitionMatch: "uri",
       responses: "accepted",
     },
     queryResults: [[award], [profile], []],
     recordValues: {
       "membership-definition": {
         $type: definitionCollection,
-        title: "Member",
+        title: "Renamed Group Member",
         badgeType: "membership",
         allowedIssuers: [{ $type: "app.certified.defs#did", did: organization }],
         createdAt: "2024-01-01T00:00:00.000Z",
@@ -731,6 +734,9 @@ assert(#result.badgeAwards == 1 and result.cursor == nil)
 assert(award.did == '${organization}' and award.author.did == '${organization}', 'the issuer is the award author')
 assert(award.badge.did == '${organization}' and award.badge.record.badgeType == 'membership')
 assert(award.badge.record.allowedIssuers[1].did == '${organization}')
+assert(award.badge.record.title == 'Renamed Group Member')
+assert(award.badge.cid == 'bafy-membership-definition-v2' and award.record.badge.cid == 'bafy-membership-definition-v1',
+  'the latest definition version, not the one the award names')
 assert(award.record.badge.uri == '${definitionUri}')
 assert(award.record.note == 'Treasurer')
 assert(award.record.validFrom == '2024-01-01T00:00:00.000Z' and award.record.validUntil == '2025-01-01T00:00:00.000Z')
@@ -740,6 +746,9 @@ assert(award.author.profile.record.displayName == 'Acme Foundation')
 local sql = calls[1].sql
 assert(sql:find("award.record::jsonb->'subject'->>'did' IN", 1, true))
 assert(sql:find("badge.record::jsonb->>'badgeType' IN", 1, true))
+assert(sql:find("AND badge.uri = award.record::jsonb->'badge'->>'uri' LEFT JOIN LATERAL", 1, true),
+  'the definition is joined by URI alone')
+assert(not sql:find("badge.cid = award.record::jsonb->'badge'->>'cid'", 1, true))
 assert(sql:find("split_part(award.record::jsonb->'badge'->>'uri', '/', 3) = award.did", 1, true),
   'only awards published by the definition author')
 assert(sql:find("response.did = CASE WHEN", 1, true), 'only the subject can answer')
@@ -756,7 +765,7 @@ assert(#calls == 3, 'one award query, then one batched profile and one organizat
   });
 });
 
-test("listBadgeAwards keeps exact award-version consent and no issuer filter unless asked", async () => {
+test("listBadgeAwards keeps exact award and definition versions and no issuer filter unless asked", async () => {
   const source = await handlerSource("listBadgeAwards");
   const sqlFor = (params) => `
 local function run(next_params)
@@ -768,6 +777,7 @@ local function run(next_params)
 end
 local default_sql = run({})
 assert(default_sql:find("response.record::jsonb->'badgeAward'->>'cid' = award.cid", 1, true))
+assert(default_sql:find("AND badge.cid = award.record::jsonb->'badge'->>'cid' ", 1, true))
 assert(not default_sql:find("split_part(award.record::jsonb->'badge'", 1, true))
 for _, explicit in ipairs(${lua(params)}) do
   assert(run(explicit) == default_sql, 'explicit defaults leave the query unchanged')
@@ -779,7 +789,8 @@ end
       { issuedByDefinitionAuthor: "false" },
       { issuedByDefinitionAuthor: false },
       { responseMatch: "exact" },
-      { issuedByDefinitionAuthor: "false", responseMatch: "exact" },
+      { definitionMatch: "exact" },
+      { issuedByDefinitionAuthor: "false", responseMatch: "exact", definitionMatch: "exact" },
     ]),
   });
 
@@ -787,6 +798,8 @@ end
     [{ responseMatch: "cid" }, "InvalidRequest: responseMatch must be exact or uri"],
     [{ responseMatch: "URI" }, "InvalidRequest: responseMatch must be exact or uri"],
     [{ responseMatch: ["uri", "exact"] }, "InvalidRequest: responseMatch must occur once"],
+    [{ definitionMatch: "latest" }, "InvalidRequest: definitionMatch must be exact or uri"],
+    [{ definitionMatch: ["uri", "uri"] }, "InvalidRequest: definitionMatch must occur once"],
     [
       { issuedByDefinitionAuthor: "yes" },
       "InvalidRequest: issuedByDefinitionAuthor must be true or false",
@@ -859,12 +872,78 @@ assert(calls[1].values[2] == '${awardUri}' and #calls[1].values == 4, 'responseM
   });
 });
 
+test("getBadgeAward joins the definition's latest version by URI only when definitionMatch is uri", async () => {
+  const definitionUri = `at://${issuer}/${definitionCollection}/renamed`;
+  const awardUri = `at://${issuer}/${awardCollection}/before-rename`;
+  const row = {
+    uri: awardUri,
+    did: issuer,
+    cid: "bafy-award",
+    indexed_at: indexedAt,
+    record: "award-before-rename",
+    record_json: {
+      $type: awardCollection,
+      badge: { uri: definitionUri, cid: "bafy-definition-v1" },
+      subject: "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb",
+      createdAt: "2025-01-01T00:00:00Z",
+    },
+    badge_uri: definitionUri,
+    badge_cid: "bafy-definition-v2",
+    badge_indexed_at: indexedAt,
+    badge_did: issuer,
+    badge_record: "renamed-definition",
+  };
+  const source = await handlerSource("getBadgeAward");
+
+  runLua(source, {
+    params: { uri: awardUri, definitionMatch: "uri" },
+    queryResults: [[row], [], []],
+    recordValues: {
+      "renamed-definition": {
+        $type: definitionCollection,
+        title: "Renamed",
+        badgeType: "membership",
+      },
+    },
+    assertions: `
+assert(result.badgeAward.badge.cid == 'bafy-definition-v2' and result.badgeAward.badge.record.title == 'Renamed')
+assert(result.badgeAward.record.badge.cid == 'bafy-definition-v1')
+local sql = calls[1].sql
+assert(sql:find("AND badge.uri = award.record::jsonb->'badge'->>'uri' LEFT JOIN LATERAL", 1, true))
+assert(not sql:find("badge.cid = award.record::jsonb->'badge'->>'cid'", 1, true))
+assert(sql:find("response.record::jsonb->'badgeAward'->>'cid' = award.cid", 1, true), 'responseMatch stays exact')
+assert(#calls[1].values == 4, 'definitionMatch adds no binds')
+`,
+  });
+
+  runLua(source, {
+    params: { uri: awardUri, definitionMatch: "exact", responseMatch: "uri" },
+    queryResults: [[]],
+    expectedError: "RecordNotFound",
+    assertions: `
+local sql = calls[1].sql
+assert(sql:find("AND badge.cid = award.record::jsonb->'badge'->>'cid' ", 1, true))
+assert(not sql:find("response.record::jsonb->'badgeAward'->>'cid'", 1, true), 'the two match modes are independent')
+`,
+  });
+
+  runLua(source, {
+    params: { uri: awardUri, definitionMatch: "cid" },
+    expectedError: "InvalidRequest: definitionMatch must be exact or uri",
+    assertions: "assert(#calls == 0)",
+  });
+});
+
 test("membership parameters declare no Lexicon default, so clients send them only when set", async () => {
   // @hypercerts-org/api serializes Lexicon defaults into every request, and a server that predates a
   // parameter rejects it as unknown. A default here would break new clients against older servers.
   const expected = {
-    listBadgeAwards: { issuedByDefinitionAuthor: "boolean", responseMatch: "string" },
-    getBadgeAward: { responseMatch: "string" },
+    listBadgeAwards: {
+      issuedByDefinitionAuthor: "boolean",
+      responseMatch: "string",
+      definitionMatch: "string",
+    },
+    getBadgeAward: { responseMatch: "string", definitionMatch: "string" },
   };
   for (const [endpoint, properties] of Object.entries(expected)) {
     const lexicon = JSON.parse(
@@ -876,7 +955,7 @@ test("membership parameters declare no Lexicon default, so clients send them onl
       assert.equal(property?.type, type, `${endpoint}.${name}`);
       assert.equal(Object.hasOwn(property, "default"), false, `${endpoint}.${name} has no default`);
       assert.equal(parameters.required?.includes(name) ?? false, false);
-      if (name === "responseMatch") assert.deepEqual(property.enum, ["exact", "uri"]);
+      if (name.endsWith("Match")) assert.deepEqual(property.enum, ["exact", "uri"]);
     }
   }
 });

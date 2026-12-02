@@ -401,7 +401,7 @@ export function buildChecks(get) {
     const membership = async (params) => {
       const res = await get(LB, { limit: 100, includeTotal: "true", ...params });
       if (res.status !== 200 && /unknown query parameter/.test(String(res.json?.message)))
-        throw new Skip("deployment predates issuedByDefinitionAuthor and responseMatch");
+        throw new Skip("deployment predates the membership parameters");
       expect(res.status === 200, `${LB} returned HTTP ${res.status}`);
       return res.json;
     };
@@ -420,7 +420,17 @@ export function buildChecks(get) {
       byUri.totalCount <= exact.totalCount || near(byUri.totalCount, exact.totalCount),
       `responseMatch=uri left ${byUri.totalCount} unanswered, exact ${exact.totalCount}`,
     );
-    return `${own.totalCount}/${all.totalCount} by definition author; unanswered ${byUri.totalCount} by URI, ${exact.totalCount} exact`;
+    // Joining the definition by URI alone never filters on its own, and joins the definition named.
+    const latest = await membership({ definitionMatch: "uri" });
+    expect(
+      near(latest.totalCount, all.totalCount),
+      `definitionMatch=uri counted ${latest.totalCount} of ${all.totalCount} awards`,
+    );
+    const misjoined = latest.badgeAwards.filter(
+      (a) => a.badge && a.badge.uri !== a.record?.badge?.uri,
+    );
+    expect(!misjoined.length, `${misjoined.length} award(s) joined a definition they do not name`);
+    return `${own.totalCount}/${all.totalCount} by definition author; unanswered ${byUri.totalCount} by URI, ${exact.totalCount} exact; ${latest.totalCount} with the latest definition`;
   });
 
   for (const [nsid, key] of [

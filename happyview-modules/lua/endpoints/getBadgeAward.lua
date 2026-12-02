@@ -84,7 +84,7 @@ end
 local AWARD = "app.certified.badge.award"
 local DEFINITION = "app.certified.badge.definition"
 local RESPONSE = "app.certified.badge.response"
-local RESPONSE_MATCHES = { exact = true, uri = true }
+local MATCH_MODES = { exact = true, uri = true }
 
 local function valid_badge_award_uri(value)
   local valid, collection = valid_record_uri(value)
@@ -108,17 +108,22 @@ local function recipient_did_expression()
     "ELSE split_part(" .. subject .. "->>'uri', '/', 3) END"
 end
 
--- "exact" (the default) counts a response only when its badgeAward strongRef names this award version's
--- CID; "uri" matches the award URI alone, so a response survives an edit to the award (e.g. validUntil).
-local function parse_response_match()
-  local value = scalar(params, "responseMatch")
+-- How a strongRef is joined. "exact" (the default) needs the referenced version's CID. "uri" ignores the
+-- CID: responseMatch=uri keeps a response after an edit to the award (e.g. validUntil), and
+-- definitionMatch=uri joins the definition's latest indexed version after an edit to it (e.g. a rename).
+local function parse_match(key)
+  local value = scalar(params, key)
   if value == nil then return "exact" end
-  if not RESPONSE_MATCHES[value] then invalid("responseMatch must be exact or uri") end
+  if not MATCH_MODES[value] then invalid(key .. " must be exact or uri") end
   return value
 end
 
-local function get_badge_award(uri, response_match)
+local function get_badge_award(uri, response_match, definition_match)
   local recipient_did = recipient_did_expression()
+  local definition_version = ""
+  if definition_match == "exact" then
+    definition_version = "AND badge.cid = award.record::jsonb->'badge'->>'cid' "
+  end
   local response_version = ""
   if response_match == "exact" then
     response_version = "AND response.record::jsonb->'badgeAward'->>'cid' = award.cid "
@@ -131,8 +136,7 @@ local function get_badge_award(uri, response_match)
     "recipient_response.did AS recipient_response_did, recipient_response.record::text AS recipient_response_record " ..
     "FROM happyview_records AS award " ..
     "LEFT JOIN happyview_records AS badge ON badge.collection = $3 " ..
-    "AND badge.uri = award.record::jsonb->'badge'->>'uri' " ..
-    "AND badge.cid = award.record::jsonb->'badge'->>'cid' " ..
+    "AND badge.uri = award.record::jsonb->'badge'->>'uri' " .. definition_version ..
     "LEFT JOIN LATERAL (SELECT response.uri, response.cid, response.indexed_at, response.did, response.record " ..
     "FROM happyview_records AS response WHERE response.collection = $4 AND response.did = " .. recipient_did .. " " ..
     "AND response.record::jsonb->'badgeAward'->>'uri' = award.uri " .. response_version ..
@@ -179,12 +183,14 @@ local function get_badge_award(uri, response_match)
 end
 
 local function handle_get_badge_award()
-  keys_only(params, { uri = true, responseMatch = true })
+  keys_only(params, { uri = true, responseMatch = true, definitionMatch = true })
   local uri = scalar(params, "uri")
   if not uri or not valid_badge_award_uri(uri) then
     invalid("uri must be a full app.certified.badge.award AT-URI with a DID authority")
   end
-  return get_badge_award(uri, parse_response_match())
+  local response_match = parse_match("responseMatch")
+  local definition_match = parse_match("definitionMatch")
+  return get_badge_award(uri, response_match, definition_match)
 end
 
 function handle()
