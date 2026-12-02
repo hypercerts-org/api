@@ -201,6 +201,30 @@ test("committed explorer operations and endpoint snapshots match the registered 
   const actorView = openapi.components.schemas["org.hypercerts.api.defs.actorView"];
   assert.ok(actorView.properties.location.anyOf.some(({ type }) => type === "null"));
 
+  // Membership reads: optional, with no schema default, so the explorer and clients send them only when set.
+  for (const [id, expected] of [
+    [
+      "app.certified.badge.listBadgeAwards",
+      { issuedByDefinitionAuthor: "boolean", responseMatch: "string" },
+    ],
+    ["app.certified.badge.getBadgeAward", { responseMatch: "string" }],
+  ]) {
+    const parameters = openapi.paths[`/xrpc/${id}`].get.parameters;
+    for (const [name, type] of Object.entries(expected)) {
+      const parameter = parameters.find((entry) => entry.name === name);
+      assert.ok(parameter, `${id} documents ${name}`);
+      assert.equal(parameter.in, "query");
+      assert.equal(parameter.required, false);
+      assert.equal(parameter.schema.type, type);
+      assert.equal(
+        Object.hasOwn(parameter.schema, "default"),
+        false,
+        `${id} ${name} has no default`,
+      );
+      if (name === "responseMatch") assert.deepEqual(parameter.schema.enum, ["exact", "uri"]);
+    }
+  }
+
   for (const id of [
     "app.certified.actor.getOrganization",
     "app.certified.actor.getOrganizations",

@@ -29,6 +29,33 @@ export async function awards() {
   return badgeAwards;
 }
 
+// A person's memberships: awards to their DID from the definition's own author, with consent
+// matched by award URI so it survives the award being edited to end the membership.
+export async function memberships(did: l.DidString) {
+  const { badgeAwards } = await api.call(app.certified.badge.listBadgeAwards, {
+    subjects: [did],
+    badgeTypes: ["membership"],
+    issuedByDefinitionAuthor: true,
+    responseMatch: "uri",
+    responses: ["accepted"],
+  });
+  return badgeAwards.map((award) => ({
+    organization: award.did,
+    role: award.record.note,
+    validFrom: award.record.validFrom,
+    validUntil: award.record.validUntil,
+    status: award.responseStatus,
+  }));
+}
+
+const awardUri = "at://did:plc:abc123/app.certified.badge.award/3k2abc" as const;
+export const membershipAward = () =>
+  api.call(app.certified.badge.getBadgeAward, { uri: awardUri, responseMatch: "uri" });
+
+export const unknownResponseMatch = () =>
+  // @ts-expect-error responseMatch is exact or uri
+  api.call(app.certified.badge.getBadgeAward, { uri: awardUri, responseMatch: "cid" });
+
 export async function actorViews(did: l.DidString): Promise<org.hypercerts.api.defs.ActorView[]> {
   const { actor } = await api.call(app.certified.actor.getActor, { actor: did });
   const { actors } = await api.call(app.certified.actor.getActors, { actors: [did, did] });

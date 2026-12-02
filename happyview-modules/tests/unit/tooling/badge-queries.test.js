@@ -660,6 +660,227 @@ assert(has(calls[1].values, '${recipient}') and has(calls[1].values, '${subjectU
   });
 });
 
+// The membership read (TECH-959): an organization publishes a `membership` definition and its awards in
+// its own repo; the member consents with a response in theirs. Ending a membership edits the award
+// (validUntil), which changes its CID, so the consent is matched by award URI.
+test("listBadgeAwards answers the membership read: subject DID, badge type, definition-author issuer and URI-matched consent", async () => {
+  const organization = "did:plc:oooooooooooooooooooooooo";
+  const member = "did:plc:mmmmmmmmmmmmmmmmmmmmmmmm";
+  const definitionUri = `at://${organization}/${definitionCollection}/membership`;
+  const awardUri = `at://${organization}/${awardCollection}/member-1`;
+  const responseUri = `at://${member}/${responseCollection}/consent-1`;
+  const award = {
+    uri: awardUri,
+    did: organization,
+    cid: "bafy-award-v2",
+    indexed_at: indexedAt,
+    record: "membership-award",
+    record_json: {
+      $type: awardCollection,
+      badge: { uri: definitionUri, cid: "bafy-membership-definition" },
+      subject: { $type: "app.certified.defs#did", did: member },
+      note: "Treasurer",
+      validFrom: "2024-01-01T00:00:00.000Z",
+      validUntil: "2025-01-01T00:00:00.000Z",
+      createdAt: "2024-01-01T00:00:00.000Z",
+    },
+    badge_uri: definitionUri,
+    badge_cid: "bafy-membership-definition",
+    badge_indexed_at: indexedAt,
+    badge_did: organization,
+    badge_record: "membership-definition",
+    recipient_response_uri: responseUri,
+    recipient_response_cid: "bafy-consent",
+    recipient_response_indexed_at: indexedAt,
+    recipient_response_did: member,
+    recipient_response_record: "membership-consent",
+    sort_timestamp: "2024-01-01T00:00:00.000000Z",
+  };
+  const profile = sidecarRow(profileCollection, organization, "organization-profile", {
+    displayName: "Acme Foundation",
+  });
+
+  runLua(await handlerSource("listBadgeAwards"), {
+    params: {
+      subjects: member,
+      badgeTypes: "membership",
+      issuedByDefinitionAuthor: "true",
+      responseMatch: "uri",
+      responses: "accepted",
+    },
+    queryResults: [[award], [profile], []],
+    recordValues: {
+      "membership-definition": {
+        $type: definitionCollection,
+        title: "Member",
+        badgeType: "membership",
+        allowedIssuers: [{ $type: "app.certified.defs#did", did: organization }],
+        createdAt: "2024-01-01T00:00:00.000Z",
+      },
+      // The consent names the award version before validUntil was set.
+      "membership-consent": {
+        $type: responseCollection,
+        badgeAward: { uri: awardUri, cid: "bafy-award-v1" },
+        response: "accepted",
+        createdAt: "2024-01-02T00:00:00.000Z",
+      },
+    },
+    assertions: `
+local award = result.badgeAwards[1]
+assert(#result.badgeAwards == 1 and result.cursor == nil)
+assert(award.did == '${organization}' and award.author.did == '${organization}', 'the issuer is the award author')
+assert(award.badge.did == '${organization}' and award.badge.record.badgeType == 'membership')
+assert(award.badge.record.allowedIssuers[1].did == '${organization}')
+assert(award.record.badge.uri == '${definitionUri}')
+assert(award.record.note == 'Treasurer')
+assert(award.record.validFrom == '2024-01-01T00:00:00.000Z' and award.record.validUntil == '2025-01-01T00:00:00.000Z')
+assert(award.responseStatus == 'accepted' and award.recipientResponse.did == '${member}')
+assert(award.recipientResponse.record.badgeAward.cid == 'bafy-award-v1', 'a response to an earlier award version counts')
+assert(award.author.profile.record.displayName == 'Acme Foundation')
+local sql = calls[1].sql
+assert(sql:find("award.record::jsonb->'subject'->>'did' IN", 1, true))
+assert(sql:find("badge.record::jsonb->>'badgeType' IN", 1, true))
+assert(sql:find("split_part(award.record::jsonb->'badge'->>'uri', '/', 3) = award.did", 1, true),
+  'only awards published by the definition author')
+assert(sql:find("response.did = CASE WHEN", 1, true), 'only the subject can answer')
+assert(sql:find("response.record::jsonb->'badgeAward'->>'uri' = award.uri", 1, true))
+assert(not sql:find("response.record::jsonb->'badgeAward'->>'cid'", 1, true), 'uri matching ignores the award CID')
+assert(sql:find("COALESCE(recipient_response.record::jsonb->>'response', 'unanswered') IN", 1, true))
+local function has(values, expected)
+  for _, value in ipairs(values) do if value == expected then return true end end
+  return false
+end
+assert(has(calls[1].values, '${member}') and has(calls[1].values, 'membership') and has(calls[1].values, 'accepted'))
+assert(#calls == 3, 'one award query, then one batched profile and one organization query')
+`,
+  });
+});
+
+test("listBadgeAwards keeps exact award-version consent and no issuer filter unless asked", async () => {
+  const source = await handlerSource("listBadgeAwards");
+  const sqlFor = (params) => `
+local function run(next_params)
+  params = next_params
+  local before = #calls
+  handle()
+  assert(#calls == before + 1)
+  return calls[#calls].sql
+end
+local default_sql = run({})
+assert(default_sql:find("response.record::jsonb->'badgeAward'->>'cid' = award.cid", 1, true))
+assert(not default_sql:find("split_part(award.record::jsonb->'badge'", 1, true))
+for _, explicit in ipairs(${lua(params)}) do
+  assert(run(explicit) == default_sql, 'explicit defaults leave the query unchanged')
+end
+`;
+  runLua(source, {
+    params: {},
+    assertions: sqlFor([
+      { issuedByDefinitionAuthor: "false" },
+      { issuedByDefinitionAuthor: false },
+      { responseMatch: "exact" },
+      { issuedByDefinitionAuthor: "false", responseMatch: "exact" },
+    ]),
+  });
+
+  for (const [params, message] of [
+    [{ responseMatch: "cid" }, "InvalidRequest: responseMatch must be exact or uri"],
+    [{ responseMatch: "URI" }, "InvalidRequest: responseMatch must be exact or uri"],
+    [{ responseMatch: ["uri", "exact"] }, "InvalidRequest: responseMatch must occur once"],
+    [
+      { issuedByDefinitionAuthor: "yes" },
+      "InvalidRequest: issuedByDefinitionAuthor must be true or false",
+    ],
+    [
+      { issuedByDefinitionAuthor: ["true", "false"] },
+      "InvalidRequest: issuedByDefinitionAuthor must occur once",
+    ],
+  ]) {
+    runLua(source, { params, expectedError: message, assertions: "assert(#calls == 0)" });
+  }
+});
+
+test("getBadgeAward matches the subject's response by award URI only when responseMatch is uri", async () => {
+  const recipient = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
+  const awardUri = `at://${issuer}/${awardCollection}/edited`;
+  const row = {
+    uri: awardUri,
+    did: issuer,
+    cid: "bafy-edited-award-v2",
+    indexed_at: indexedAt,
+    record: "edited-award",
+    record_json: {
+      $type: awardCollection,
+      badge: { uri: `at://${issuer}/${definitionCollection}/forest`, cid: "bafy-definition-v1" },
+      subject: { $type: "app.certified.defs#did", did: recipient },
+      validUntil: "2025-06-01T00:00:00.000Z",
+      createdAt: "2025-01-01T00:00:00Z",
+    },
+    recipient_response_uri: `at://${recipient}/${responseCollection}/consent`,
+    recipient_response_cid: "bafy-consent",
+    recipient_response_indexed_at: indexedAt,
+    recipient_response_did: recipient,
+    recipient_response_record: "consent-to-v1",
+  };
+  const source = await handlerSource("getBadgeAward");
+
+  runLua(source, {
+    params: { uri: awardUri, responseMatch: "uri" },
+    queryResults: [[row], [], []],
+    recordValues: {
+      "consent-to-v1": {
+        $type: responseCollection,
+        badgeAward: { uri: awardUri, cid: "bafy-edited-award-v1" },
+        response: "accepted",
+      },
+    },
+    assertions: `
+assert(result.badgeAward.responseStatus == 'accepted')
+assert(result.badgeAward.record.validUntil == '2025-06-01T00:00:00.000Z')
+local sql = calls[1].sql
+assert(sql:find("response.did = CASE WHEN", 1, true))
+assert(sql:find("response.record::jsonb->'badgeAward'->>'uri' = award.uri", 1, true))
+assert(not sql:find("response.record::jsonb->'badgeAward'->>'cid'", 1, true))
+assert(calls[1].values[2] == '${awardUri}' and #calls[1].values == 4, 'responseMatch adds no binds')
+`,
+  });
+
+  runLua(source, {
+    params: { uri: awardUri, responseMatch: "exact" },
+    queryResults: [[]],
+    expectedError: "RecordNotFound",
+    assertions: `assert(calls[1].sql:find("response.record::jsonb->'badgeAward'->>'cid' = award.cid", 1, true))`,
+  });
+
+  runLua(source, {
+    params: { uri: awardUri, responseMatch: "cid" },
+    expectedError: "InvalidRequest: responseMatch must be exact or uri",
+    assertions: "assert(#calls == 0)",
+  });
+});
+
+test("membership parameters declare no Lexicon default, so clients send them only when set", async () => {
+  // @hypercerts-org/api serializes Lexicon defaults into every request, and a server that predates a
+  // parameter rejects it as unknown. A default here would break new clients against older servers.
+  const expected = {
+    listBadgeAwards: { issuedByDefinitionAuthor: "boolean", responseMatch: "string" },
+    getBadgeAward: { responseMatch: "string" },
+  };
+  for (const [endpoint, properties] of Object.entries(expected)) {
+    const lexicon = JSON.parse(
+      await readFile(`${root}/lexicons/app.certified.badge.${endpoint}.json`, "utf8"),
+    );
+    const { parameters } = lexicon.defs.main;
+    for (const [name, type] of Object.entries(properties)) {
+      const property = parameters.properties[name];
+      assert.equal(property?.type, type, `${endpoint}.${name}`);
+      assert.equal(Object.hasOwn(property, "default"), false, `${endpoint}.${name} has no default`);
+      assert.equal(parameters.required?.includes(name) ?? false, false);
+      if (name === "responseMatch") assert.deepEqual(property.enum, ["exact", "uri"]);
+    }
+  }
+});
+
 test("getBadgeResponse hydrates its publisher but leaves the referenced award raw", async () => {
   const publisher = "did:plc:eeeeeeeeeeeeeeeeeeeeeeee";
   const awardUri = `at://${issuer}/${awardCollection}/award-1`;

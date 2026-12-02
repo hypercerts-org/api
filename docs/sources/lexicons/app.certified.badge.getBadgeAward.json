@@ -15,6 +15,14 @@
             "type": "string",
             "format": "at-uri",
             "description": "Full AT-URI of the badge-award record."
+          },
+          "responseMatch": {
+            "type": "string",
+            "enum": [
+              "exact",
+              "uri"
+            ],
+            "description": "How the recipient response is matched to the award, for responseStatus and recipientResponse. When omitted, exact: the response's badgeAward must name this award version's URI and CID. uri matches the award URI alone, so a response survives an edit to the award, such as setting validUntil to end a membership. Only a response written by the award's subject counts either way."
           }
         }
       },
@@ -28,7 +36,7 @@
       "errors": [
         {
           "name": "InvalidRequest",
-          "description": "The URI is invalid or is not a badge-award AT-URI."
+          "description": "The URI is invalid or is not a badge-award AT-URI, or responseMatch is invalid."
         },
         {
           "name": "RecordNotFound",

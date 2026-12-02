@@ -38,6 +38,15 @@
             "description": "Computed recipient response statuses.",
             "items": { "type": "string", "enum": ["accepted", "rejected", "unanswered"] }
           },
+          "issuedByDefinitionAuthor": {
+            "type": "boolean",
+            "description": "When true, return only awards published by the account that published the referenced badge definition, the DID in the award's badge.uri: the issuer rule for membership badges. The definition's allowedIssuers is not checked; read it from badge.record. When omitted or false, no issuer filter applies."
+          },
+          "responseMatch": {
+            "type": "string",
+            "enum": ["exact", "uri"],
+            "description": "How a recipient response is matched to each award, for responseStatus, recipientResponse and the responses filter. When omitted, exact: the response's badgeAward must name this award version's URI and CID. uri matches the award URI alone, so a response survives an edit to the award, such as setting validUntil to end a membership. Only a response written by the award's subject counts either way."
+          },
           "sortDirection": {
             "type": "string",
             "enum": ["asc", "desc"],

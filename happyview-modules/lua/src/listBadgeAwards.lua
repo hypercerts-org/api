@@ -2,6 +2,7 @@ local AWARD = "app.certified.badge.award"
 local DEFINITION = "app.certified.badge.definition"
 local RESPONSE = "app.certified.badge.response"
 local RESPONSE_STATUSES = { accepted = true, rejected = true, unanswered = true }
+local RESPONSE_MATCHES = { exact = true, uri = true }
 
 local function valid_badge_award_uri(value)
   local valid, collection = valid_record_uri(value)
@@ -174,26 +175,41 @@ local function badge_award_view(row)
   return view
 end
 
-local function parse_include_total()
-  local value = params.includeTotal
+local function parse_boolean(key)
+  local value = params[key]
   if value == nil then return false end
   if type(value) == "boolean" then return value end
-  value = scalar(params, "includeTotal")
+  value = scalar(params, key)
   if value == "true" then return true end
   if value == "false" then return false end
-  invalid("includeTotal must be true or false")
+  invalid(key .. " must be true or false")
 end
 
-local function list_badge_awards(authors, badge_uris, badge_types, subjects, responses, limit, cursor, direction,
-  include_total)
+-- "exact" (the default) counts a response only when its badgeAward strongRef names this award version's
+-- CID; "uri" matches the award URI alone, so a response survives an edit to the award (e.g. validUntil).
+local function parse_response_match()
+  local value = scalar(params, "responseMatch")
+  if value == nil then return "exact" end
+  if not RESPONSE_MATCHES[value] then invalid("responseMatch must be exact or uri") end
+  return value
+end
+
+local function list_badge_awards(filters, limit, cursor, direction, include_total)
   local where, values = { "award.collection = $1" }, { AWARD }
-  add_filter(where, values, "award.did", authors)
-  if badge_uris then
+  add_filter(where, values, "award.did", filters.authors)
+  if filters.badge_uris then
     local uri_expression = "award.record::jsonb->'badge'->>'uri'"
-    add_filter(where, values, uri_expression, badge_uris)
+    add_filter(where, values, uri_expression, filters.badge_uris)
   end
-  add_subject_filter(where, values, subjects)
-  if badge_types then add_filter(where, values, "badge.record::jsonb->>'badgeType'", badge_types) end
+  add_subject_filter(where, values, filters.subjects)
+  if filters.badge_types then
+    add_filter(where, values, "badge.record::jsonb->>'badgeType'", filters.badge_types)
+  end
+  if filters.issued_by_definition_author then
+    -- The definition's author is the account in the award's badge.uri; this needs no indexed definition.
+    where[#where + 1] = "split_part(award.record::jsonb->'badge'->>'uri', '/', 3) = award.did"
+  end
+  local responses = filters.responses
   if responses then
     if #responses == 0 then where[#where + 1] = "FALSE"
     else
@@ -218,6 +234,10 @@ local function list_badge_awards(authors, badge_uris, badge_types, subjects, res
   local operator = direction == "asc" and ">" or "<"
   values[#values + 1] = limit + 1
   local ordering = direction == "asc" and "ASC" or "DESC"
+  local response_version = ""
+  if filters.response_match == "exact" then
+    response_version = "AND response.record::jsonb->'badgeAward'->>'cid' = award.cid "
+  end
   local page_columns = "page.uri, page.did, page.cid, page.indexed_at, page.record, page.sort_timestamp, " ..
     "page.badge_uri, page.badge_cid, page.badge_indexed_at, page.badge_did, page.badge_record, " ..
     "page.recipient_response_uri, page.recipient_response_cid, page.recipient_response_indexed_at, " ..
@@ -237,8 +257,7 @@ local function list_badge_awards(authors, badge_uris, badge_types, subjects, res
     "LEFT JOIN LATERAL (SELECT response.uri, response.cid, response.indexed_at, response.did, response.record " ..
     "FROM happyview_records AS response WHERE response.collection = '" .. RESPONSE .. "' " ..
     "AND response.did = " .. recipient_did_expression() .. " " ..
-    "AND response.record::jsonb->'badgeAward'->>'uri' = award.uri " ..
-    "AND response.record::jsonb->'badgeAward'->>'cid' = award.cid " ..
+    "AND response.record::jsonb->'badgeAward'->>'uri' = award.uri " .. response_version ..
     "AND response.record::jsonb->>'response' IN ('accepted', 'rejected') " ..
     "ORDER BY response.indexed_at DESC NULLS LAST, response.uri DESC LIMIT 1) AS recipient_response ON TRUE " ..
     "WHERE " .. table.concat(where, " AND ")
@@ -302,20 +321,23 @@ end
 local function handle_list_badge_awards()
   keys_only(params, {
     authors = true, badgeUris = true, badgeTypes = true, subjects = true, responses = true,
+    issuedByDefinitionAuthor = true, responseMatch = true,
     sortDirection = true, limit = true, cursor = true, includeTotal = true,
   })
-  local authors = array_values("authors", valid_did, "valid DIDs")
-  local badge_uris = array_values("badgeUris", valid_badge_definition_uri, "badge-definition AT-URIs")
-  local badge_types = array_values("badgeTypes", nil, nil, 100)
-  local subjects = subject_values()
-  local responses = array_values("responses", function(value) return RESPONSE_STATUSES[value] == true end,
+  local filters = {}
+  filters.authors = array_values("authors", valid_did, "valid DIDs")
+  filters.badge_uris = array_values("badgeUris", valid_badge_definition_uri, "badge-definition AT-URIs")
+  filters.badge_types = array_values("badgeTypes", nil, nil, 100)
+  filters.subjects = subject_values()
+  filters.responses = array_values("responses", function(value) return RESPONSE_STATUSES[value] == true end,
     "accepted, rejected, or unanswered statuses")
   local limit = parse_list_limit(params)
   local direction = parse_sort_direction(params)
   local cursor = decode_badge_award_cursor(scalar(params, "cursor"), direction)
-  local include_total = parse_include_total()
-  local views, next_cursor, total_count = list_badge_awards(authors, badge_uris, badge_types, subjects, responses,
-    limit, cursor, direction, include_total)
+  local include_total = parse_boolean("includeTotal")
+  filters.issued_by_definition_author = parse_boolean("issuedByDefinitionAuthor")
+  filters.response_match = parse_response_match()
+  local views, next_cursor, total_count = list_badge_awards(filters, limit, cursor, direction, include_total)
   local response = { badgeAwards = toarray(views) }
   if next_cursor then response.cursor = next_cursor end
   if include_total then response.totalCount = total_count end

@@ -100,3 +100,36 @@ test("embedded records are validated with the schemas from @hypercerts-org/lexic
     XrpcResponseValidationError,
   );
 });
+
+test("listBadgeAwards sends the membership parameters only when they are set", async () => {
+  /** @type {URL[]} */
+  const requests = [];
+  const client = new Client({
+    service: "https://api.example",
+    fetch: async (input) => {
+      requests.push(new URL(input instanceof Request ? input.url : String(input)));
+      return new Response(JSON.stringify({ badgeAwards: [] }), {
+        headers: { "content-type": "application/json" },
+      });
+    },
+  });
+  const listBadgeAwards = api.app.certified.badge.listBadgeAwards;
+  await client.call(listBadgeAwards, { limit: 5 });
+  await client.call(listBadgeAwards, {
+    subjects: ["did:plc:abc123"],
+    badgeTypes: ["membership"],
+    issuedByDefinitionAuthor: true,
+    responseMatch: "uri",
+    responses: ["accepted"],
+  });
+
+  // A server that predates these parameters rejects them as unknown, so an unset one must not be sent.
+  const [plain, membership] = requests.map(({ searchParams }) => searchParams);
+  assert.equal(plain?.has("issuedByDefinitionAuthor"), false);
+  assert.equal(plain?.has("responseMatch"), false);
+  assert.deepEqual(membership?.getAll("subjects"), ["did:plc:abc123"]);
+  assert.deepEqual(membership?.getAll("badgeTypes"), ["membership"]);
+  assert.equal(membership?.get("issuedByDefinitionAuthor"), "true");
+  assert.equal(membership?.get("responseMatch"), "uri");
+  assert.deepEqual(membership?.getAll("responses"), ["accepted"]);
+});

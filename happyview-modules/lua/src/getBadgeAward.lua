@@ -1,6 +1,7 @@
 local AWARD = "app.certified.badge.award"
 local DEFINITION = "app.certified.badge.definition"
 local RESPONSE = "app.certified.badge.response"
+local RESPONSE_MATCHES = { exact = true, uri = true }
 
 local function valid_badge_award_uri(value)
   local valid, collection = valid_record_uri(value)
@@ -24,8 +25,21 @@ local function recipient_did_expression()
     "ELSE split_part(" .. subject .. "->>'uri', '/', 3) END"
 end
 
-local function get_badge_award(uri)
+-- "exact" (the default) counts a response only when its badgeAward strongRef names this award version's
+-- CID; "uri" matches the award URI alone, so a response survives an edit to the award (e.g. validUntil).
+local function parse_response_match()
+  local value = scalar(params, "responseMatch")
+  if value == nil then return "exact" end
+  if not RESPONSE_MATCHES[value] then invalid("responseMatch must be exact or uri") end
+  return value
+end
+
+local function get_badge_award(uri, response_match)
   local recipient_did = recipient_did_expression()
+  local response_version = ""
+  if response_match == "exact" then
+    response_version = "AND response.record::jsonb->'badgeAward'->>'cid' = award.cid "
+  end
   local sql = "SELECT award.uri, award.did, award.cid, award.indexed_at::text AS indexed_at, " ..
     "award.record::text AS record, badge.uri AS badge_uri, badge.cid AS badge_cid, " ..
     "badge.indexed_at::text AS badge_indexed_at, badge.did AS badge_did, badge.record::text AS badge_record, " ..
@@ -38,8 +52,7 @@ local function get_badge_award(uri)
     "AND badge.cid = award.record::jsonb->'badge'->>'cid' " ..
     "LEFT JOIN LATERAL (SELECT response.uri, response.cid, response.indexed_at, response.did, response.record " ..
     "FROM happyview_records AS response WHERE response.collection = $4 AND response.did = " .. recipient_did .. " " ..
-    "AND response.record::jsonb->'badgeAward'->>'uri' = award.uri " ..
-    "AND response.record::jsonb->'badgeAward'->>'cid' = award.cid " ..
+    "AND response.record::jsonb->'badgeAward'->>'uri' = award.uri " .. response_version ..
     "AND response.record::jsonb->>'response' IN ('accepted', 'rejected') " ..
     "ORDER BY response.indexed_at DESC NULLS LAST, response.uri DESC LIMIT 1) AS recipient_response ON TRUE " ..
     "WHERE award.collection = $1 AND award.uri = $2 LIMIT 1"
@@ -83,12 +96,12 @@ local function get_badge_award(uri)
 end
 
 local function handle_get_badge_award()
-  keys_only(params, { uri = true })
+  keys_only(params, { uri = true, responseMatch = true })
   local uri = scalar(params, "uri")
   if not uri or not valid_badge_award_uri(uri) then
     invalid("uri must be a full app.certified.badge.award AT-URI with a DID authority")
   end
-  return get_badge_award(uri)
+  return get_badge_award(uri, parse_response_match())
 end
 
 function handle()

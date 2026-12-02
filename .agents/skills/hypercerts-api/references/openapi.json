@@ -747,6 +747,19 @@
               "type": "string",
               "format": "at-uri"
             }
+          },
+          {
+            "name": "responseMatch",
+            "in": "query",
+            "required": false,
+            "description": "How the recipient response is matched to the award, for responseStatus and recipientResponse. When omitted, exact: the response's badgeAward must name this award version's URI and CID. uri matches the award URI alone, so a response survives an edit to the award, such as setting validUntil to end a membership. Only a response written by the award's subject counts either way.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "exact",
+                "uri"
+              ]
+            }
           }
         ],
         "responses": {
@@ -765,7 +778,7 @@
         "x-lexicon-errors": [
           {
             "name": "InvalidRequest",
-            "description": "The URI is invalid or is not a badge-award AT-URI."
+            "description": "The URI is invalid or is not a badge-award AT-URI, or responseMatch is invalid."
           },
           {
             "name": "RecordNotFound",
@@ -960,6 +973,28 @@
             },
             "style": "form",
             "explode": true
+          },
+          {
+            "name": "issuedByDefinitionAuthor",
+            "in": "query",
+            "required": false,
+            "description": "When true, return only awards published by the account that published the referenced badge definition, the DID in the award's badge.uri: the issuer rule for membership badges. The definition's allowedIssuers is not checked; read it from badge.record. When omitted or false, no issuer filter applies.",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "responseMatch",
+            "in": "query",
+            "required": false,
+            "description": "How a recipient response is matched to each award, for responseStatus, recipientResponse and the responses filter. When omitted, exact: the response's badgeAward must name this award version's URI and CID. uri matches the award URI alone, so a response survives an edit to the award, such as setting validUntil to end a membership. Only a response written by the award's subject counts either way.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "exact",
+                "uri"
+              ]
+            }
           },
           {
             "name": "sortDirection",
