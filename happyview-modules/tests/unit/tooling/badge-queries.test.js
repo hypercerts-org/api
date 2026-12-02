@@ -287,12 +287,11 @@ assert(sql:find("WHEN jsonb_typeof(award.record::jsonb->'subject') = 'object' AN
 assert(sql:find("split_part(award.record::jsonb->'subject'->>'uri', '/', 3)", 1, true))
 assert(sql:find("response.record::jsonb->'badgeAward'->>'uri' = award.uri", 1, true))
 assert(sql:find("response.record::jsonb->'badgeAward'->>'cid' = award.cid", 1, true))
-assert(not sql:find("response.record::jsonb->>'response' IN", 1, true),
-  'the latest response is chosen before its value is classified')
-local responseOrder = sql:find("ORDER BY CASE WHEN jsonb_typeof(response.record::jsonb->'createdAt') = 'string'", 1, true)
-local tiebreak = sql:find('END DESC NULLS LAST, response.rkey COLLATE "C" DESC LIMIT 1', 1, true)
-assert(responseOrder and tiebreak and responseOrder < tiebreak, 'the latest by createdAt, then the greater record key')
-assert(not sql:find("ORDER BY response.indexed_at", 1, true), 'indexing time does not pick the answer')
+local responseFilter = sql:find("response.record::jsonb->>'response' IN ('accepted', 'rejected')", 1, true)
+local responseOrder = sql:find('ORDER BY response.indexed_at DESC NULLS LAST, response.uri DESC', 1, true)
+assert(responseFilter and responseOrder and responseFilter < responseOrder,
+  'filter unknown open values before selecting the latest recognized response')
+assert(not sql:find("response.record::jsonb->>'createdAt'", 1, true), 'publisher-declared time does not determine the latest response')
 `,
   });
 
@@ -491,14 +490,11 @@ assert(subject_did and subject_or and subject_uri and other_filter
 assert(sql:find("response.did = CASE WHEN jsonb_typeof(award.record::jsonb->'subject') = 'string'", 1, true))
 assert(sql:find("response.record::jsonb->'badgeAward'->>'uri' = award.uri", 1, true))
 assert(sql:find("response.record::jsonb->'badgeAward'->>'cid' = award.cid", 1, true))
-assert(sql:find("CASE recipient_response.record::jsonb->>'response' WHEN 'accepted' THEN 'accepted' WHEN 'rejected' THEN 'rejected' ELSE 'unanswered' END IN", 1, true),
-  'the responses filter classifies the chosen response like the view does')
-assert(not sql:find("response.record::jsonb->>'response' IN", 1, true),
-  'the latest response is chosen before its value is classified')
-local responseOrder = sql:find("ORDER BY CASE WHEN jsonb_typeof(response.record::jsonb->'createdAt') = 'string'", 1, true)
-local tiebreak = sql:find('END DESC NULLS LAST, response.rkey COLLATE "C" DESC LIMIT 1', 1, true)
-assert(responseOrder and tiebreak and responseOrder < tiebreak, 'the latest by createdAt, then the greater record key')
-assert(not sql:find("ORDER BY response.indexed_at", 1, true), 'indexing time does not pick the answer')
+assert(sql:find("COALESCE(recipient_response.record::jsonb->>'response', 'unanswered') IN", 1, true))
+local responseFilter = sql:find("response.record::jsonb->>'response' IN ('accepted', 'rejected')", 1, true)
+local responseOrder = sql:find('ORDER BY response.indexed_at DESC NULLS LAST, response.uri DESC', 1, true)
+assert(responseFilter and responseOrder and responseFilter < responseOrder,
+  'filter unknown open values before applying response status filters')
 assert(sql:find('ORDER BY sorted.sort_at ASC, award.uri ASC', 1, true))
 assert(calls[1].values[#calls[1].values] == 4, 'the query fetches one lookahead award')
 local function has(values, expected)
@@ -532,8 +528,9 @@ end
 assert(#result.badgeAwards == 1)
 assert(result.badgeAwards[1].badge == NULL_VALUE)
 assert(result.badgeAwards[1].responseStatus == 'unanswered' and result.badgeAwards[1].recipientResponse == NULL_VALUE)
-assert(calls[1].sql:find("CASE recipient_response.record::jsonb->>'response' WHEN 'accepted' THEN 'accepted' WHEN 'rejected' THEN 'rejected' ELSE 'unanswered' END IN", 1, true),
-  'unanswered filtering includes awards with no response and a latest response of any other value')
+assert(calls[1].sql:find("response.record::jsonb->>'response' IN ('accepted', 'rejected')", 1, true))
+assert(calls[1].sql:find("COALESCE(recipient_response.record::jsonb->>'response', 'unanswered') IN", 1, true),
+  'unanswered filtering includes awards with no recognized response')
 `,
   });
 });
@@ -759,7 +756,7 @@ assert(not sql:find(" LIKE ", 1, true), 'DIDs may contain _ and %, so no LIKE pa
 assert(sql:find("response.did = CASE WHEN", 1, true), 'only the subject can answer')
 assert(sql:find("response.record::jsonb->'badgeAward'->>'uri' = award.uri", 1, true))
 assert(not sql:find("response.record::jsonb->'badgeAward'->>'cid'", 1, true), 'uri matching ignores the award CID')
-assert(sql:find("CASE recipient_response.record::jsonb->>'response' WHEN 'accepted' THEN 'accepted' WHEN 'rejected' THEN 'rejected' ELSE 'unanswered' END IN", 1, true))
+assert(sql:find("COALESCE(recipient_response.record::jsonb->>'response', 'unanswered') IN", 1, true))
 local function has(values, expected)
   for _, value in ipairs(values) do if value == expected then return true end end
   return false
@@ -941,9 +938,6 @@ assert(not sql:find("response.record::jsonb->'badgeAward'->>'cid'", 1, true), 't
 
 // The whole statement, so a widened predicate (an OR TRUE in the recipient or award match, say) fails
 // here even when the asserted fragments are still present.
-const CREATED_AT_PATTERN =
-  "^[0-9]{4}-[0-9]{2}-[0-9]{2}T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]([.][0-9]+)?(Z|[+-]([01][0-9]|2[0-3]):[0-5][0-9])$";
-
 function expectedGetBadgeAwardSql({ responseMatch, definitionMatch }) {
   const subject = "award.record::jsonb->'subject'";
   const definitionVersion =
@@ -969,13 +963,8 @@ function expectedGetBadgeAwardSql({ responseMatch, definitionMatch }) {
     `AND jsonb_typeof(${subject}->'did') = 'string' THEN ${subject}->>'did' ` +
     `ELSE split_part(${subject}->>'uri', '/', 3) END ` +
     `AND response.record::jsonb->'badgeAward'->>'uri' = award.uri ${responseVersion}` +
-    "ORDER BY CASE WHEN jsonb_typeof(response.record::jsonb->'createdAt') = 'string' " +
-    `AND response.record::jsonb->>'createdAt' ~ '${CREATED_AT_PATTERN}' ` +
-    "AND response.record::jsonb->>'createdAt' !~ '-00:00$' " +
-    "AND pg_input_is_valid(response.record::jsonb->>'createdAt', 'timestamptz') " +
-    "THEN (response.record::jsonb->>'createdAt')::timestamptz " +
-    "ELSE COALESCE(response.indexed_at::timestamptz, response.created_at::timestamptz) END " +
-    'DESC NULLS LAST, response.rkey COLLATE "C" DESC LIMIT 1) AS recipient_response ON TRUE ' +
+    "AND response.record::jsonb->>'response' IN ('accepted', 'rejected') " +
+    "ORDER BY response.indexed_at DESC NULLS LAST, response.uri DESC LIMIT 1) AS recipient_response ON TRUE " +
     "WHERE award.collection = $1 AND award.uri = $2 LIMIT 1"
   );
 }
@@ -999,61 +988,6 @@ local expected = ${lua(expected)}
 assert(calls[1].sql == expected, 'unexpected SQL:\\n' .. calls[1].sql .. '\\nexpected:\\n' .. expected)
 assert(#calls[1].values == 4 and calls[1].values[1] == '${awardCollection}' and calls[1].values[2] == '${uri}')
 assert(calls[1].values[3] == '${definitionCollection}' and calls[1].values[4] == '${responseCollection}')
-`,
-      });
-    }
-  }
-});
-
-test("the chosen latest response is classified afterwards: only accepted and rejected are answers", async () => {
-  const recipient = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
-  const awardUri = `at://${issuer}/${awardCollection}/classified`;
-  const row = (value) => ({
-    uri: awardUri,
-    did: issuer,
-    cid: "bafy-award",
-    indexed_at: indexedAt,
-    record: "classified-award",
-    record_json: {
-      $type: awardCollection,
-      badge: { uri: `at://${issuer}/${definitionCollection}/forest`, cid: "bafy-definition" },
-      subject: recipient,
-      createdAt: "2025-01-01T00:00:00Z",
-    },
-    recipient_response_uri: `at://${recipient}/${responseCollection}/latest`,
-    recipient_response_cid: "bafy-latest",
-    recipient_response_indexed_at: indexedAt,
-    recipient_response_did: recipient,
-    recipient_response_record: `latest-${value ?? "missing"}`,
-    sort_timestamp: "2025-01-01T00:00:00.000000Z",
-  });
-  const responseRecord = (value) => ({
-    $type: responseCollection,
-    badgeAward: { uri: awardUri, cid: "bafy-award" },
-    ...(value === undefined ? {} : { response: value }),
-    createdAt: "2025-01-02T00:00:00Z",
-  });
-  const sources = {
-    getBadgeAward: await handlerSource("getBadgeAward"),
-    listBadgeAwards: await handlerSource("listBadgeAwards"),
-  };
-  for (const [value, status] of [
-    ["accepted", "accepted"],
-    ["rejected", "rejected"],
-    ["withdrawn", "unanswered"],
-    [undefined, "unanswered"],
-  ]) {
-    for (const [endpoint, source] of Object.entries(sources)) {
-      const view = endpoint === "getBadgeAward" ? "result.badgeAward" : "result.badgeAwards[1]";
-      runLua(source, {
-        params: endpoint === "getBadgeAward" ? { uri: awardUri } : {},
-        queryResults: [[row(value)], [], []],
-        recordValues: { [`latest-${value ?? "missing"}`]: responseRecord(value) },
-        assertions: `
-local view = ${view}
-assert(view.responseStatus == '${status}', '${endpoint} ${value}: ' .. tostring(view.responseStatus))
-assert(view.recipientResponse.uri == 'at://${recipient}/${responseCollection}/latest',
-  'the latest response is returned whatever its value')
 `,
       });
     }

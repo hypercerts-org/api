@@ -264,8 +264,6 @@ test("listBadgeAwards returns the full feed with exact-version and actor-sidecar
       canonicalRecords.awardMembershipImpostor.uri,
       canonicalRecords.awardMembershipAuthorityOnly.uri,
       canonicalRecords.awardMembershipOtherScheme.uri,
-      canonicalRecords.awardResponseOrder.uri,
-      canonicalRecords.awardResponseUnknown.uri,
     ],
   );
   const awardA = body.badgeAwards.find(({ uri }) => uri === canonicalRecords.awardA.uri);
@@ -415,7 +413,7 @@ test("listBadgeAwards combines discriminating filters and traverses ties in both
 test("listBadgeAwards totalCount counts filtered awards before cursor and limit only when requested", async () => {
   const filters = { authors: [badgeQueryDids.publisher], badgeUris: [definitionUri] };
   const counts = [
-    [{}, 13],
+    [{}, 11],
     [filters, 4],
     // awardD references an unavailable definition version, so badgeTypes excludes it.
     [{ ...filters, badgeTypes: ["certification"] }, 3],
@@ -713,74 +711,6 @@ test("getBadgeAward joins a renamed definition's latest version only with defini
     { uri, definitionMatch: "latest" },
     "InvalidRequest",
   );
-});
-
-test("recipient status is the subject's latest response by createdAt and record key, classified after the choice", async () => {
-  const getAward = async (uri, params = {}) => {
-    const { response, body } = await requestBadgeEndpoint(endpoints.getBadgeAward, {
-      uri,
-      ...params,
-    });
-    assert.equal(response.status, 200, JSON.stringify(body));
-    return body.badgeAward;
-  };
-  const order = canonicalRecords.awardResponseOrder.uri;
-  const unknown = canonicalRecords.awardResponseUnknown.uri;
-
-  // Exact: only responses naming the current version. The later createdAt wins though indexed earlier.
-  const exactOrder = await getAward(order);
-  assert.equal(exactOrder.responseStatus, "rejected");
-  assert.equal(exactOrder.recipientResponse.uri, canonicalRecords.responseOrderRejectedLatest.uri);
-  // uri: every version counts, and the createdAt tie goes to the greater record key.
-  const uriOrder = await getAward(order, { responseMatch: "uri" });
-  assert.equal(uriOrder.responseStatus, "accepted");
-  assert.equal(uriOrder.recipientResponse.uri, canonicalRecords.responseOrderTieEarlierVersion.uri);
-  assert.notEqual(uriOrder.recipientResponse.record.badgeAward.cid, uriOrder.cid);
-
-  // A latest response of any other value is no answer, so the earlier acceptance does not count.
-  for (const responseMatch of ["exact", "uri"]) {
-    const latestUnknown = await getAward(unknown, { responseMatch });
-    assert.equal(latestUnknown.responseStatus, "unanswered", responseMatch);
-    assert.equal(
-      latestUnknown.recipientResponse.uri,
-      canonicalRecords.responseUnknownWithdrawn.uri,
-    );
-    assert.equal(latestUnknown.recipientResponse.record.response, "withdrawn");
-  }
-
-  // The list classifies the same way, and its responses filter agrees with the view.
-  const subjects = [badgeQueryDids.responder];
-  const listed = await requestBadgeEndpoint(endpoints.listBadgeAwards, {
-    subjects,
-    sortDirection: "asc",
-  });
-  assert.equal(listed.response.status, 200, JSON.stringify(listed.body));
-  assert.deepEqual(
-    listed.body.badgeAwards.map(({ uri, responseStatus }) => [uri, responseStatus]),
-    [
-      [order, "rejected"],
-      [unknown, "unanswered"],
-    ],
-  );
-  for (const [params, expected] of [
-    [{ responses: ["accepted"] }, []],
-    [{ responses: ["rejected"] }, [order]],
-    [{ responses: ["unanswered"] }, [unknown]],
-    [{ responses: ["accepted"], responseMatch: "uri" }, [order]],
-    [{ responses: ["unanswered"], responseMatch: "uri" }, [unknown]],
-  ]) {
-    const { response, body } = await requestBadgeEndpoint(endpoints.listBadgeAwards, {
-      subjects,
-      sortDirection: "asc",
-      ...params,
-    });
-    assert.equal(response.status, 200, JSON.stringify(body));
-    assert.deepEqual(
-      body.badgeAwards.map(({ uri }) => uri),
-      expected,
-      JSON.stringify(params),
-    );
-  }
 });
 
 test("getBadgeResponse retrieves a raw response with its independent CBOR CID and publisher sidecar", async () => {

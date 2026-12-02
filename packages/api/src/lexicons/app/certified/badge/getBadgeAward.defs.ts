@@ -71,12 +71,12 @@ type BadgeAwardView = { $type?: "app.certified.badge.getBadgeAward#badgeAwardVie
   "badge":BadgeDefinitionRecordView | null;
 
   /**
-   * The subject's answer: accepted or rejected when that is the value of recipientResponse, otherwise unanswered. Any other value is not consent, even after an earlier acceptance.
+   * Status of the latest eligible response written by the award's subject, or unanswered when none exists. Eligibility follows responseMatch.
    */
   "responseStatus":"accepted" | "rejected" | "unanswered";
 
   /**
-   * The subject's latest considered response (see responseMatch), or null when there is none. It is returned whatever its value, so it can be present while responseStatus is unanswered. Its badgeAward.cid names the award version that was answered; when it differs from the award's cid, the award changed after the response.
+   * Latest eligible response record, or null when unanswered. Its badgeAward.cid names the award version that was answered; when it differs from the award's cid, the award changed after the response.
    */
   "recipientResponse":BadgeResponseRecordView | null };
 

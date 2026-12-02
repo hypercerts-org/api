@@ -16,8 +16,6 @@ export const badgeQueryDids = {
   recipient: "did:web:badge-query-recipient.invalid",
   recordRecipient: "did:web:badge-query-record-recipient.invalid",
   member: "did:web:badge-query-member.invalid",
-  consentIssuer: "did:web:badge-query-consent-issuer.invalid",
-  responder: "did:web:badge-query-responder.invalid",
 };
 
 // Membership (TECH-959): the partner organization publishes a `membership` definition and its awards;
@@ -206,31 +204,6 @@ const awardMembershipOtherScheme = record(
   },
 );
 
-// Which response is the answer: the responder's latest by createdAt, then the greater record key,
-// classified only after it is chosen. Indexing order is deliberately the reverse of createdAt order.
-const responderSubject = { $type: "app.certified.defs#did", did: badgeQueryDids.responder };
-const consentBadge = { uri: definitions.definitionB.uri, cid: definitionCids.definitionB };
-const awardResponseOrder = record(
-  collections.award,
-  badgeQueryDids.consentIssuer,
-  "query-award-response-order",
-  {
-    badge: consentBadge,
-    subject: responderSubject,
-    note: "v2",
-    createdAt: "2025-03-10T00:00:00.000Z",
-  },
-);
-const awardResponseUnknown = record(
-  collections.award,
-  badgeQueryDids.consentIssuer,
-  "query-award-response-unknown",
-  { badge: consentBadge, subject: responderSubject, createdAt: "2025-03-11T00:00:00.000Z" },
-);
-const { awardResponseOrderV1 } = await cidsFor({
-  awardResponseOrderV1: { record: { ...awardResponseOrder.record, note: "v1" } },
-});
-
 // The ended award as the member accepted it, before validUntil was set.
 const { awardMembershipBeforeEnd } = await cidsFor({
   awardMembershipBeforeEnd: {
@@ -252,8 +225,6 @@ const awardCids = await cidsFor({
   awardMembershipImpostor,
   awardMembershipAuthorityOnly,
   awardMembershipOtherScheme,
-  awardResponseOrder,
-  awardResponseUnknown,
 });
 const response = (
   did,
@@ -393,56 +364,6 @@ const responses = {
     awardCids.awardMembershipImpostor,
     "accepted",
   ),
-  // Indexed last, but created first.
-  responseOrderAcceptedFirst: response(
-    badgeQueryDids.responder,
-    "query-response-order-a",
-    awardResponseOrder,
-    awardCids.awardResponseOrder,
-    "accepted",
-    "2025-03-20T00:00:00.000Z",
-    "2025-04-09T00:00:00.000Z",
-  ),
-  // The latest answer to the current version.
-  responseOrderRejectedLatest: response(
-    badgeQueryDids.responder,
-    "query-response-order-b",
-    awardResponseOrder,
-    awardCids.awardResponseOrder,
-    "rejected",
-    "2025-03-21T00:00:00.000Z",
-    "2025-04-01T00:00:00.000Z",
-  ),
-  // Created at the same time with a greater record key, but it names the earlier version: it is the
-  // answer only when every version counts.
-  responseOrderTieEarlierVersion: response(
-    badgeQueryDids.responder,
-    "query-response-order-c",
-    awardResponseOrder,
-    awardResponseOrderV1,
-    "accepted",
-    "2025-03-21T00:00:00.000Z",
-    "2025-04-01T00:00:00.000Z",
-  ),
-  responseUnknownAccepted: response(
-    badgeQueryDids.responder,
-    "query-response-unknown-a",
-    awardResponseUnknown,
-    awardCids.awardResponseUnknown,
-    "accepted",
-    "2025-03-20T00:00:00.000Z",
-    "2025-04-09T00:00:00.000Z",
-  ),
-  // The latest response has a value that is no answer, so the earlier acceptance no longer counts.
-  responseUnknownWithdrawn: response(
-    badgeQueryDids.responder,
-    "query-response-unknown-b",
-    awardResponseUnknown,
-    awardCids.awardResponseUnknown,
-    "withdrawn",
-    "2025-03-22T00:00:00.000Z",
-    "2025-04-01T00:00:00.000Z",
-  ),
 };
 
 const actors = {
@@ -474,8 +395,6 @@ export const canonicalRecords = {
   awardMembershipImpostor,
   awardMembershipAuthorityOnly,
   awardMembershipOtherScheme,
-  awardResponseOrder,
-  awardResponseUnknown,
   ...responses,
   ...actors,
 };

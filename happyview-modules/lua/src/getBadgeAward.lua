@@ -35,14 +35,6 @@ local function parse_match(key)
   return value
 end
 
--- The subject's answer is their latest matching response, by createdAt and then the greater record key,
--- whatever its value. Only accepted and rejected are answers; any other value is not consent and reads
--- as unanswered, so an unknown newer response never lets an older acceptance count.
-local function response_status(value)
-  if value == "accepted" or value == "rejected" then return value end
-  return "unanswered"
-end
-
 local function get_badge_award(uri, response_match, definition_match)
   local recipient_did = recipient_did_expression()
   local definition_version = ""
@@ -65,8 +57,8 @@ local function get_badge_award(uri, response_match, definition_match)
     "LEFT JOIN LATERAL (SELECT response.uri, response.cid, response.indexed_at, response.did, response.record " ..
     "FROM happyview_records AS response WHERE response.collection = $4 AND response.did = " .. recipient_did .. " " ..
     "AND response.record::jsonb->'badgeAward'->>'uri' = award.uri " .. response_version ..
-    "ORDER BY " .. created_at_sort("response") .. " DESC NULLS LAST, response.rkey COLLATE \"C\" DESC " ..
-    "LIMIT 1) AS recipient_response ON TRUE " ..
+    "AND response.record::jsonb->>'response' IN ('accepted', 'rejected') " ..
+    "ORDER BY response.indexed_at DESC NULLS LAST, response.uri DESC LIMIT 1) AS recipient_response ON TRUE " ..
     "WHERE award.collection = $1 AND award.uri = $2 LIMIT 1"
   local rows = query(sql, { AWARD, uri, DEFINITION, RESPONSE })
   if #rows == 0 then error("RecordNotFound: badge award is not indexed", 0) end
@@ -94,7 +86,7 @@ local function get_badge_award(uri, response_match, definition_match)
       did = row.recipient_response_did,
       record = json.decode(row.recipient_response_record),
     }
-    view.responseStatus = response_status(recipient_response.record.response)
+    view.responseStatus = recipient_response.record.response
     view.recipientResponse = recipient_response
   else
     view.responseStatus = "unanswered"

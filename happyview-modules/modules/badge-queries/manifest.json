@@ -87,7 +87,6 @@
         "../../lua/shared/query.lua",
         "../../lua/shared/didValidation.lua",
         "../../lua/shared/recordIdentifier.lua",
-        "../../lua/shared/createdAtSort.lua",
         "../../lua/shared/recordView.lua",
         "../../lua/shared/actorView.lua"
       ],

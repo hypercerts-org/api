@@ -152,8 +152,7 @@ function awardSubjectDid(record) {
 
 /**
  * The derived response is the award subject's own answer to this award: consent read by membership
- * profiles. Its value classifies the status: accepted or rejected as written, anything else unanswered.
- * Holds for every responseMatch, so the check needs no parameter a deployment may predate.
+ * profiles. Holds for every responseMatch, so the check needs no parameter a deployment may predate.
  * @param {any} json
  */
 export function checkRecipientResponse(json) {
@@ -168,10 +167,8 @@ export function checkRecipientResponse(json) {
     errors.push(`recipientResponse is written by ${response.did}, not the award subject`);
   if (response.record?.badgeAward?.uri !== award.uri)
     errors.push("recipientResponse does not name this award");
-  const value = response.record?.response;
-  const expected = value === "accepted" || value === "rejected" ? value : "unanswered";
-  if (award.responseStatus !== expected)
-    errors.push(`responseStatus ${award.responseStatus} does not classify response ${value}`);
+  if (award.responseStatus !== response.record?.response)
+    errors.push("responseStatus does not match recipientResponse");
   return errors;
 }
 

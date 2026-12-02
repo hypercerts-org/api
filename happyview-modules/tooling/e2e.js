@@ -418,16 +418,12 @@ export function buildChecks(get) {
       !foreign.length,
       `${foreign.length} award(s) whose definition is not in the issuer's repo`,
     );
-    // Each award has exactly one status, whatever value its latest response holds.
-    const byStatus = {};
-    for (const status of ["accepted", "rejected", "unanswered"])
-      byStatus[status] = (
-        await membership({ limit: 1, responses: status, responseMatch: "uri" })
-      ).totalCount;
-    const statusSum = byStatus.accepted + byStatus.rejected + byStatus.unanswered;
+    // Matching by URI drops the CID condition, so it can only answer more awards.
+    const exact = await getOk(LB, { limit: 1, includeTotal: "true", responses: "unanswered" });
+    const byUri = await membership({ limit: 1, responses: "unanswered", responseMatch: "uri" });
     expect(
-      near(statusSum, all.totalCount),
-      `responseMatch=uri statuses sum to ${statusSum} of ${all.totalCount} awards`,
+      byUri.totalCount <= exact.totalCount || near(byUri.totalCount, exact.totalCount),
+      `responseMatch=uri left ${byUri.totalCount} unanswered, exact ${exact.totalCount}`,
     );
     // Joining the definition by URI alone never filters on its own, and joins the definition named.
     const latest = await membership({ definitionMatch: "uri" });
@@ -439,7 +435,7 @@ export function buildChecks(get) {
       (a) => a.badge && a.badge.uri !== a.record?.badge?.uri,
     );
     expect(!misjoined.length, `${misjoined.length} award(s) joined a definition they do not name`);
-    return `${own.totalCount}/${all.totalCount} by definition author; ${byStatus.accepted}/${byStatus.rejected}/${byStatus.unanswered} accepted/rejected/unanswered by URI; ${latest.totalCount} with the latest definition`;
+    return `${own.totalCount}/${all.totalCount} by definition author; unanswered ${byUri.totalCount} by URI, ${exact.totalCount} exact; ${latest.totalCount} with the latest definition`;
   });
 
   for (const [nsid, key] of [
