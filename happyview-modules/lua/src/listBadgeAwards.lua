@@ -143,6 +143,17 @@ local function recipient_did_expression()
     "ELSE split_part(" .. subject .. "->>'uri', '/', 3) END"
 end
 
+-- The subject's answer is their latest matching response, by createdAt and then the greater record key,
+-- whatever its value. Only accepted and rejected are answers; any other value is not consent and reads
+-- as unanswered, so an unknown newer response never lets an older acceptance count.
+local function response_status(value)
+  if value == "accepted" or value == "rejected" then return value end
+  return "unanswered"
+end
+-- The same classification in SQL, for the responses filter.
+local RESPONSE_STATUS_SQL = "CASE recipient_response.record::jsonb->>'response' WHEN 'accepted' THEN 'accepted' " ..
+  "WHEN 'rejected' THEN 'rejected' ELSE 'unanswered' END"
+
 local function badge_award_view(row)
   local view = record_view(row)
   view.indexedAt = row.indexed_at or NULL
@@ -166,7 +177,7 @@ local function badge_award_view(row)
       did = row.recipient_response_did,
       record = json.decode(row.recipient_response_record),
     }
-    view.responseStatus = recipient_response.record.response
+    view.responseStatus = response_status(recipient_response.record.response)
     view.recipientResponse = recipient_response
   else
     view.responseStatus = "unanswered"
@@ -221,7 +232,7 @@ local function list_badge_awards(filters, limit, cursor, direction, include_tota
         values[#values + 1] = status
         placeholders[#placeholders + 1] = "$" .. #values
       end
-      where[#where + 1] = "COALESCE(recipient_response.record::jsonb->>'response', 'unanswered') IN (" ..
+      where[#where + 1] = RESPONSE_STATUS_SQL .. " IN (" ..
         table.concat(placeholders, ",") .. ")"
     end
   end
@@ -264,8 +275,8 @@ local function list_badge_awards(filters, limit, cursor, direction, include_tota
     "FROM happyview_records AS response WHERE response.collection = '" .. RESPONSE .. "' " ..
     "AND response.did = " .. recipient_did_expression() .. " " ..
     "AND response.record::jsonb->'badgeAward'->>'uri' = award.uri " .. response_version ..
-    "AND response.record::jsonb->>'response' IN ('accepted', 'rejected') " ..
-    "ORDER BY response.indexed_at DESC NULLS LAST, response.uri DESC LIMIT 1) AS recipient_response ON TRUE " ..
+    "ORDER BY " .. created_at_sort("response") .. " DESC NULLS LAST, response.rkey COLLATE \"C\" DESC " ..
+    "LIMIT 1) AS recipient_response ON TRUE " ..
     "WHERE " .. table.concat(where, " AND ")
   local sql
   if include_total then

@@ -792,7 +792,7 @@
             "name": "responseMatch",
             "in": "query",
             "required": false,
-            "description": "How the recipient response is matched to the award, for responseStatus and recipientResponse. Only a response written by the award's subject counts either way. When omitted, exact: the response's badgeAward must name the award's current version by URI and CID, so any edit to the award after the response reads as unanswered. uri matches the award URI alone, so a response survives every later edit by the issuer that keeps the subject: a changed note, validFrom or validUntil, or a badge re-pointed at another definition. The index keeps only each record's current version, so it cannot tell which version was accepted. When recipientResponse.record.badgeAward.cid differs from the award's cid, the award changed after the response; compare them to treat an edit as needing new consent.",
+            "description": "Which of the subject's responses are considered for responseStatus and recipientResponse. Only responses written by the award's subject count, and the answer is the latest of them by createdAt (the indexed time when createdAt is not a valid datetime), then the greater record key. When omitted, exact: only responses whose badgeAward names the award's current version, by URI and CID, are considered, so any edit to the award after the response reads as unanswered. uri considers every response to the award URI, whichever version each names, so an answer survives every later edit by the issuer that keeps the subject: a changed note, validFrom or validUntil, or a badge re-pointed at another definition. The index keeps only each record's current version, so it cannot tell which version was accepted. When recipientResponse.record.badgeAward.cid differs from the award's cid, the award changed after the response; compare them to treat an edit as needing new consent.",
             "schema": {
               "type": "string",
               "enum": [
@@ -1052,7 +1052,7 @@
             "name": "responseMatch",
             "in": "query",
             "required": false,
-            "description": "How a recipient response is matched to each award, for responseStatus, recipientResponse and the responses filter. Only a response written by the award's subject counts either way. When omitted, exact: the response's badgeAward must name the award's current version by URI and CID, so any edit to the award after the response reads as unanswered. uri matches the award URI alone, so a response survives every later edit by the issuer that keeps the subject: a changed note, validFrom or validUntil, or a badge re-pointed at another definition. The index keeps only each record's current version, so it cannot tell which version was accepted. When recipientResponse.record.badgeAward.cid differs from the award's cid, the award changed after the response; compare them to treat an edit as needing new consent.",
+            "description": "Which of the subject's responses are considered for responseStatus, recipientResponse and the responses filter. Only responses written by the award's subject count, and the answer is the latest of them by createdAt (the indexed time when createdAt is not a valid datetime), then the greater record key. When omitted, exact: only responses whose badgeAward names the award's current version, by URI and CID, are considered, so any edit to the award after the response reads as unanswered. uri considers every response to the award URI, whichever version each names, so an answer survives every later edit by the issuer that keeps the subject: a changed note, validFrom or validUntil, or a badge re-pointed at another definition. The index keeps only each record's current version, so it cannot tell which version was accepted. When recipientResponse.record.badgeAward.cid differs from the award's cid, the award changed after the response; compare them to treat an edit as needing new consent.",
             "schema": {
               "type": "string",
               "enum": [
@@ -6042,7 +6042,7 @@
           },
           "responseStatus": {
             "type": "string",
-            "description": "Status of the latest eligible response written by the award's subject, or unanswered when none exists. Eligibility follows responseMatch.",
+            "description": "The subject's answer: accepted or rejected when that is the value of recipientResponse, otherwise unanswered. Any other value is not consent, even after an earlier acceptance.",
             "enum": [
               "accepted",
               "rejected",

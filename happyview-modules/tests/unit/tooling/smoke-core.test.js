@@ -211,11 +211,20 @@ test("getBadgeAward smoke checks that the recipient response is the subject's an
   );
   assert.match(
     checkRecipientResponse(award(didSubject, answer(member), "rejected")).join(),
-    /does not match/,
+    /does not classify/,
   );
   assert.match(
     checkRecipientResponse(award(didSubject, null)).join(),
     /without a recipientResponse/,
+  );
+  // A latest response of any other value is no answer.
+  assert.deepEqual(
+    checkRecipientResponse(award(didSubject, answer(member, uri, "withdrawn"), "unanswered")),
+    [],
+  );
+  assert.match(
+    checkRecipientResponse(award(didSubject, answer(member, uri, "withdrawn"), "accepted")).join(),
+    /does not classify/,
   );
 });
 

@@ -39,6 +39,21 @@ local function valid_record_uri(value)
   return true, collection, authority
 end
 
+local CREATED_AT_SORT_PATTERN = "^[0-9]{4}-[0-9]{2}-[0-9]{2}T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]([.][0-9]+)?(Z|[+-]([01][0-9]|2[0-3]):[0-5][0-9])$"
+
+-- Sort key for a happyview_records row: the record's own createdAt when it is a
+-- valid timestamp, otherwise COALESCE(indexed_at, created_at). `alias` is the
+-- table alias; nil selects unqualified columns.
+local function created_at_sort(alias)
+  local prefix = alias and (alias .. ".") or ""
+  local record, indexed_at, created_at = prefix .. "record", prefix .. "indexed_at", prefix .. "created_at"
+  local created = record .. "::jsonb->>'createdAt'"
+  return "CASE WHEN jsonb_typeof(" .. record .. "::jsonb->'createdAt') = 'string' AND " .. created ..
+    " ~ '" .. CREATED_AT_SORT_PATTERN .. "' AND " .. created .. " !~ '-00:00$' AND pg_input_is_valid(" .. created ..
+    ", 'timestamptz') THEN (" .. created .. ")::timestamptz ELSE COALESCE(" .. indexed_at ..
+    "::timestamptz, " .. created_at .. "::timestamptz) END"
+end
+
 local NULL = json.decode("null")
 
 local function record_view(row)
@@ -118,6 +133,14 @@ local function parse_match(key)
   return value
 end
 
+-- The subject's answer is their latest matching response, by createdAt and then the greater record key,
+-- whatever its value. Only accepted and rejected are answers; any other value is not consent and reads
+-- as unanswered, so an unknown newer response never lets an older acceptance count.
+local function response_status(value)
+  if value == "accepted" or value == "rejected" then return value end
+  return "unanswered"
+end
+
 local function get_badge_award(uri, response_match, definition_match)
   local recipient_did = recipient_did_expression()
   local definition_version = ""
@@ -140,8 +163,8 @@ local function get_badge_award(uri, response_match, definition_match)
     "LEFT JOIN LATERAL (SELECT response.uri, response.cid, response.indexed_at, response.did, response.record " ..
     "FROM happyview_records AS response WHERE response.collection = $4 AND response.did = " .. recipient_did .. " " ..
     "AND response.record::jsonb->'badgeAward'->>'uri' = award.uri " .. response_version ..
-    "AND response.record::jsonb->>'response' IN ('accepted', 'rejected') " ..
-    "ORDER BY response.indexed_at DESC NULLS LAST, response.uri DESC LIMIT 1) AS recipient_response ON TRUE " ..
+    "ORDER BY " .. created_at_sort("response") .. " DESC NULLS LAST, response.rkey COLLATE \"C\" DESC " ..
+    "LIMIT 1) AS recipient_response ON TRUE " ..
     "WHERE award.collection = $1 AND award.uri = $2 LIMIT 1"
   local rows = query(sql, { AWARD, uri, DEFINITION, RESPONSE })
   if #rows == 0 then error("RecordNotFound: badge award is not indexed", 0) end
@@ -169,7 +192,7 @@ local function get_badge_award(uri, response_match, definition_match)
       did = row.recipient_response_did,
       record = json.decode(row.recipient_response_record),
     }
-    view.responseStatus = recipient_response.record.response
+    view.responseStatus = response_status(recipient_response.record.response)
     view.recipientResponse = recipient_response
   else
     view.responseStatus = "unanswered"
