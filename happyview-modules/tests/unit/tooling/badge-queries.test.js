@@ -936,6 +936,62 @@ assert(not sql:find("response.record::jsonb->'badgeAward'->>'cid'", 1, true), 't
   });
 });
 
+// The whole statement, so a widened predicate (an OR TRUE in the recipient or award match, say) fails
+// here even when the asserted fragments are still present.
+function expectedGetBadgeAwardSql({ responseMatch, definitionMatch }) {
+  const subject = "award.record::jsonb->'subject'";
+  const definitionVersion =
+    definitionMatch === "exact" ? "AND badge.cid = award.record::jsonb->'badge'->>'cid' " : "";
+  const responseVersion =
+    responseMatch === "exact" ? "AND response.record::jsonb->'badgeAward'->>'cid' = award.cid " : "";
+  return (
+    "SELECT award.uri, award.did, award.cid, award.indexed_at::text AS indexed_at, " +
+    "award.record::text AS record, badge.uri AS badge_uri, badge.cid AS badge_cid, " +
+    "badge.indexed_at::text AS badge_indexed_at, badge.did AS badge_did, badge.record::text AS badge_record, " +
+    "recipient_response.uri AS recipient_response_uri, recipient_response.cid AS recipient_response_cid, " +
+    "recipient_response.indexed_at::text AS recipient_response_indexed_at, " +
+    "recipient_response.did AS recipient_response_did, recipient_response.record::text AS recipient_response_record " +
+    "FROM happyview_records AS award " +
+    "LEFT JOIN happyview_records AS badge ON badge.collection = $3 " +
+    `AND badge.uri = award.record::jsonb->'badge'->>'uri' ${definitionVersion}` +
+    "LEFT JOIN LATERAL (SELECT response.uri, response.cid, response.indexed_at, response.did, response.record " +
+    "FROM happyview_records AS response WHERE response.collection = $4 AND response.did = " +
+    `CASE WHEN jsonb_typeof(${subject}) = 'string' THEN award.record::jsonb->>'subject' ` +
+    `WHEN jsonb_typeof(${subject}) = 'object' AND ${subject}->>'$type' = 'app.certified.defs#did' ` +
+    `AND jsonb_typeof(${subject}->'did') = 'string' THEN ${subject}->>'did' ` +
+    `ELSE split_part(${subject}->>'uri', '/', 3) END ` +
+    `AND response.record::jsonb->'badgeAward'->>'uri' = award.uri ${responseVersion}` +
+    "AND response.record::jsonb->>'response' IN ('accepted', 'rejected') " +
+    "ORDER BY response.indexed_at DESC NULLS LAST, response.uri DESC LIMIT 1) AS recipient_response ON TRUE " +
+    "WHERE award.collection = $1 AND award.uri = $2 LIMIT 1"
+  );
+}
+
+test("getBadgeAward emits exactly the expected statement in every match mode", async () => {
+  const source = await handlerSource("getBadgeAward");
+  const uri = `at://${issuer}/${awardCollection}/pinned`;
+  for (const responseMatch of [undefined, "exact", "uri"]) {
+    for (const definitionMatch of [undefined, "exact", "uri"]) {
+      const expected = expectedGetBadgeAwardSql({
+        responseMatch: responseMatch ?? "exact",
+        definitionMatch: definitionMatch ?? "exact",
+      });
+      runLua(source, {
+        params: { uri, responseMatch, definitionMatch },
+        queryResults: [[]],
+        expectedError: "RecordNotFound",
+        assertions: `
+assert(#calls == 1)
+local expected = ${lua(expected)}
+assert(calls[1].sql == expected, 'unexpected SQL:\\n' .. calls[1].sql .. '\\nexpected:\\n' .. expected)
+assert(#calls[1].values == 4 and calls[1].values[1] == '${awardCollection}' and calls[1].values[2] == '${uri}')
+assert(calls[1].values[3] == '${definitionCollection}' and calls[1].values[4] == '${responseCollection}')
+`,
+      });
+    }
+  }
+});
+
 test("membership parameters declare no Lexicon default, so clients send them only when set", async () => {
   // @hypercerts-org/api serializes Lexicon defaults into every request, and a server that predates a
   // parameter rejects it as unknown. A default here would break new clients against older servers.
