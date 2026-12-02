@@ -1043,7 +1043,7 @@
             "name": "issuedByDefinitionAuthor",
             "in": "query",
             "required": false,
-            "description": "When true, return only awards whose badge definition lives in the award author's own repository: badge.uri must start with at://<award author DID>/app.certified.badge.definition/. A convention for membership badges, where an organization defines and awards its own membership; the Lexicon defines no issuer rule. The definition's allowedIssuers is not read, so any other issuer it lists is excluded too. When omitted or false, no issuer filter applies.",
+            "description": "When true, return only awards whose badge definition lives in the award author's own repository: badge.uri must start with at://<award author DID>/app.certified.badge.definition/. This is the issuer convention for membership badges that the Lexicon documents in the release that adds the membership badgeType. The API itself does not check the definition's allowedIssuers: do that client-side. Any other issuer it lists is excluded. When omitted or false, no issuer filter applies.",
             "schema": {
               "type": "boolean"
             }
