@@ -23,7 +23,7 @@ export const $output = /*#__PURE__*/ l.payload("application/json", /*#__PURE__*/
 export type $Output<B = l.BinaryData> = l.InferPayload<typeof $output, B>;
 export type $OutputBody<B = l.BinaryData> = l.InferPayloadBody<typeof $output, B>;
 
-/** Gets a badge award and its recipient response by AT-URI without authentication. */
+/** Gets a badge award and its recipient response by AT-URI without authentication. It applies no issuer check: when the issuer matters, require record.badge.uri to start with at://<did>/app.certified.badge.definition/. */
 const main = /*#__PURE__*/ l.query($nsid, $params, $output, ["InvalidRequest","RecordNotFound","BadgeAwardQueryFailed"]);
 
 export { main };
@@ -71,12 +71,12 @@ type BadgeAwardView = { $type?: "app.certified.badge.getBadgeAward#badgeAwardVie
   "badge":BadgeDefinitionRecordView | null;
 
   /**
-   * Latest eligible recipient response, or unanswered when none exists.
+   * Status of the latest eligible response written by the award's subject, or unanswered when none exists. Eligibility follows responseMatch.
    */
   "responseStatus":"accepted" | "rejected" | "unanswered";
 
   /**
-   * Latest eligible response record, or null when unanswered.
+   * Latest eligible response record, or null when unanswered. Its badgeAward.cid names the award version that was answered; when it differs from the award's cid, the award changed after the response.
    */
   "recipientResponse":BadgeResponseRecordView | null };
 

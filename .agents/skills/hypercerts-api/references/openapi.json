@@ -736,7 +736,7 @@
         "tags": [
           "app.certified.badge"
         ],
-        "description": "Gets a badge award and its recipient response by AT-URI without authentication.",
+        "description": "Gets a badge award and its recipient response by AT-URI without authentication. It applies no issuer check: when the issuer matters, require record.badge.uri to start with at://<did>/app.certified.badge.definition/.",
         "parameters": [
           {
             "name": "uri",
@@ -752,7 +752,7 @@
             "name": "responseMatch",
             "in": "query",
             "required": false,
-            "description": "How the recipient response is matched to the award, for responseStatus and recipientResponse. When omitted, exact: the response's badgeAward must name this award version's URI and CID. uri matches the award URI alone, so a response survives an edit to the award, such as setting validUntil to end a membership. Only a response written by the award's subject counts either way.",
+            "description": "How the recipient response is matched to the award, for responseStatus and recipientResponse. Only a response written by the award's subject counts either way. When omitted, exact: the response's badgeAward must name the award's current version by URI and CID, so any edit to the award after the response reads as unanswered. uri matches the award URI alone, so a response survives every later edit by the issuer that keeps the subject: a changed note, validFrom or validUntil, or a badge re-pointed at another definition. The index keeps only each record's current version, so it cannot tell which version was accepted. When recipientResponse.record.badgeAward.cid differs from the award's cid, the award changed after the response; compare them to treat an edit as needing new consent.",
             "schema": {
               "type": "string",
               "enum": [
@@ -765,7 +765,7 @@
             "name": "definitionMatch",
             "in": "query",
             "required": false,
-            "description": "How the award's badge definition is joined, for the badge field. When omitted, exact: the indexed definition must be the version the award's badge strongRef names, by URI and CID, so an award that names an older version has a null badge. uri joins the definition's latest indexed version by URI alone, so the award keeps its badge after the definition is edited, such as a renamed group; badge.cid can then differ from record.badge.cid.",
+            "description": "How the award's badge definition is joined, for the badge field. When omitted, exact: the indexed definition must be the version the award's badge strongRef names, by URI and CID, so an award that names an older version has a null badge. uri joins the definition's latest indexed version by URI alone, so badge survives an edit to the definition, such as a renamed group, and reflects any other later edit by its author too. When badge.cid differs from record.badge.cid, the definition changed after the award named it.",
             "schema": {
               "type": "string",
               "enum": [
@@ -1000,7 +1000,7 @@
             "name": "responseMatch",
             "in": "query",
             "required": false,
-            "description": "How a recipient response is matched to each award, for responseStatus, recipientResponse and the responses filter. When omitted, exact: the response's badgeAward must name this award version's URI and CID. uri matches the award URI alone, so a response survives an edit to the award, such as setting validUntil to end a membership. Only a response written by the award's subject counts either way.",
+            "description": "How a recipient response is matched to each award, for responseStatus, recipientResponse and the responses filter. Only a response written by the award's subject counts either way. When omitted, exact: the response's badgeAward must name the award's current version by URI and CID, so any edit to the award after the response reads as unanswered. uri matches the award URI alone, so a response survives every later edit by the issuer that keeps the subject: a changed note, validFrom or validUntil, or a badge re-pointed at another definition. The index keeps only each record's current version, so it cannot tell which version was accepted. When recipientResponse.record.badgeAward.cid differs from the award's cid, the award changed after the response; compare them to treat an edit as needing new consent.",
             "schema": {
               "type": "string",
               "enum": [
@@ -1013,7 +1013,7 @@
             "name": "definitionMatch",
             "in": "query",
             "required": false,
-            "description": "How each award's badge definition is joined, for the badge field and the badgeTypes filter. When omitted, exact: the indexed definition must be the version the award's badge strongRef names, by URI and CID, so an award that names an older version has a null badge and no badgeType. uri joins the definition's latest indexed version by URI alone, so the award keeps its badge and badgeType after the definition is edited, such as a renamed group; badge.cid can then differ from record.badge.cid.",
+            "description": "How each award's badge definition is joined, for the badge field and the badgeTypes filter. When omitted, exact: the indexed definition must be the version the award's badge strongRef names, by URI and CID, so an award that names an older version has a null badge and no badgeType. uri joins the definition's latest indexed version by URI alone, so badge and the badgeTypes filter survive an edit to the definition, such as a renamed group, and reflect any other later edit by its author too. When badge.cid differs from record.badge.cid, the definition changed after the award named it.",
             "schema": {
               "type": "string",
               "enum": [
@@ -5774,7 +5774,7 @@
           },
           "responseStatus": {
             "type": "string",
-            "description": "Latest eligible recipient response, or unanswered when none exists.",
+            "description": "Status of the latest eligible response written by the award's subject, or unanswered when none exists. Eligibility follows responseMatch.",
             "enum": [
               "accepted",
               "rejected",
