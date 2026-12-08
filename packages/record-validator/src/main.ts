@@ -23,6 +23,9 @@ async function main(): Promise<void> {
   }
   await runtime.start();
   await runtime.stopped;
+  // The shutdown deadline can resolve `stopped` while a blocked write still holds the pool,
+  // lock connection and HTTP server. Exiting closes them and releases the advisory lock.
+  process.exit(process.exitCode ?? 0);
 }
 
 try {

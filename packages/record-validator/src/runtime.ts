@@ -149,6 +149,7 @@ export class Runtime {
       });
     }
     await this.checkTriggers();
+    if (this.stopping) return; // stop() ran during the await; nothing would clear a new timer
     this.maintenanceTimer = setInterval(() => void this.maintain(), MAINTENANCE_INTERVAL_MS);
     void this.listenLoop();
     void this.pollLoop();
@@ -173,6 +174,11 @@ export class Runtime {
         WORKER_LOCK_KEY,
       ]);
       if (res.rows[0]?.ok) {
+        if (this.stopping) {
+          // stop() already ran its cleanup and saw no lock client; release the lock here.
+          await client.end().catch(() => {});
+          return false;
+        }
         this.lockClient = client;
         client.on("end", () => {
           if (!this.stopping) this.fatal("lost the worker lock connection", undefined);
@@ -211,6 +217,11 @@ export class Runtime {
         client.on("notification", (msg) => this.onNotification(msg.payload));
         await client.connect();
         await client.query(`LISTEN ${NOTIFY_CHANNEL}`);
+        if (this.stopping) {
+          // stop() ran while connecting and saw no listener to close.
+          await client.end().catch(() => {});
+          return;
+        }
         this.listener = client;
         this.listenerConnected = true;
         delay = 1_000;
