@@ -30,7 +30,7 @@ function run(command, args, { env = process.env, capture = false } = {}) {
   return result.stdout?.trim() ?? "";
 }
 
-if (process.env.DOCKER_HOST && !/^unix:\/\//.test(process.env.DOCKER_HOST)) {
+if (process.env.DOCKER_HOST && !process.env.DOCKER_HOST.startsWith("unix://")) {
   throw new Error(
     `Refusing to run: DOCKER_HOST=${process.env.DOCKER_HOST} is not a local socket. Unset DOCKER_HOST so the disposable database runs on this machine.`,
   );
@@ -80,7 +80,9 @@ try {
     try {
       compose(["down", "--volumes", "--timeout", "10"]);
     } catch (err) {
-      process.stderr.write(`Teardown of Compose project ${project} failed: ${err}\n`);
+      process.stderr.write(
+        `Teardown of Compose project ${project} failed: ${err instanceof Error ? err.message : JSON.stringify(err)}\n`,
+      );
       failure ??= err;
     }
   }
