@@ -1,0 +1,43 @@
+import { spawnSync } from "node:child_process";
+import path from "node:path";
+import pg from "pg";
+
+/** HappyView's happyview_records as its migrations leave it (after the table prefix rename). */
+const HAPPYVIEW_RECORDS = `
+CREATE TABLE IF NOT EXISTS happyview_records (
+  uri        TEXT PRIMARY KEY,
+  did        TEXT NOT NULL,
+  collection TEXT NOT NULL,
+  rkey       TEXT NOT NULL,
+  record     TEXT NOT NULL,
+  cid        TEXT NOT NULL,
+  indexed_at TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_records_collection_indexed_at
+  ON happyview_records (collection, indexed_at DESC);
+`;
+
+/** Creates the HappyView table, then runs the real `migrate` entry (twice: the second run must be a no-op). */
+export default async function setup(): Promise<void> {
+  const url = process.env.DATABASE_URL;
+  if (!url) {
+    throw new Error(
+      "DATABASE_URL is not set. Run `pnpm test:integration`, which starts a disposable PostgreSQL and sets it.",
+    );
+  }
+  const client = new pg.Client({ connectionString: url });
+  await client.connect();
+  await client.query(HAPPYVIEW_RECORDS);
+  await client.end();
+
+  const entry = path.join(import.meta.dirname, "..", "..", "dist", "migrate.js");
+  for (const expected of ["migrations complete", "migrations complete"]) {
+    const res = spawnSync(process.execPath, [entry], { env: process.env, encoding: "utf8" });
+    if (res.status !== 0 || !res.stdout.includes(expected)) {
+      throw new Error(
+        `dist/migrate.js failed (run \`pnpm build\` first):\n${res.stdout}\n${res.stderr}`,
+      );
+    }
+  }
+}

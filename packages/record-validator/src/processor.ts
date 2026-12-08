@@ -1,0 +1,194 @@
+import { createHash } from "node:crypto";
+import type { Pool } from "pg";
+import { overlapStart } from "./indexed-at.js";
+import type { LexiconSet } from "./lexicons.js";
+import { errorFields, type Logger } from "./log.js";
+import {
+  type Cursor,
+  fetchPage,
+  fetchRowsByUri,
+  type InvalidResult,
+  type RecordRow,
+  readCursors,
+  writeBatch,
+} from "./store.js";
+import { checkRecord } from "./validate.js";
+
+export interface Stats {
+  checked: number;
+  invalid: number;
+  valid: number;
+  skipped: number;
+  unknownCollection: number;
+}
+
+const emptyStats = (): Stats => ({
+  checked: 0,
+  invalid: 0,
+  valid: 0,
+  skipped: 0,
+  unknownCollection: 0,
+});
+
+const RECENT_LIMIT = 50_000;
+
+/**
+ * Validates records and writes failures. Notification flushes and poll passes
+ * share one queue so two writers never race on the same uri.
+ */
+export class Processor {
+  /**
+   * uri -> sha256(record text) validated in this process under the current
+   * lexicon version. Keyed on content, not cid: some HappyView write paths change
+   * `record` without changing cid or indexed_at. Valid records leave no row, so
+   * this is the only way to know one was already checked; it only short-cuts the
+   * poll's overlap re-reads. A restart simply re-validates.
+   */
+  private readonly recent = new Map<string, string>();
+  private readonly warnedCollections = new Set<string>();
+  private queue: Promise<unknown> = Promise.resolve();
+
+  constructor(
+    private readonly pool: Pool,
+    private readonly lexicons: LexiconSet,
+    private readonly log: Logger,
+    private readonly opts: { batchSize: number; overlapMs: number },
+  ) {}
+
+  /** Runs `fn` after everything queued before it, whether or not earlier work failed. */
+  private serial<T>(fn: () => Promise<T>): Promise<T> {
+    const run = this.queue.then(fn, fn);
+    this.queue = run.catch(() => {});
+    return run;
+  }
+
+  /** Resolves once everything queued so far has finished. */
+  idle(): Promise<void> {
+    return this.queue.then(
+      () => {},
+      () => {},
+    );
+  }
+
+  /** Re-reads each uri (the notification may be stale) and validates its current content. */
+  processUris(uris: string[]): Promise<Stats> {
+    return this.serial(async () => {
+      const total = emptyStats();
+      for (let i = 0; i < uris.length; i += this.opts.batchSize) {
+        const rows = await fetchRowsByUri(this.pool, uris.slice(i, i + this.opts.batchSize));
+        add(total, await this.checkAndWrite(rows, false));
+      }
+      return total;
+    });
+  }
+
+  /** One pass over every validated collection, from each stored cursor (minus overlap) to the end. */
+  poll(): Promise<Stats> {
+    return this.serial(async () => {
+      const total = emptyStats();
+      const cursors = await readCursors(this.pool);
+      for (const collection of this.lexicons.schemas.keys()) {
+        add(total, await this.pollCollection(collection, cursors.get(collection)));
+      }
+      return total;
+    });
+  }
+
+  private async pollCollection(collection: string, stored: Cursor | undefined): Promise<Stats> {
+    const total = emptyStats();
+    let after: Cursor = stored
+      ? { indexedAt: overlapStart(stored.indexedAt, this.opts.overlapMs), uri: "" }
+      : { indexedAt: "", uri: "" };
+    for (;;) {
+      const rows = await fetchPage(this.pool, collection, after, this.opts.batchSize);
+      const last = rows.at(-1);
+      if (!last) break;
+      // Rows read again inside the overlap were already checked; a cursor reset
+      // (stored === undefined) must not skip anything.
+      const position: Cursor = { indexedAt: last.indexedAt ?? "", uri: last.uri };
+      add(total, await this.checkAndWrite(rows, stored !== undefined, { collection, position }));
+      after = position;
+      if (rows.length < this.opts.batchSize) break;
+    }
+    return total;
+  }
+
+  private async checkAndWrite(
+    rows: RecordRow[],
+    useRecent: boolean,
+    cursor?: { collection: string; position: Cursor },
+  ): Promise<Stats> {
+    const stats = emptyStats();
+    const invalid: InvalidResult[] = [];
+    const validUris: string[] = [];
+    const checked: [string, string][] = [];
+
+    for (const row of rows) {
+      const hash = contentHash(row.record);
+      if (useRecent && this.recent.get(row.uri) === hash) {
+        stats.skipped++;
+        continue;
+      }
+      const result = checkRecord(this.lexicons, row.collection, row.record);
+      if (result.status === "unknown-collection") {
+        stats.unknownCollection++;
+        if (!this.warnedCollections.has(row.collection)) {
+          this.warnedCollections.add(row.collection);
+          this.log.warn("no lexicon for collection; records are not validated", {
+            collection: row.collection,
+            lexiconRev: this.lexicons.rev,
+          });
+        }
+        continue;
+      }
+      stats.checked++;
+      checked.push([row.uri, hash]);
+      if (result.status === "valid") {
+        stats.valid++;
+        validUris.push(row.uri);
+      } else {
+        stats.invalid++;
+        invalid.push({
+          uri: row.uri,
+          cid: row.cid,
+          collection: row.collection,
+          errors: result.errors,
+        });
+      }
+    }
+
+    try {
+      await writeBatch(this.pool, this.lexicons.rev, {
+        invalid,
+        validUris,
+        ...(cursor && { cursor }),
+      });
+    } catch (err) {
+      this.log.error("failed to write validation results", errorFields(err));
+      throw err;
+    }
+    for (const [uri, hash] of checked) this.remember(uri, hash);
+    return stats;
+  }
+
+  private remember(uri: string, hash: string): void {
+    this.recent.delete(uri);
+    this.recent.set(uri, hash);
+    if (this.recent.size > RECENT_LIMIT) {
+      const oldest = this.recent.keys().next().value;
+      if (oldest !== undefined) this.recent.delete(oldest);
+    }
+  }
+}
+
+function contentHash(record: string): string {
+  return createHash("sha256").update(record).digest("base64");
+}
+
+function add(into: Stats, from: Stats): void {
+  into.checked += from.checked;
+  into.invalid += from.invalid;
+  into.valid += from.valid;
+  into.skipped += from.skipped;
+  into.unknownCollection += from.unknownCollection;
+}
