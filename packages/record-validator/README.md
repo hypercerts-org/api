@@ -24,16 +24,16 @@ Only collections starting with `org.hypercerts.` or `app.certified.` are validat
 
 `hc_validation.cursor` holds one position per collection: the last `(indexed_at, uri)` seen, stored as HappyView's raw text. Each pass starts `POLL_OVERLAP_MS` (default 60 s) before the cursor and writes the results and the new cursor in one transaction. Writes are idempotent per `uri`.
 
-- **Full re-check:** reset every cursor, then wait one poll interval (or restart):
+- **Full re-check:** stop the worker and let it drain, delete the cursors, then start it again. Do not delete cursors under a running worker: a poll already in flight keeps its old positions and its next page write would recreate the cursor, so the re-check would be skipped.
 
   ```sql
   DELETE FROM hc_validation.cursor;
   ```
 
-  This is the only recovery for a missed notification on a row whose `indexed_at` did not advance.
+  This is the only recovery for a missed notification on a row whose `indexed_at` did not advance. It does not reach rows with `indexed_at IS NULL` (see Known gaps).
 - **Lexicon bump:** each cursor remembers the `lexicon_rev` it was written under. On startup, cursors from another version are dropped, so a new `@hypercerts-org/lexicon` triggers a full re-check automatically.
-- **`indexed_at` formats:** HappyView writes RFC 3339 (`2026-06-01T12:00:00.123+00:00`); older rows can hold PostgreSQL's text form (`2026-06-01 12:00:00.123+00`). Both are read correctly when computing the overlap, and the overlap bound is always written in the RFC 3339 form that new rows use. A from-zero sweep orders and pages by the raw column, so it visits every row regardless of format.
-- **Known gaps:** the poll only recovers rows whose `indexed_at` advanced past the cursor (minus overlap). Rows changed without an `indexed_at` bump (local edits, some PDS write paths) and rows with `indexed_at IS NULL` (nullable in HappyView; local inserts write NULL) are never reached by the poll; they rely on the notification, and a missed one is recovered only by the cursor reset above.
+- **`indexed_at` formats:** HappyView writes RFC 3339 (`2026-06-01T12:00:00.123+00:00`); older rows can hold PostgreSQL's text form (`2026-06-01 12:00:00.123+00`). Both are read correctly when computing the overlap, and the overlap bound is always written in the RFC 3339 form that new rows use. A from-zero sweep orders and pages by the raw column, so it visits every row with a non-NULL `indexed_at` regardless of format.
+- **Known gaps:** the poll only recovers rows whose `indexed_at` advanced past the cursor (minus overlap). Rows changed without an `indexed_at` bump (local edits, some PDS write paths) and rows with `indexed_at IS NULL` (nullable in HappyView; local inserts write NULL) are never reached by the poll; they rely on the notification, and a missed one on a row with a non-NULL `indexed_at` is recovered only by the cursor reset above. A NULL-`indexed_at` row that missed its notification is not recovered by either; fixing that needs a separate NULL-row scan.
 
 ## Configuration
 
