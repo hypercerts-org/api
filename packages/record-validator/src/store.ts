@@ -107,8 +107,24 @@ export async function resetStaleCursors(db: Db, lexiconRev: string): Promise<num
   return res.rowCount ?? 0;
 }
 
-/** Writes one batch of results and optional cursor progress atomically. */
-export async function writeBatch(pool: Pool, lexiconRev: string, batch: WriteBatch): Promise<void> {
+/** Thrown instead of writing once this worker no longer owns the advisory lock. */
+export class LockLostError extends Error {
+  constructor() {
+    super("worker lock lost; refusing to write validation results");
+    this.name = "LockLostError";
+  }
+}
+
+/**
+ * Writes one batch of results and optional cursor progress atomically.
+ * `mayWrite` is checked right before COMMIT; when it returns false the batch is rolled back.
+ */
+export async function writeBatch(
+  pool: Pool,
+  lexiconRev: string,
+  batch: WriteBatch,
+  mayWrite: () => boolean = () => true,
+): Promise<void> {
   if (batch.invalid.length === 0 && batch.validUris.length === 0 && !batch.cursor) return;
   const client: PoolClient = await pool.connect();
   try {
@@ -155,6 +171,7 @@ export async function writeBatch(pool: Pool, lexiconRev: string, batch: WriteBat
         ],
       );
     }
+    if (!mayWrite()) throw new LockLostError();
     await client.query("COMMIT");
   } catch (err) {
     await client.query("ROLLBACK").catch(() => {});

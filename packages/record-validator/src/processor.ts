@@ -8,6 +8,7 @@ import {
   fetchPage,
   fetchRowsByUri,
   type InvalidResult,
+  LockLostError,
   type RecordRow,
   readCursors,
   writeBatch,
@@ -53,11 +54,22 @@ export class Processor {
     private readonly lexicons: LexiconSet,
     private readonly log: Logger,
     private readonly opts: { batchSize: number; overlapMs: number },
+    /** Fence: false once the worker lock is gone. Queued jobs fail and open writes roll back. */
+    private readonly ownsLock: () => boolean = () => true,
   ) {}
+
+  /** Forgets what was validated; another worker may have changed results since. */
+  clearCache(): void {
+    this.recent.clear();
+  }
 
   /** Runs `fn` after everything queued before it, whether or not earlier work failed. */
   private serial<T>(fn: () => Promise<T>): Promise<T> {
-    const run = this.queue.then(fn, fn);
+    const guarded = () => {
+      if (!this.ownsLock()) throw new LockLostError();
+      return fn();
+    };
+    const run = this.queue.then(guarded, guarded);
     this.queue = run.catch(() => {});
     return run;
   }
@@ -161,12 +173,14 @@ export class Processor {
     }
 
     try {
-      await writeBatch(this.pool, this.lexicons.rev, {
-        invalid,
-        validUris,
-        ...(cursor && { cursor }),
-      });
+      await writeBatch(
+        this.pool,
+        this.lexicons.rev,
+        { invalid, validUris, ...(cursor && { cursor }) },
+        this.ownsLock,
+      );
     } catch (err) {
+      if (err instanceof LockLostError) throw err;
       this.log.error("failed to write validation results", errorFields(err));
       throw err;
     }

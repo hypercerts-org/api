@@ -5,7 +5,7 @@ import type { LexiconSet } from "./lexicons.js";
 import { errorFields, type Logger } from "./log.js";
 import { NOTIFY_CHANNEL, parseNotification } from "./payload.js";
 import { Processor } from "./processor.js";
-import { deleteOrphans, missingTriggers, resetStaleCursors } from "./store.js";
+import { deleteOrphans, LockLostError, missingTriggers, resetStaleCursors } from "./store.js";
 
 /** Only one worker may validate at a time; a second instance waits as a standby. */
 export const WORKER_LOCK_KEY = 7_345_002;
@@ -59,6 +59,8 @@ export class Runtime {
   private lastPollSuccessAt: number | null = null;
   /** When this worker took the lock and began polling; the staleness baseline until the first pass succeeds. */
   private activeSince: number | null = null;
+  /** Set when the lock connection dies. Once true, nothing may write validation results. */
+  private lockLost = false;
   private lastPollError: string | null = null;
   private missing: string[] = [];
   private triggersCheckedAt: number | null = null;
@@ -81,10 +83,16 @@ export class Runtime {
     private readonly lexicons: LexiconSet,
     private readonly log: Logger,
   ) {
-    this.processor = new Processor(pool, lexicons, log, {
-      batchSize: config.batchSize,
-      overlapMs: config.pollOverlapMs,
-    });
+    this.processor = new Processor(
+      pool,
+      lexicons,
+      log,
+      {
+        batchSize: config.batchSize,
+        overlapMs: config.pollOverlapMs,
+      },
+      () => !this.lockLost,
+    );
   }
 
   health(): HealthReport {
@@ -197,9 +205,9 @@ export class Runtime {
           return false;
         }
         this.lockClient = client;
-        client.on("end", () => {
-          if (!this.stopping) this.fatal("lost the worker lock connection", undefined);
-        });
+        const onLost = () => this.loseLock();
+        client.on("end", onLost);
+        client.on("error", onLost);
         return true;
       }
       await client.end();
@@ -210,6 +218,21 @@ export class Runtime {
       this.log.warn("could not take the worker lock; retrying", errorFields(err));
     }
     return false;
+  }
+
+  /**
+   * The lock connection died, so another worker may already be active. Fence all writes,
+   * drop queued work and exit non-zero without draining: finishing a batch now could
+   * overwrite the new owner's results.
+   */
+  private loseLock(): void {
+    if (this.lockLost || this.stopping) return;
+    this.lockLost = true;
+    this.log.error("lost the worker lock connection; stopping without draining");
+    process.exitCode = 1;
+    this.buffer.clear();
+    this.processor.clearCache();
+    void this.stop({ drain: false });
   }
 
   private fatal(msg: string, err: unknown): void {
@@ -282,6 +305,7 @@ export class Runtime {
       const stats = await this.processor.processUris(uris);
       this.log.debug("processed notifications", { uris: uris.length, ...stats });
     } catch (err) {
+      if (err instanceof LockLostError) return;
       this.log.warn("notification batch failed; will retry", errorFields(err));
       // Put back anything that has not been superseded by a newer notification.
       for (const uri of uris) this.buffer.add(uri);
@@ -303,6 +327,7 @@ export class Runtime {
           ms: Date.now() - started,
         });
       } catch (err) {
+        if (err instanceof LockLostError) return;
         this.lastPollError = err instanceof Error ? err.message : String(err);
         this.log.error("poll pass failed", errorFields(err));
       }
@@ -336,6 +361,7 @@ export class Runtime {
   }
 
   private async maintain(): Promise<void> {
+    if (this.lockLost) return;
     await this.checkTriggers();
     if (Date.now() - this.lastCleanupAt < CLEANUP_INTERVAL_MS) return;
     try {
@@ -364,7 +390,8 @@ export class Runtime {
     });
   }
 
-  async stop(): Promise<void> {
+  /** `drain: false` is for lock loss: skip finishing queued work, since it must not write. */
+  async stop({ drain = true }: { drain?: boolean } = {}): Promise<void> {
     if (this.stopping) return this.stopped;
     this.stopping = true;
     this.role = "stopping";
@@ -381,8 +408,10 @@ export class Runtime {
     try {
       await this.listener?.end().catch(() => {});
       this.listener = null;
-      await this.processor.idle();
-      await this.flush();
+      if (drain) {
+        await this.processor.idle();
+        await this.flush();
+      }
       await this.processor.idle();
       await this.lockClient?.end().catch(() => {});
       await new Promise<void>((resolve) =>

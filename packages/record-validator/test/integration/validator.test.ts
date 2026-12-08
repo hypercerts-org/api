@@ -6,8 +6,9 @@ import { type LexiconSet, loadLexicons } from "../../src/lexicons.js";
 import { silentLogger } from "../../src/log.js";
 import { runMigrations } from "../../src/migrations.js";
 import { NOTIFY_CHANNEL } from "../../src/payload.js";
-import { Runtime } from "../../src/runtime.js";
-import { missingTriggers } from "../../src/store.js";
+import { Processor } from "../../src/processor.js";
+import { Runtime, WORKER_LOCK_KEY } from "../../src/runtime.js";
+import { LockLostError, missingTriggers } from "../../src/store.js";
 
 const ACTIVITY = "org.hypercerts.claim.activity";
 const validRecord = {
@@ -208,5 +209,37 @@ describe("record validator", () => {
     await admin.query("DELETE FROM hc_validation.cursor");
     await startWorker();
     expect(await failureFor(uri)).toBeDefined();
+  });
+
+  it("refuses to write results when the worker no longer owns the lock", async () => {
+    const uri = await upsert(ACTIVITY, `fenced-${randomUUID()}`, invalidRecord, "cid-1");
+    const processor = new Processor(
+      admin,
+      lexicons,
+      silentLogger,
+      { batchSize: 50, overlapMs: 0 },
+      () => false,
+    );
+    await expect(processor.processUris([uri])).rejects.toBeInstanceOf(LockLostError);
+    expect(await failureFor(uri)).toBeUndefined();
+  });
+
+  it("stops with a non-zero exit code and writes nothing after its lock connection dies", async () => {
+    const worker = await startWorker();
+    const previousExitCode = process.exitCode;
+    try {
+      await admin.query(
+        `SELECT pg_terminate_backend(pid) FROM pg_locks
+          WHERE locktype = 'advisory' AND objid = $1 AND granted AND pid <> pg_backend_pid()`,
+        [WORKER_LOCK_KEY],
+      );
+      await worker.stopped;
+      expect(process.exitCode).toBe(1);
+      const uri = await upsert(ACTIVITY, `after-loss-${randomUUID()}`, invalidRecord, "cid-1");
+      await new Promise((r) => setTimeout(r, 500));
+      expect(await failureFor(uri)).toBeUndefined();
+    } finally {
+      process.exitCode = previousExitCode;
+    }
   });
 });
