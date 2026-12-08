@@ -1,7 +1,7 @@
 # Build from the repository root so the pnpm workspace and lockfile are available:
 #   docker build -f packages/record-validator/Dockerfile .
 FROM node:24-slim AS build
-RUN npm install --global pnpm@12.15.0
+RUN npm install --global --ignore-scripts pnpm@12.15.0
 WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY docs/package.json docs/
@@ -15,7 +15,7 @@ COPY packages/record-validator packages/record-validator
 RUN pnpm --filter @hypercerts-org/record-validator run build
 
 FROM node:24-slim
-RUN npm install --global pnpm@12.15.0
+RUN npm install --global --ignore-scripts pnpm@12.15.0
 ENV NODE_ENV=production
 WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
