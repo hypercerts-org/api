@@ -49,11 +49,21 @@ await writeFile(
 );
 await chmod(envFile, 0o600);
 
+// Compose gives shell variables precedence over --env-file, so drop any inherited
+// POSTGRES_* values; the generated env file must be the only source for these four.
+const {
+  POSTGRES_IMAGE: _image,
+  POSTGRES_USER: _user,
+  POSTGRES_PASSWORD: _password,
+  POSTGRES_DB: _db,
+  ...composeEnv
+} = process.env;
+
 const compose = (args, options) =>
   run(
     "docker",
     ["compose", "--project-name", project, "--env-file", envFile, "-f", composeFile, ...args],
-    options,
+    { env: composeEnv, ...options },
   );
 
 let started = false;
