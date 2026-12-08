@@ -16,9 +16,11 @@ async function main(): Promise<void> {
   }
 }
 
-main().catch((err: unknown) => {
-  process.stderr.write(
-    `${err instanceof ConfigError ? err.message : `Migration failed: ${(err as Error).message}`}\n`,
-  );
+try {
+  await main();
+} catch (err) {
+  const message =
+    err instanceof ConfigError ? err.message : `Migration failed: ${(err as Error).message}`;
+  process.stderr.write(`${message}\n`);
   process.exitCode = 1;
-});
+}

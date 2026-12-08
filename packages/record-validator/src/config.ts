@@ -67,9 +67,8 @@ export function parseConfig(env: NodeJS.ProcessEnv): Config {
   }
 
   if (problems.length > 0) {
-    throw new ConfigError(
-      `Invalid record-validator configuration:\n${problems.map((p) => `- ${p}`).join("\n")}`,
-    );
+    const list = problems.map((p) => `- ${p}`).join("\n");
+    throw new ConfigError(`Invalid record-validator configuration:\n${list}`);
   }
   return { databaseUrl, pollIntervalMs, pollOverlapMs, batchSize, logLevel, port };
 }

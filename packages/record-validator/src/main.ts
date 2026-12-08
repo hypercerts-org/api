@@ -25,9 +25,15 @@ async function main(): Promise<void> {
   await runtime.stopped;
 }
 
-main().catch((err: unknown) => {
-  process.stderr.write(
-    `${err instanceof ConfigError ? err.message : `Fatal: ${(err as Error).stack ?? err}`}\n`,
-  );
+try {
+  await main();
+} catch (err) {
+  const message = err instanceof ConfigError ? err.message : fatalMessage(err);
+  process.stderr.write(`${message}\n`);
   process.exitCode = 1;
-});
+}
+
+function fatalMessage(err: unknown): string {
+  const detail = err instanceof Error ? (err.stack ?? err.message) : JSON.stringify(err);
+  return `Fatal: ${detail}`;
+}
