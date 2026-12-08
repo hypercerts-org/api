@@ -75,8 +75,10 @@ export class Processor {
     return this.serial(async () => {
       const total = emptyStats();
       for (let i = 0; i < uris.length; i += this.opts.batchSize) {
-        const rows = await fetchRowsByUri(this.pool, uris.slice(i, i + this.opts.batchSize));
-        add(total, await this.checkAndWrite(rows, false));
+        // Sequential on purpose: one serial-queue job; batches share the pool and the totals.
+        const batch = uris.slice(i, i + this.opts.batchSize);
+        const rows = await fetchRowsByUri(this.pool, batch); // NOSONAR
+        add(total, await this.checkAndWrite(rows, false)); // NOSONAR
       }
       return total;
     });
@@ -88,7 +90,8 @@ export class Processor {
       const total = emptyStats();
       const cursors = await readCursors(this.pool);
       for (const collection of this.lexicons.schemas.keys()) {
-        add(total, await this.pollCollection(collection, cursors.get(collection)));
+        // Sequential on purpose: keeps cursor writes ordered and DB load to one collection at a time.
+        add(total, await this.pollCollection(collection, cursors.get(collection))); // NOSONAR
       }
       return total;
     });

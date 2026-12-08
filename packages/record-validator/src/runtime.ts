@@ -157,28 +157,34 @@ export class Runtime {
   /** Session-level advisory lock on a dedicated connection; losing the connection loses the lock. */
   private async acquireLock(): Promise<boolean> {
     while (!this.stopping) {
-      const client = new pg.Client({ connectionString: this.config.databaseUrl, keepAlive: true });
-      client.on("error", () => {});
-      try {
-        await client.connect();
-        const res = await client.query<{ ok: boolean }>("SELECT pg_try_advisory_lock($1) AS ok", [
-          WORKER_LOCK_KEY,
-        ]);
-        if (res.rows[0]?.ok) {
-          this.lockClient = client;
-          client.on("end", () => {
-            if (!this.stopping) this.fatal("lost the worker lock connection", undefined);
-          });
-          return true;
-        }
-        await client.end();
-        this.role = "standby";
-        this.log.info("another validator holds the worker lock; waiting as standby");
-      } catch (err) {
-        await client.end().catch(() => {});
-        this.log.warn("could not take the worker lock; retrying", errorFields(err));
+      if (await this.tryAcquireLock()) return true; // NOSONAR: retries are sequential by nature
+      await this.sleep(STANDBY_RETRY_MS); // NOSONAR: waits between sequential retries
+    }
+    return false;
+  }
+
+  /** One attempt to take the worker lock; keeps the connection open only when it succeeds. */
+  private async tryAcquireLock(): Promise<boolean> {
+    const client = new pg.Client({ connectionString: this.config.databaseUrl, keepAlive: true });
+    client.on("error", () => {});
+    try {
+      await client.connect();
+      const res = await client.query<{ ok: boolean }>("SELECT pg_try_advisory_lock($1) AS ok", [
+        WORKER_LOCK_KEY,
+      ]);
+      if (res.rows[0]?.ok) {
+        this.lockClient = client;
+        client.on("end", () => {
+          if (!this.stopping) this.fatal("lost the worker lock connection", undefined);
+        });
+        return true;
       }
-      await this.sleep(STANDBY_RETRY_MS);
+      await client.end();
+      this.role = "standby";
+      this.log.info("another validator holds the worker lock; waiting as standby");
+    } catch (err) {
+      await client.end().catch(() => {});
+      this.log.warn("could not take the worker lock; retrying", errorFields(err));
     }
     return false;
   }
@@ -221,7 +227,7 @@ export class Runtime {
       if (this.stopping) return;
       this.reconnects++;
       this.log.warn("listener disconnected; reconnecting", { inMs: delay });
-      await this.sleep(delay);
+      await this.sleep(delay); // NOSONAR: reconnect backoff, sequential by nature
       delay = Math.min(delay * 2, 30_000);
     }
   }
@@ -261,7 +267,7 @@ export class Runtime {
     while (!this.stopping) {
       try {
         const started = Date.now();
-        const stats = await this.processor.poll();
+        const stats = await this.processor.poll(); // NOSONAR: one pass at a time, by design
         this.lastPollSuccessAt = Date.now();
         this.lastPollError = null;
         this.log[stats.checked > 0 ? "info" : "debug"]("poll pass complete", {
@@ -273,6 +279,7 @@ export class Runtime {
         this.log.error("poll pass failed", errorFields(err));
       }
       await this.sleep(this.config.pollIntervalMs, (wake) => {
+        // NOSONAR: wait between sequential passes
         this.wakePoll = wake;
       });
       this.wakePoll = null;
@@ -334,7 +341,8 @@ export class Runtime {
     this.stopping = true;
     this.role = "stopping";
     this.log.info("shutting down");
-    for (const wake of [...this.sleepers]) wake();
+    // Each waker deletes only itself from the set, which is safe during iteration.
+    for (const wake of this.sleepers) wake();
     if (this.flushTimer) clearTimeout(this.flushTimer);
     if (this.maintenanceTimer) clearInterval(this.maintenanceTimer);
 
