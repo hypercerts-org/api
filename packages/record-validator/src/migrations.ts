@@ -45,8 +45,11 @@ export async function runMigrations(
       ).rows.map((r) => [r.name, r.checksum]),
     );
 
-    for (const name of files) {
-      const sql = await readFile(path.join(dir, name), "utf8");
+    // Reads are independent; the file count is small and bounded.
+    const contents = await Promise.all(files.map((name) => readFile(path.join(dir, name), "utf8")));
+
+    for (const [index, name] of files.entries()) {
+      const sql = contents[index] as string;
       const checksum = createHash("sha256").update(sql).digest("hex");
       const previous = done.get(name);
       if (previous !== undefined) {
@@ -58,20 +61,8 @@ export async function runMigrations(
         result.skipped.push(name);
         continue;
       }
-      try {
-        await client.query("BEGIN");
-        await client.query(sql);
-        await client.query(
-          "INSERT INTO hc_validation.migrations (name, checksum) VALUES ($1, $2)",
-          [name, checksum],
-        );
-        await client.query("COMMIT");
-      } catch (err) {
-        await client.query("ROLLBACK").catch(() => {});
-        throw new Error(`Migration ${name} failed and was rolled back: ${(err as Error).message}`, {
-          cause: err,
-        });
-      }
+      // Strictly sequential: filename order, on the one client that holds the advisory lock.
+      await applyMigration(client, name, sql, checksum); // NOSONAR
       log.info("migration applied", { name });
       result.applied.push(name);
     }
@@ -81,6 +72,29 @@ export async function runMigrations(
     client.release();
   }
   return result;
+}
+
+/** Runs one migration and its tracking row in a single transaction. */
+async function applyMigration(
+  client: PoolClient,
+  name: string,
+  sql: string,
+  checksum: string,
+): Promise<void> {
+  try {
+    await client.query("BEGIN");
+    await client.query(sql);
+    await client.query("INSERT INTO hc_validation.migrations (name, checksum) VALUES ($1, $2)", [
+      name,
+      checksum,
+    ]);
+    await client.query("COMMIT");
+  } catch (err) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw new Error(`Migration ${name} failed and was rolled back: ${(err as Error).message}`, {
+      cause: err,
+    });
+  }
 }
 
 /** Installs the NOTIFY function and the two triggers on happyview_records (idempotent). */
