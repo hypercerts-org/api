@@ -16,6 +16,20 @@ const MAINTENANCE_INTERVAL_MS = 10 * 60_000;
 const CLEANUP_INTERVAL_MS = 24 * 60 * 60_000;
 const SHUTDOWN_GRACE_MS = 10_000;
 
+/**
+ * True when no poll pass has finished for too long. Before the first success the clock
+ * starts when active polling began, so a poll that never completes still goes unhealthy.
+ */
+export function isPollStale(
+  now: number,
+  lastSuccessAt: number | null,
+  activeSince: number | null,
+  pollIntervalMs: number,
+): boolean {
+  const since = lastSuccessAt ?? activeSince;
+  return since !== null && now - since > Math.max(pollIntervalMs * 3, 60_000);
+}
+
 export interface HealthReport {
   status: "ok" | "degraded" | "unhealthy";
   role: "starting" | "standby" | "active" | "stopping";
@@ -43,6 +57,8 @@ export class Runtime {
   private reconnects = 0;
   private lastNotificationAt: number | null = null;
   private lastPollSuccessAt: number | null = null;
+  /** When this worker took the lock and began polling; the staleness baseline until the first pass succeeds. */
+  private activeSince: number | null = null;
   private lastPollError: string | null = null;
   private missing: string[] = [];
   private triggersCheckedAt: number | null = null;
@@ -74,12 +90,12 @@ export class Runtime {
   health(): HealthReport {
     const now = Date.now();
     const lagMs = this.lastPollSuccessAt === null ? null : now - this.lastPollSuccessAt;
-    const staleAfter = Math.max(this.config.pollIntervalMs * 3, 60_000);
     let status: HealthReport["status"] = "ok";
     if (this.role === "stopping") status = "unhealthy";
     else if (this.role === "active") {
-      if (lagMs !== null && lagMs > staleAfter) status = "unhealthy";
-      else if (!this.listenerConnected || this.missing.length > 0 || this.lastPollError) {
+      if (isPollStale(now, this.lastPollSuccessAt, this.activeSince, this.config.pollIntervalMs)) {
+        status = "unhealthy";
+      } else if (!this.listenerConnected || this.missing.length > 0 || this.lastPollError) {
         status = "degraded";
       }
     }
@@ -139,6 +155,7 @@ export class Runtime {
   private async activate(): Promise<void> {
     if (!(await this.acquireLock())) return;
     this.role = "active";
+    this.activeSince = Date.now();
     this.log.info("acquired worker lock", { lexiconRev: this.lexicons.rev });
 
     const reset = await resetStaleCursors(this.pool, this.lexicons.rev);
