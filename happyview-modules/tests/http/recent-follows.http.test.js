@@ -72,8 +72,15 @@ test("listRecentFollows returns the exact global feed across tied-key pages, inc
     records.map(({ uri }) => uri),
     expectedUris,
   );
-  assert.equal(records[3].record.$type, accountFollow);
-  assert.equal(records[4].record.$type, entityFollow);
+  const typeOf = (uri) => records.find((record) => record.uri === uri).record.$type;
+  assert.equal(
+    typeOf(`at://${graphDids.secondPublisher}/${accountFollow}/3jzfcijpj2z2e`),
+    accountFollow,
+  );
+  assert.equal(
+    typeOf(`at://${graphDids.secondPublisher}/${entityFollow}/3jzfcijpj2z2g`),
+    entityFollow,
+  );
   assert.equal(
     records.filter(
       ({ uri }) => uri === `at://${graphDids.publisher}/${accountFollow}/3jzfcijpj2z2a`,

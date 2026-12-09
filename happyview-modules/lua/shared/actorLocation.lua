@@ -28,7 +28,7 @@ local function hydrate_actor_locations(actors, run_query)
   end
   local rows = run_query(
     "SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record " ..
-      "FROM happyview_records WHERE collection = $1 AND uri IN (" .. table.concat(marks, ", ") .. ")",
+      "FROM " .. visible_records() .. " WHERE collection = $1 AND uri IN (" .. table.concat(marks, ", ") .. ")",
     values)
   local locations = {}
   for _, row in ipairs(rows) do locations[row.uri] = row end

@@ -24,6 +24,7 @@
       "path": "../../lua/endpoints/getActor.lua",
       "sourcePath": "../../lua/src/getActor.lua",
       "sharedSourcePaths": [
+        "../../lua/shared/recordVisibility.lua",
         "../../lua/shared/didValidation.lua",
         "../../lua/shared/query.lua",
         "../../lua/shared/recordIdentifier.lua",
@@ -46,6 +47,7 @@
       "path": "../../lua/endpoints/getActors.lua",
       "sourcePath": "../../lua/src/getActors.lua",
       "sharedSourcePaths": [
+        "../../lua/shared/recordVisibility.lua",
         "../../lua/shared/didValidation.lua",
         "../../lua/shared/query.lua",
         "../../lua/shared/recordIdentifier.lua",

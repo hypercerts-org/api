@@ -1,6 +1,6 @@
 local function query_location(uri)
   if db.backend() ~= "postgres" then error("LocationQueryFailed: location API requires PostgreSQL", 0) end
-  local rows = query("SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record FROM happyview_records WHERE collection = $1 AND uri = $2 LIMIT 1", { COLLECTION, uri })
+  local rows = query("SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record FROM " .. visible_records() .. " WHERE collection = $1 AND uri = $2 LIMIT 1", { COLLECTION, uri })
   local views = {}
   for _, row in ipairs(rows) do views[#views + 1] = record_view(row) end
   hydrate(views)

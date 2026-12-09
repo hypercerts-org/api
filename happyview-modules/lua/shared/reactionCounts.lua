@@ -41,7 +41,7 @@ function ref_counts.reaction_sql(values, subjects)
   return "SELECT ref.target_uri AS subject_uri, " ..
     "COUNT(DISTINCT source.did) FILTER (WHERE source.collection = " .. like .. ") AS like_count, " ..
     "COUNT(DISTINCT source.did) FILTER (WHERE source.collection = " .. repost .. ") AS repost_count " ..
-    "FROM happyview_record_refs AS ref JOIN happyview_records AS source ON source.uri = ref.source_uri " ..
+    "FROM happyview_record_refs AS ref JOIN " .. visible_records("source") .. " ON source.uri = ref.source_uri " ..
     "WHERE ref.target_uri IN (" .. ref_counts.in_list(values, subjects) .. ") " ..
     "AND ref.collection IN (" .. like .. ", " .. repost .. ") " ..
     "AND source.record::jsonb->'subject'->>'uri' = ref.target_uri " ..
@@ -55,7 +55,7 @@ function ref_counts.comment_sql(values, subjects)
   local collection = ref_count_bind(values, REF_COUNT_COMMENT_ATTACHMENT)
   local content_type = ref_count_bind(values, REF_COUNT_COMMENT_CONTENT_TYPE)
   return "SELECT ref.target_uri AS subject, COUNT(DISTINCT source.uri) AS comment_count " ..
-    "FROM happyview_record_refs AS ref JOIN happyview_records AS source ON source.uri = ref.source_uri " ..
+    "FROM happyview_record_refs AS ref JOIN " .. visible_records("source") .. " ON source.uri = ref.source_uri " ..
     "WHERE ref.collection = " .. collection .. " AND source.record::jsonb->>'contentType' = " .. content_type .. " " ..
     "AND ref.target_uri IN (" .. ref_counts.in_list(values, subjects) .. ") " ..
     "AND EXISTS (SELECT 1 FROM jsonb_array_elements(" ..
@@ -71,7 +71,7 @@ end
 function ref_counts.entity_follower_sql(values, entity_uris)
   local collection = ref_count_bind(values, REF_COUNT_ENTITY_FOLLOW)
   return "SELECT ref.target_uri AS subject, COUNT(DISTINCT source.did) AS follower_count " ..
-    "FROM happyview_record_refs AS ref JOIN happyview_records AS source ON source.uri = ref.source_uri " ..
+    "FROM happyview_record_refs AS ref JOIN " .. visible_records("source") .. " ON source.uri = ref.source_uri " ..
     "WHERE ref.collection = " .. collection .. " " ..
     "AND ref.target_uri IN (" .. ref_counts.in_list(values, entity_uris) .. ") " ..
     "AND source.record::jsonb->'subject'->>'uri' = ref.target_uri " ..

@@ -173,6 +173,11 @@ test("CLI main-module detection works when the checkout path contains #", async 
       fileURLToPath(new URL("../../../tooling/installer.js", import.meta.url)),
       script,
     );
+    // pg is imported lazily, so the real module loads without it.
+    await copyFile(
+      fileURLToPath(new URL("../../../tooling/validation-schema.js", import.meta.url)),
+      path.join(tooling, "validation-schema.js"),
+    );
     await writeFile(
       path.join(tooling, "lexicon-source.js"),
       "export async function readLexiconSource() { return {}; }",

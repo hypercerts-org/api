@@ -27,10 +27,11 @@ const proxyBlock = "http://127.0.0.1:9";
 
 /** @typedef {import('./task-compose.js').SpawnOptions} SpawnOptions */
 /** @typedef {{ uri: string; did: string; collection: string; rkey: string; cid: string; indexedAt: string; record: Record<string, unknown> }} SeedRow */
+/** @typedef {{ uri: string; cid: string; collection: string }} InvalidRecord */
 /** @typedef {import('./task-compose.js').ComposeRunner} ComposeRunner */
 /** @typedef {{ services?: Record<string, { image?: unknown } | undefined> }} ComposeConfig */
 /** @typedef {{ ownsProject: boolean; retainCredentials: boolean; failure: unknown }} LifecycleState */
-/** @typedef {{ psqlPath: string; suites: string[]; httpSeedRows: SeedRow[]; dockerEnv: NodeJS.ProcessEnv; dockerContext: string; projectName: string; postgresUser: string; postgresPassword: string; postgresDatabase: string; adminToken: string; composeEnv: NodeJS.ProcessEnv; tempRoot: string; envFile: string; compose: ComposeRunner; lifecycleState: LifecycleState }} RunContext */
+/** @typedef {{ psqlPath: string; suites: string[]; httpSeedRows: SeedRow[]; httpInvalidRecords: InvalidRecord[]; dockerEnv: NodeJS.ProcessEnv; dockerContext: string; projectName: string; postgresUser: string; postgresPassword: string; postgresDatabase: string; adminToken: string; composeEnv: NodeJS.ProcessEnv; tempRoot: string; envFile: string; compose: ComposeRunner; lifecycleState: LifecycleState }} RunContext */
 
 /** @param {string} command @param {string[]} args @param {SpawnOptions} [options] */
 const spawn = (command, args, options = {}) =>
@@ -97,19 +98,27 @@ async function findFiles(directory, suffix) {
   return fileGroups.flat();
 }
 
-/** @param {string[]} fixtureModules @returns {Promise<SeedRow[]>} */
+/**
+ * A fixture module exports `seedRows` and may export `invalidRecords`: the
+ * `{ uri, cid, collection }` rows the record validator would have written to
+ * hc_validation.invalid_records for those seeded records.
+ * @param {string[]} fixtureModules @returns {Promise<{ rows: SeedRow[]; invalidRecords: InvalidRecord[] }>}
+ */
 async function loadFixtureRows(fixtureModules) {
   /** @type {SeedRow[]} */
   const rows = [];
+  /** @type {InvalidRecord[]} */
+  const invalidRecords = [];
   await fixtureModules.reduce(
     (previous, file) =>
       previous.then(async () => {
-        /** @type {{ seedRows?: SeedRow[] }} */
+        /** @type {{ seedRows?: SeedRow[]; invalidRecords?: InvalidRecord[] }} */
         const fixture = await import(pathToFileURL(file).href);
         if (!Array.isArray(fixture.seedRows) || fixture.seedRows.length === 0) {
           throw new Error(`${path.relative(apiRoot, file)} must export a nonempty seedRows array.`);
         }
         rows.push(...fixture.seedRows);
+        invalidRecords.push(...(fixture.invalidRecords ?? []));
       }),
     Promise.resolve(),
   );
@@ -117,7 +126,7 @@ async function loadFixtureRows(fixtureModules) {
     throw new Error(
       "No HTTP fixture rows found; add a *.fixture.js module under tests/http/fixtures.",
     );
-  return rows;
+  return { rows, invalidRecords };
 }
 
 /** @param {ComposeConfig} config @returns {string[]} */
@@ -290,7 +299,8 @@ async function prepareRun() {
     );
   }
   const fixtureModules = await findFiles(fixtureRoot, ".fixture.js");
-  const httpSeedRows = await loadFixtureRows(fixtureModules);
+  const { rows: httpSeedRows, invalidRecords: httpInvalidRecords } =
+    await loadFixtureRows(fixtureModules);
 
   const dockerEnv = dockerEnvironment();
   const dockerContext = assertLocalDocker(dockerEnv);
@@ -335,6 +345,7 @@ async function prepareRun() {
     psqlPath,
     suites,
     httpSeedRows,
+    httpInvalidRecords,
     dockerEnv,
     dockerContext,
     projectName,
@@ -404,7 +415,43 @@ function startTaskServices(context) {
   );
 }
 
-/** @param {RunContext} context @returns {Promise<string>} */
+/** @param {RunContext} context @param {string} postgresPort @returns {string} */
+function databaseUrl(context, postgresPort) {
+  const credentials = `${encodeURIComponent(context.postgresUser)}:${encodeURIComponent(context.postgresPassword)}`;
+  return `postgres://${credentials}@127.0.0.1:${postgresPort}/${context.postgresDatabase}`;
+}
+
+/**
+ * Creates schema hc_validation with the record validator's own migrations, as
+ * an operator does before installing the API. HappyView has already created
+ * happyview_records by now, which the migration requires.
+ * @param {RunContext} context @param {string} postgresPort
+ */
+function applyValidationSchema(context, postgresPort) {
+  const validatorRoot = path.join(apiRoot, "..", "packages", "record-validator");
+  run("pnpm", ["--filter", "@hypercerts-org/record-validator", "run", "build"], {
+    timeoutMs: 300_000,
+    label: "Record validator build",
+  });
+  run(process.execPath, [path.join(validatorRoot, "dist", "migrate.js")], {
+    env: { PATH: process.env.PATH, MIGRATE_DATABASE_URL: databaseUrl(context, postgresPort) },
+    label: "Record validator migrations on the disposable database",
+  });
+}
+
+/** @param {InvalidRecord[]} invalidRecords @returns {string} */
+function invalidRecordsSql(invalidRecords) {
+  if (invalidRecords.length === 0) return "";
+  const values = invalidRecords
+    .map(
+      ({ uri, cid, collection }) =>
+        `(${sqlString(uri)}, ${sqlString(cid)}, ${sqlString(collection)}, '[]'::jsonb, 'http-test')`,
+    )
+    .join(",\n");
+  return `INSERT INTO hc_validation.invalid_records (uri, cid, collection, errors, lexicon_rev)\nVALUES ${values};\n`;
+}
+
+/** @param {RunContext} context @returns {Promise<{ baseUrl: string; pgEnv: NodeJS.ProcessEnv }>} */
 async function installAndSeedApi(context) {
   const postgresPort = publishedPort(context.compose, "postgres", 5432, context.dockerEnv);
   const happyviewPort = publishedPort(context.compose, "happyview", 3000, context.dockerEnv);
@@ -419,12 +466,15 @@ async function installAndSeedApi(context) {
     psqlPath: context.psqlPath,
   });
   bootstrapAdmin(context.psqlPath, pgEnv, context.adminToken);
+  applyValidationSchema(context, postgresPort);
 
   const localEnv = localProxyEnvironment(process.env);
   const installerEnv = {
     ...localEnv,
     HAPPYVIEW_BASE_URL: baseUrl,
     HAPPYVIEW_ADMIN_TOKEN: context.adminToken,
+    // The installer's own schema check runs here against the migrated database.
+    HYPERCERTS_VALIDATION_DATABASE_URL: databaseUrl(context, postgresPort),
   };
   run("pnpm", ["--filter", "@hypercerts-org/happyview-modules", "run", "install:api"], {
     env: installerEnv,
@@ -434,25 +484,42 @@ async function installAndSeedApi(context) {
 
   psql(context.psqlPath, pgEnv, buildSeedInput(pgEnv));
   psql(context.psqlPath, pgEnv, buildSeedInput(pgEnv, context.httpSeedRows));
-  return baseUrl;
+  psql(context.psqlPath, pgEnv, invalidRecordsSql(context.httpInvalidRecords));
+  return { baseUrl, pgEnv };
 }
 
-/** @param {RunContext} context @param {string} baseUrl */
-function runHttpSuites(context, baseUrl) {
+// Suites named *.switch-off.http.test.js run last, after the script variable
+// HYPERCERTS_HIDE_INVALID_RECORDS is set to "false"; every other suite runs with
+// the default (filtering on).
+const SWITCH_OFF_SUFFIX = ".switch-off.http.test.js";
+
+/** @param {RunContext} context @param {string} baseUrl @param {NodeJS.ProcessEnv} pgEnv */
+function runHttpSuites(context, baseUrl, pgEnv) {
   const testEnv = {
     ...localProxyEnvironment(process.env),
     HAPPYVIEW_BASE_URL: baseUrl,
   };
-  process.stdout.write(`Running ${context.suites.length} HTTP suite files against ${baseUrl}.\n`);
-  runHttpCases(context.suites, testEnv);
+  const switchOff = context.suites.filter((file) => file.endsWith(SWITCH_OFF_SUFFIX));
+  const filtering = context.suites.filter((file) => !switchOff.includes(file));
+  process.stdout.write(`Running ${filtering.length} HTTP suite files against ${baseUrl}.\n`);
+  runHttpCases(filtering, testEnv);
+  if (switchOff.length === 0) return;
+  const now = new Date().toISOString();
+  psql(
+    context.psqlPath,
+    pgEnv,
+    `INSERT INTO happyview_script_variables (key, value, created_at, updated_at) VALUES ('HYPERCERTS_HIDE_INVALID_RECORDS', 'false', ${sqlString(now)}, ${sqlString(now)}) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = EXCLUDED.updated_at;`,
+  );
+  process.stdout.write(`Running ${switchOff.length} switch-off HTTP suite files.\n`);
+  runHttpCases(switchOff, testEnv);
 }
 
 /** @param {RunContext} context */
 async function runHttpLifecycle(context) {
   await validateTaskProject(context);
   startTaskServices(context);
-  const baseUrl = await installAndSeedApi(context);
-  runHttpSuites(context, baseUrl);
+  const { baseUrl, pgEnv } = await installAndSeedApi(context);
+  runHttpSuites(context, baseUrl, pgEnv);
 }
 
 /** @param {unknown} error @param {RunContext} context */

@@ -178,6 +178,44 @@ test("activity, collection, and receipt totals are opt-in and preserve page-only
   }
 });
 
+// The "off" switch must emit today's SQL. Collapsing the visible-records
+// expression in the default (filtering) SQL must give exactly the SQL produced
+// with HYPERCERTS_HIDE_INVALID_RECORDS=false, and that SQL must not touch hc_validation.
+const VISIBLE_RECORDS =
+  /\(SELECT r\.\* FROM happyview_records AS r WHERE NOT EXISTS \(SELECT 1 FROM hc_validation\.invalid_records AS i WHERE i\.uri = r\.uri AND i\.cid = r\.cid AND i\.collection = r\.collection\)\) AS (\w+)/g;
+const collapseVisibleRecords = (sql) =>
+  sql.replace(VISIBLE_RECORDS, (_match, alias) =>
+    alias === "happyview_records" ? "happyview_records" : `happyview_records AS ${alias}`,
+  );
+
+test("HYPERCERTS_HIDE_INVALID_RECORDS=false emits the unfiltered SQL for every list case", () => {
+  for (const endpoint of endpoints) {
+    const cases = casesFor(endpoint);
+    const on = runCases(endpoint.source, cases);
+    for (const setting of ["false", " FALSE "]) {
+      const off = runCases(endpoint.source, cases, { hideInvalidSetting: setting });
+      assert.equal(off.length, on.length);
+      off.forEach((record, index) => {
+        const where = `${endpoint.id} [${record.case}] with ${JSON.stringify(setting)}`;
+        // The runner encodes an empty Lua table as {}, so an empty call list is not an array.
+        const calls = Array.isArray(record.calls) ? record.calls : [];
+        const onCalls = Array.isArray(on[index].calls) ? on[index].calls : [];
+        assert.equal(calls.length, onCalls.length, where);
+        calls.forEach((call, callIndex) => {
+          assert.doesNotMatch(call.sql, /hc_validation/, where);
+          // The one hand-written alias without AS (feed reactions) keeps its original spelling.
+          assert.equal(
+            call.sql.replace("happyview_records reaction", "happyview_records AS reaction"),
+            collapseVisibleRecords(onCalls[callIndex].sql),
+            where,
+          );
+          assert.deepEqual(call.binds, onCalls[callIndex].binds, where);
+        });
+      });
+    }
+  }
+});
+
 test("list endpoint SQL, binds and outcomes match the golden snapshot", () => {
   const expected = readFileSync(goldenPath, "utf8");
   if (expected === actual) return;

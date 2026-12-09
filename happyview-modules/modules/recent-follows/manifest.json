@@ -15,6 +15,7 @@
       "path": "../../lua/endpoints/listRecentFollows.lua",
       "sourcePath": "../../lua/src/listRecentFollows.lua",
       "sharedSourcePaths": [
+        "../../lua/shared/recordVisibility.lua",
         "../../lua/shared/didValidation.lua",
         "../../lua/shared/query.lua",
         "../../lua/shared/recordIdentifier.lua",

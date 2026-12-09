@@ -1,9 +1,16 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { lua } from "../helpers/lua.js";
+
+// Exposes the real visible_records() to assertions; the bundles keep it local.
+const VISIBLE_RECORDS_LUA = `${readFileSync(
+  fileURLToPath(new URL("../../../lua/shared/recordVisibility.lua", import.meta.url)),
+  "utf8",
+)}\n_G.visible_records = visible_records\n`;
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
 const COLLECTION = "org.hypercerts.collection";
@@ -599,6 +606,7 @@ test("collection listing filters solely by organization self-record presence", (
         ]
       : [];
     const source = `
+${VISIBLE_RECORDS_LUA}
 local NULL = {}
 local collectionRecord = ${lua(collectionRecord)}
 local organizationRecord = ${lua(organizationRecord)}
@@ -622,7 +630,7 @@ db = {
     calls[#calls + 1] = { sql = sql, values = values }
     if values[1] == '${COLLECTION}' then
       local query = calls[1].sql
-      assert(query:find("${scenario.predicate} (SELECT 1 FROM happyview_records AS organization", 1, true))
+      assert(query:find("${scenario.predicate} (SELECT 1 FROM " .. visible_records("organization"), 1, true))
       assert(query:find("organization.collection = 'app.certified.actor.organization'", 1, true))
       assert(query:find("organization.rkey = 'self'", 1, true) and query:find('organization.did = collection.did', 1, true))
       assert(not query:find("app.certified.actor.profile", 1, true), 'the filter must not depend on profiles')

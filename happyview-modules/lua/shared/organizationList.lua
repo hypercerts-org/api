@@ -51,7 +51,7 @@ local function query_organizations(actors, organization_types, visibility, searc
     values[#values + 1] = PROFILE
     local profile_collection = "$" .. #values
     where[#where + 1] = "(strpos(lower(COALESCE(organization.record::jsonb->>'legalName', '')), lower(" ..
-      search_parameter .. ")) > 0 OR EXISTS (SELECT 1 FROM happyview_records AS profile " ..
+      search_parameter .. ")) > 0 OR EXISTS (SELECT 1 FROM " .. visible_records("profile") .. " " ..
       "WHERE profile.collection = " .. profile_collection .. " AND profile.did = organization.did " ..
       "AND profile.rkey = 'self' AND (strpos(lower(COALESCE(profile.record::jsonb->>'displayName', '')), lower(" ..
       search_parameter .. ")) > 0 OR strpos(lower(COALESCE(profile.record::jsonb->>'description', '')), lower(" ..
@@ -71,7 +71,7 @@ local function query_organizations(actors, organization_types, visibility, searc
   local sort_key = created_at_sort("organization")
   local sql = "SELECT organization.uri, organization.did, organization.cid, organization.indexed_at::text AS indexed_at, " ..
     "organization.record::text AS record, to_char(sorted.sort_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS sort_timestamp " ..
-    "FROM happyview_records AS organization CROSS JOIN LATERAL (SELECT " .. sort_key .. " AS sort_at) AS sorted WHERE " ..
+    "FROM " .. visible_records("organization") .. " CROSS JOIN LATERAL (SELECT " .. sort_key .. " AS sort_at) AS sorted WHERE " ..
     table.concat(where, " AND ") .. " ORDER BY sorted.sort_at " .. ordering .. ", uri " .. ordering .. " LIMIT $" .. #values
   local rows = query(sql, values)
   local more = #rows > limit

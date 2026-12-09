@@ -7,7 +7,7 @@ local function workscope_tag_get(uri)
 
   local rows = workscope_tag_query(
     "SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record " ..
-      "FROM happyview_records WHERE collection = $1 AND uri = $2 LIMIT 1",
+      "FROM " .. visible_records() .. " WHERE collection = $1 AND uri = $2 LIMIT 1",
     { WORKSCOPE_TAG, uri })
   if #rows == 0 then error("RecordNotFound: work-scope tag is not indexed", 0) end
 
