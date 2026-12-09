@@ -1,12 +1,18 @@
-// Runs the integration tests against a task-owned, disposable PostgreSQL started
-// with Docker Compose. Only the Compose project created here is ever started or
-// removed; other containers, networks and volumes are never touched.
-import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  assertFreshProject,
+  assertLocalDocker,
+  composeArgs,
+  dockerEnvironment,
+  publishedPort,
+  run,
+  runQuiet,
+  teardownOwnedProject,
+} from "../../../happyview-modules/tooling/task-compose.js";
 
 const packageRoot = fileURLToPath(new URL("../", import.meta.url));
 const composeFile = path.join(packageRoot, "docker-compose.test.yml");
@@ -17,24 +23,11 @@ const defaultImage =
   "postgres:17.6-alpine@sha256:ef257d85f76e48da1c64832459b59fcaba1a4dac97bf5d7450c77753542eee94";
 const image = process.env.RECORD_VALIDATOR_TEST_POSTGRES_IMAGE ?? defaultImage;
 
-function run(command, args, { env = process.env, capture = false } = {}) {
-  const result = spawnSync(command, args, {
-    cwd: packageRoot,
-    env,
-    encoding: "utf8",
-    stdio: capture ? ["ignore", "pipe", "inherit"] : "inherit",
-  });
-  if (result.error) throw new Error(`${command} could not start: ${result.error.message}`);
-  if (result.status !== 0)
-    throw new Error(`${command} ${args.join(" ")} exited with ${result.status}`);
-  return result.stdout?.trim() ?? "";
-}
-
-if (process.env.DOCKER_HOST && !process.env.DOCKER_HOST.startsWith("unix://")) {
-  throw new Error(
-    `Refusing to run: DOCKER_HOST=${process.env.DOCKER_HOST} is not a local socket. Unset DOCKER_HOST so the disposable database runs on this machine.`,
-  );
-}
+// Only the disposable Compose project created here is ever started, inspected or removed.
+// The shared checks (local Docker only, fresh project, loopback port, label-checked
+// teardown) are the same ones the HTTP test runner uses.
+const dockerEnv = dockerEnvironment();
+assertLocalDocker(dockerEnv);
 
 const nonce = randomBytes(6).toString("hex");
 const project = `hypercerts-rv-${process.pid}-${nonce}`;
@@ -57,26 +50,55 @@ const {
   POSTGRES_PASSWORD: _password,
   POSTGRES_DB: _db,
   ...composeEnv
-} = process.env;
+} = dockerEnv;
 
-const compose = (args, options) =>
-  run(
-    "docker",
-    ["compose", "--project-name", project, "--env-file", envFile, "-f", composeFile, ...args],
-    { env: composeEnv, ...options },
-  );
+const projectOptions = { composeFile };
+const compose = (args) =>
+  runQuiet("docker", composeArgs(project, envFile, args, projectOptions), {
+    cwd: packageRoot,
+    env: composeEnv,
+  });
 
 let started = false;
 let failure;
 try {
-  run("pnpm", ["run", "build"]);
+  run("pnpm", ["run", "build"], { cwd: packageRoot, timeoutMs: 300_000 });
+  assertFreshProject(compose, project, dockerEnv);
   started = true;
-  compose(["up", "--detach", "--wait", "--pull", "never"]);
-  const mapping = compose(["port", "postgres", "5432"], { capture: true });
-  const port = mapping.split(":").at(-1);
-  const databaseUrl = `postgres://${user}:${password}@127.0.0.1:${port}/${database}`;
+  run(
+    "docker",
+    composeArgs(project, envFile, ["up", "--detach", "--wait", "--pull", "never"], projectOptions),
+    { cwd: packageRoot, env: composeEnv, timeoutMs: 180_000 },
+  );
+  const port = publishedPort(compose, "postgres", 5432, dockerEnv);
+  // The tests refuse to run unless the database they reach holds this token, which only
+  // this runner writes. A URL that points anywhere else fails before any other SQL runs.
+  const ownerToken = randomBytes(16).toString("hex");
+  compose([
+    "exec",
+    "-T",
+    "postgres",
+    "psql",
+    "-U",
+    user,
+    "-d",
+    database,
+    "-v",
+    "ON_ERROR_STOP=1",
+    "-c",
+    `CREATE SCHEMA rv_task; CREATE TABLE rv_task.owner (token text NOT NULL); INSERT INTO rv_task.owner VALUES ('${ownerToken}')`,
+  ]);
+  // The tests never read DATABASE_URL (it may point at a real database); drop it so a
+  // mistake cannot reach one.
+  const { DATABASE_URL: _dbUrl, MIGRATE_DATABASE_URL: _migrateUrl, ...testEnv } = process.env;
   run("pnpm", ["exec", "vitest", "run", "--project", "integration"], {
-    env: { ...process.env, DATABASE_URL: databaseUrl },
+    cwd: packageRoot,
+    timeoutMs: 600_000,
+    env: {
+      ...testEnv,
+      RECORD_VALIDATOR_TEST_DATABASE_URL: `postgres://${user}:${password}@127.0.0.1:${port}/${database}`,
+      RECORD_VALIDATOR_TEST_OWNER_TOKEN: ownerToken,
+    },
   });
 } catch (err) {
   failure = err;
@@ -88,7 +110,15 @@ try {
 } finally {
   if (started) {
     try {
-      compose(["down", "--volumes", "--timeout", "10"]);
+      teardownOwnedProject({
+        compose,
+        projectName: project,
+        envFile,
+        composeFile,
+        services: new Set(["postgres"]),
+        dockerEnv,
+        composeEnv,
+      });
     } catch (err) {
       process.stderr.write(
         `Teardown of Compose project ${project} failed: ${describeFailure(err)}\n`,

@@ -9,6 +9,7 @@ import { NOTIFY_CHANNEL } from "../../src/payload.js";
 import { Processor } from "../../src/processor.js";
 import { Runtime, WORKER_LOCK_KEY } from "../../src/runtime.js";
 import { LockLostError, missingTriggers, writeBatch } from "../../src/store.js";
+import { testDatabaseUrl } from "./test-db.js";
 
 const ACTIVITY = "org.hypercerts.claim.activity";
 const validRecord = {
@@ -20,7 +21,7 @@ const validRecord = {
 const invalidRecord = { $type: ACTIVITY, title: "No description" };
 
 const config = (): Config => ({
-  databaseUrl: process.env.DATABASE_URL as string,
+  databaseUrl: testDatabaseUrl(),
   pollIntervalMs: 60_000,
   pollOverlapMs: 60_000,
   batchSize: 50,
@@ -33,7 +34,7 @@ let lexicons: LexiconSet;
 let runtime: Runtime | undefined;
 
 beforeAll(async () => {
-  admin = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 3 });
+  admin = new pg.Pool({ connectionString: testDatabaseUrl(), max: 3 });
   lexicons = await loadLexicons();
 });
 afterAll(async () => {
@@ -94,7 +95,7 @@ async function eventually<T>(
 /** Starts a worker and waits until its first poll finished and the listener is attached. */
 async function startWorker(): Promise<Runtime> {
   runtime = new Runtime(
-    new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 4 }),
+    new pg.Pool({ connectionString: testDatabaseUrl(), max: 4 }),
     config(),
     lexicons,
     silentLogger,
@@ -133,7 +134,7 @@ describe("record validator", () => {
   });
 
   it("notifies on changed content only: not for an identical re-upsert, but for a record edit under the same cid", async () => {
-    const listener = new pg.Client({ connectionString: process.env.DATABASE_URL });
+    const listener = new pg.Client({ connectionString: testDatabaseUrl() });
     await listener.connect();
     const seen: string[] = [];
     listener.on("notification", (m) => seen.push(m.payload ?? ""));
