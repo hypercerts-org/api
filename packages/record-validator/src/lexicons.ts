@@ -2,6 +2,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import path from "node:path";
 import type { RecordSchema } from "@atproto/lex";
+import { VALIDATOR_RULES_VERSION } from "./validate.js";
 
 /** Collections this service validates. Everything else in happyview_records is ignored. */
 export const COLLECTION_PREFIXES = ["org.hypercerts.", "app.certified."] as const;
@@ -11,7 +12,10 @@ export function isOurCollection(collection: string): boolean {
 }
 
 export interface LexiconSet {
-  /** Version of @hypercerts-org/lexicon the schemas came from. Stored with every failure. */
+  /**
+   * Version of @hypercerts-org/lexicon the schemas came from plus VALIDATOR_RULES_VERSION,
+   * e.g. `2.0.0+rules1`. Stored with every failure and cursor; a change re-checks everything.
+   */
   rev: string;
   schemas: ReadonlyMap<string, RecordSchema>;
 }
@@ -33,7 +37,9 @@ export async function loadLexicons(): Promise<LexiconSet> {
   const require = createRequire(import.meta.url);
   const pkgPath = require.resolve("@hypercerts-org/lexicon/package.json");
   const root = path.dirname(pkgPath);
-  const rev = (JSON.parse(await readFile(pkgPath, "utf8")) as { version: string }).version;
+  const lexiconVersion = (JSON.parse(await readFile(pkgPath, "utf8")) as { version: string })
+    .version;
+  const rev = `${lexiconVersion}+rules${VALIDATOR_RULES_VERSION}`;
 
   const schemas = new Map<string, RecordSchema>();
   for await (const file of jsonFiles(path.join(root, "lexicons"))) {
@@ -48,7 +54,7 @@ export async function loadLexicons(): Promise<LexiconSet> {
       mod = (await import(specifier)) as { main?: RecordSchema };
     } catch (err) {
       throw new Error(
-        `Cannot load the generated schema for ${doc.id} from ${specifier}. The installed @hypercerts-org/lexicon ${rev} lists this record Lexicon but does not ship its generated module; reinstall dependencies or pin a consistent lexicon version.`,
+        `Cannot load the generated schema for ${doc.id} from ${specifier}. The installed @hypercerts-org/lexicon ${lexiconVersion} lists this record Lexicon but does not ship its generated module; reinstall dependencies or pin a consistent lexicon version.`,
         { cause: err },
       );
     }
@@ -59,7 +65,7 @@ export async function loadLexicons(): Promise<LexiconSet> {
   }
   if (schemas.size === 0) {
     throw new Error(
-      `No org.hypercerts.* or app.certified.* record Lexicons found under ${root}/lexicons. Check the installed @hypercerts-org/lexicon ${rev}.`,
+      `No org.hypercerts.* or app.certified.* record Lexicons found under ${root}/lexicons. Check the installed @hypercerts-org/lexicon ${lexiconVersion}.`,
     );
   }
   return { rev, schemas };

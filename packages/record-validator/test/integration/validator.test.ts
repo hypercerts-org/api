@@ -267,6 +267,17 @@ describe("record validator", () => {
     expect(await failureFor(uri)).toBeUndefined();
   });
 
+  it("re-checks every collection when the stored lexicon or rules revision differs", async () => {
+    const uri = await upsert(ACTIVITY, "rules", invalidRecord, "cid-1");
+    await startWorker();
+    await runtime?.stop();
+    runtime = undefined;
+    await admin.query("DELETE FROM hc_validation.invalid_records");
+    await admin.query("UPDATE hc_validation.cursor SET lexicon_rev = '2.0.0+rules0'");
+    await startWorker();
+    expect((await failureFor(uri)).lexicon_rev).toBe(lexicons.rev);
+  });
+
   it("processes a notification batch between the pages of a running poll", async () => {
     for (let i = 0; i < 8; i++) await upsert(ACTIVITY, `page-${i}`, validRecord, `cid-${i}`);
     const notified = await upsert(ACTIVITY, "notified", invalidRecord, "cid-n");

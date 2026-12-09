@@ -13,6 +13,14 @@ export type CheckResult =
   /** No Lexicon for this collection in the installed package. Not a record failure. */
   | { status: "unknown-collection" };
 
+/**
+ * Version of the checking rules in this file. Bump it whenever a change here could make a
+ * stored verdict wrong (new or removed issue kinds, different handling of a record shape).
+ * It is part of the stored revision, so a bump re-checks every collection from zero, the
+ * same as a lexicon upgrade does. Pure message wording changes do not need a bump.
+ */
+export const VALIDATOR_RULES_VERSION = 1;
+
 /** Keeps one row small even if a record produces thousands of issues. */
 export const MAX_ISSUES = 20;
 
