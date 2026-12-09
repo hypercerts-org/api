@@ -69,7 +69,8 @@ Every query leaves out records listed in `hc_validation.invalid_records`, the ta
 
 - **Run the record validator's migrations before installing.** The queries read `hc_validation.invalid_records`; without it they fail. The installer checks for the table and refuses to install when it is missing. It needs `HYPERCERTS_VALIDATION_DATABASE_URL`, a read-only `postgres://` URL for HappyView's database (the deploy workflow reads it from the secret of the same name). `--skip-validation-schema-check` skips the check with a warning; use it only when the HappyView script variable below is `false`.
 - **Switch:** set the HappyView script variable `HYPERCERTS_HIDE_INVALID_RECORDS` to `false` (case-insensitive) to return invalid records again. Filtering is on when the variable is unset or has any other value. Like `HYPERCERTS_HANDLE_RESOLVER_URL`, it is set directly in HappyView; the installer never touches it.
-- The filter anti-joins on `uri`, so it uses `hc_validation.invalid_records`' primary key. The validator keeps the table to records that currently fail, so it stays small.
+- Exact lookups use `invalid_records`' primary key; lists and counts anti-join through `invalid_records_collection_idx`. The validator keeps the table to records that currently fail, so it stays small.
+- The role in `HYPERCERTS_VALIDATION_DATABASE_URL` needs `USAGE` on schema `hc_validation` and `SELECT` on `hc_validation.invalid_records`.
 
 ## Deploys
 

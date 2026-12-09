@@ -44,9 +44,11 @@ async function createPgClient(connectionString) {
  * @param {{ databaseUrl: string; createClient?: (connectionString: string) => DatabaseClient | Promise<DatabaseClient> }} options
  */
 export async function assertValidationSchema({ databaseUrl, createClient = createPgClient }) {
-  const client = await createClient(databaseUrl);
+  /** @type {DatabaseClient | undefined} */
+  let client;
   let present;
   try {
+    client = await createClient(databaseUrl);
     await client.connect();
     const result = await client.query(
       "SELECT to_regclass('hc_validation.invalid_records') IS NOT NULL AS present",
@@ -60,7 +62,7 @@ export async function assertValidationSchema({ databaseUrl, createClient = creat
       `Could not check the HappyView database${code}: ${VALIDATION_DATABASE_URL_ENV} must be a reachable postgres:// URL that can read the catalog. Nothing was installed.`,
     );
   } finally {
-    await client.end().catch(() => {});
+    await client?.end().catch(() => {});
   }
   if (present !== true) throw new Error(MISSING_TABLE_MESSAGE);
 }

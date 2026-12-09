@@ -73,6 +73,23 @@ test("a connection failure is reported without echoing the connection string", a
   assert.equal(client.calls.at(-1), "end");
 });
 
+test("a malformed URL that makes client construction throw gets the same actionable message", async () => {
+  await assert.rejects(
+    assertValidationSchema({
+      databaseUrl: "not a url with s3cret",
+      createClient: () => {
+        throw new TypeError("Invalid URL: not a url with s3cret");
+      },
+    }),
+    (error) => {
+      assert.match(error.message, /Could not check the HappyView database/);
+      assert.match(error.message, /HYPERCERTS_VALIDATION_DATABASE_URL/);
+      assert.doesNotMatch(error.message, /s3cret/);
+      return true;
+    },
+  );
+});
+
 test("the database URL is required, trimmed, and the error names the skip flag", () => {
   assert.equal(
     resolveValidationDatabaseUrl({ HYPERCERTS_VALIDATION_DATABASE_URL: " postgres://x/y " }),
