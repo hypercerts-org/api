@@ -11,6 +11,7 @@ const read = (relative) => readFile(path.resolve(root, relative), "utf8");
 test("getContributorInformation preserves the exact record and hydrates its publisher sidecars", async () => {
   const sources = await Promise.all([
     read("lua/shared/query.lua"),
+    read("lua/shared/recordVisibility.lua"),
     read("lua/shared/didValidation.lua"),
     read("lua/shared/recordIdentifier.lua"),
     read("lua/shared/contributorInformationValidation.lua"),

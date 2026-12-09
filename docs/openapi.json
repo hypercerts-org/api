@@ -3,7 +3,7 @@
   "info": {
     "title": "Hypercerts API",
     "version": "manifest-snapshot",
-    "description": "Public Hypercerts XRPC endpoints. Coverage labels describe local source manifests, not deployment or runtime verification."
+    "description": "Public Hypercerts XRPC endpoints. Coverage labels describe local source manifests, not deployment or runtime verification. Records that fail Lexicon validation are omitted from every response, as if they were not indexed."
   },
   "servers": [
     {

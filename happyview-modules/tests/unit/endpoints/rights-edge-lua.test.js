@@ -9,6 +9,7 @@ const read = (relative) => readFile(path.resolve(root, relative), "utf8");
 
 async function endpointSources(name) {
   const shared = [
+    "lua/shared/recordVisibility.lua",
     "lua/shared/didValidation.lua",
     "lua/shared/query.lua",
     "lua/shared/queryArray.lua",

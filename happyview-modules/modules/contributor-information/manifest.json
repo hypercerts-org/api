@@ -30,6 +30,7 @@
       "path": "../../lua/endpoints/getContributorInformation.lua",
       "sourcePath": "../../lua/src/getContributorInformation.lua",
       "sharedSourcePaths": [
+        "../../lua/shared/recordVisibility.lua",
         "../../lua/shared/query.lua",
         "../../lua/shared/didValidation.lua",
         "../../lua/shared/recordIdentifier.lua",
@@ -49,6 +50,7 @@
       "path": "../../lua/endpoints/listContributorInformation.lua",
       "sourcePath": "../../lua/src/listContributorInformation.lua",
       "sharedSourcePaths": [
+        "../../lua/shared/recordVisibility.lua",
         "../../lua/shared/query.lua",
         "../../lua/shared/queryArray.lua",
         "../../lua/shared/didValidation.lua",

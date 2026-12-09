@@ -1,9 +1,16 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { lua } from "../helpers/lua.js";
+
+// Exposes the real visible_records() to assertions; the bundles keep it local.
+const VISIBLE_RECORDS_LUA = `${readFileSync(
+  fileURLToPath(new URL("../../../lua/shared/recordVisibility.lua", import.meta.url)),
+  "utf8",
+)}\n_G.visible_records = visible_records\n`;
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
 const ACTIVITY = "org.hypercerts.claim.activity";
@@ -489,6 +496,7 @@ function runLuaEndpoint({
   );
   const rowsByCall = queryResults.map((result) => result.map(withoutRecordJson));
   const source = `
+${VISIBLE_RECORDS_LUA}
 local RECORDS = ${lua(recordMap)}
 local RESULTS = ${lua(rowsByCall)}
 local NULL = {}
@@ -768,7 +776,7 @@ assert(sql:find("activity.record::jsonb->'createdAt'", 1, true))
 assert(sql:find('COALESCE(activity.indexed_at::timestamptz, activity.created_at::timestamptz)', 1, true))
 assert(sql:find('activity.did IN ($2)', 1, true), 'duplicate author DIDs must be removed before binding')
 assert(sql:find('activity.uri IN ($6, $7)', 1, true), 'duplicate URIs must be removed before binding')
-assert(sql:find("NOT EXISTS (SELECT 1 FROM happyview_records AS organization", 1, true), 'false must require no organization self record')
+assert(sql:find("NOT EXISTS (SELECT 1 FROM " .. visible_records("organization"), 1, true), 'false must require no organization self record')
 assert(sql:find("organization.collection = 'app.certified.actor.organization'", 1, true))
 assert(sql:find("organization.rkey = 'self'", 1, true) and sql:find('organization.did = activity.did', 1, true))
 assert(not sql:find("app.certified.actor.profile", 1, true), 'organization-record filtering must not depend on a profile')
@@ -905,7 +913,7 @@ test("listActivities and searchActivities filter by self organization-record pre
       assertions: `
 assert(#result.activities == 0 and result.cursor == nil)
 local sql = calls[1].sql
-assert(sql:find("${predicate} (SELECT 1 FROM happyview_records AS organization", 1, true))
+assert(sql:find("${predicate} (SELECT 1 FROM " .. visible_records("organization"), 1, true))
 assert(sql:find("organization.collection = 'app.certified.actor.organization'", 1, true))
 assert(sql:find("organization.rkey = 'self'", 1, true) and sql:find('organization.did = activity.did', 1, true))
 assert(not sql:find("app.certified.actor.profile", 1, true), 'the filter must not depend on profiles')
@@ -935,7 +943,7 @@ test("hasOrganizationRecord=false retains activity authors that have no profile"
     assertions: `
 assert(#result.activities == 1 and result.activities[1].uri == '${uri}')
 assert(result.activities[1].author.profile == NULL and result.activities[1].author.organization == NULL)
-assert(calls[1].sql:find("NOT EXISTS (SELECT 1 FROM happyview_records AS organization", 1, true))
+assert(calls[1].sql:find("NOT EXISTS (SELECT 1 FROM " .. visible_records("organization"), 1, true))
 assert(not calls[1].sql:find("app.certified.actor.profile", 1, true))
 `,
   });

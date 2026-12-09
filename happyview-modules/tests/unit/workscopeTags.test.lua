@@ -90,12 +90,12 @@ local function reset_database()
   db.raw = function(sql, values)
     db.calls[#db.calls + 1] = { sql = sql, values = values }
     if db.fail_collection == values[1] then error("simulated database outage") end
-    if sql:find("FROM happyview_records WHERE collection = $1 AND uri = $2", 1, true) then
+    if sql:find(") AS happyview_records WHERE collection = $1 AND uri = $2", 1, true) then
       assert(values[1] == TAG, "exact lookup must constrain the collection")
       local found = db.lookup_rows[values[2]]
       return found and { found } or {}
     end
-    if sql:find("FROM happyview_records AS workscope_tag", 1, true) then
+    if sql:find(" AS workscope_tag CROSS JOIN", 1, true) then
       return db.list_rows
     end
     if sql:find("WHERE collection = $1 AND rkey = 'self'", 1, true) then

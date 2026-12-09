@@ -31,6 +31,7 @@
       "path": "../../lua/endpoints/getBadgeDefinition.lua",
       "sourcePath": "../../lua/src/getBadgeDefinition.lua",
       "sharedSourcePaths": [
+        "../../lua/shared/recordVisibility.lua",
         "../../lua/shared/didValidation.lua",
         "../../lua/shared/query.lua",
         "../../lua/shared/recordIdentifier.lua",
@@ -50,6 +51,7 @@
       "path": "../../lua/endpoints/listBadgeDefinitions.lua",
       "sourcePath": "../../lua/src/listBadgeDefinitions.lua",
       "sharedSourcePaths": [
+        "../../lua/shared/recordVisibility.lua",
         "../../lua/shared/didValidation.lua",
         "../../lua/shared/query.lua",
         "../../lua/shared/queryArray.lua",

@@ -32,7 +32,7 @@ local function hydrate_acknowledgement_authors(views)
     end
     local rows = acknowledgement_query(
       "SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record " ..
-        "FROM happyview_records WHERE collection = $1 AND rkey = 'self' AND did IN (" .. table.concat(marks, ",") .. ")",
+        "FROM " .. visible_records() .. " WHERE collection = $1 AND rkey = 'self' AND did IN (" .. table.concat(marks, ",") .. ")",
       values)
     for _, row in ipairs(rows) do target[row.did] = row end
   end

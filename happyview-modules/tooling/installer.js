@@ -4,6 +4,7 @@ import path from "node:path";
 import readline from "node:readline";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { readLexiconSource } from "./lexicon-source.js";
+import { assertValidationSchema, readValidationDatabaseUrl } from "./validation-schema.js";
 
 /** @typedef {Record<string, unknown> & { backfill?: boolean; target_collection?: string; action?: string; token_cost?: number }} LexiconAssetConfig */
 /** @typedef {Record<string, unknown> & { script_type?: string; description?: string }} ScriptAssetConfig */
@@ -763,7 +764,24 @@ Options:
   --override  Replace differing installed assets declared by this bundle.
               Without it, conflicts are refused before any asset writes.
   --debug     Include incoming and installed values in conflict errors.
-  --help      Show this help and exit.`;
+  --help      Show this help and exit.
+
+Environment:
+  HYPERCERTS_VALIDATION_DATABASE_URL  Optional read-only postgres:// URL for
+              HappyView's database. When set, the installer refuses to install
+              unless hc_validation.invalid_records exists (run the record
+              validator's migrations first). When unset it warns and continues.`;
+
+async function checkValidationSchema() {
+  const databaseUrl = readValidationDatabaseUrl(process.env);
+  if (!databaseUrl) {
+    console.error(
+      'WARNING: HYPERCERTS_VALIDATION_DATABASE_URL is not set; not checking that hc_validation.invalid_records exists. Queries fail until the record validator\'s migrations have run, unless HYPERCERTS_HIDE_INVALID_RECORDS is "false" in HappyView.',
+    );
+    return;
+  }
+  await assertValidationSchema({ databaseUrl });
+}
 
 async function main() {
   const args = process.argv.slice(2);
@@ -778,6 +796,7 @@ async function main() {
   }
   const { baseUrl: rawBaseUrl, token } = await resolveInstallConfig();
   const client = createAdminClient({ baseUrl: rawBaseUrl, token });
+  await checkValidationSchema();
   const { assets } = await loadAssets(fileURLToPath(new URL("../manifest.json", import.meta.url)));
   const result = await applyAssets(assets, client, {
     debug,

@@ -54,7 +54,7 @@ local function query_badge_definitions(authors, badge_types, search, limit, curs
   local sort_expression = created_at_sort()
   local sql = "SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record, " ..
     "to_char(sorted.sort_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS sort_timestamp " ..
-    "FROM happyview_records CROSS JOIN LATERAL (SELECT " .. sort_expression .. " AS sort_at) sorted WHERE " ..
+    "FROM " .. visible_records() .. " CROSS JOIN LATERAL (SELECT " .. sort_expression .. " AS sort_at) sorted WHERE " ..
     table.concat(where, " AND ") .. " ORDER BY sorted.sort_at " .. ordering .. ", uri " .. ordering ..
     " LIMIT $" .. #values
   local rows = query(sql, values)

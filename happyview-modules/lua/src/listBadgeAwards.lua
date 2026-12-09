@@ -187,12 +187,12 @@ local function list_badge_awards(authors, badge_uris, badge_types, subjects, res
     "recipient_response.uri AS recipient_response_uri, recipient_response.cid AS recipient_response_cid, " ..
     "recipient_response.indexed_at::text AS recipient_response_indexed_at, " ..
     "recipient_response.did AS recipient_response_did, recipient_response.record::text AS recipient_response_record " ..
-    "FROM happyview_records AS award CROSS JOIN LATERAL (SELECT " .. created_at_sort("award") .. " AS sort_at) sorted " ..
-    "LEFT JOIN happyview_records AS badge ON badge.collection = '" .. DEFINITION .. "' " ..
+    "FROM " .. visible_records("award") .. " CROSS JOIN LATERAL (SELECT " .. created_at_sort("award") .. " AS sort_at) sorted " ..
+    "LEFT JOIN " .. visible_records("badge") .. " ON badge.collection = '" .. DEFINITION .. "' " ..
     "AND badge.uri = award.record::jsonb->'badge'->>'uri' " ..
     "AND badge.cid = award.record::jsonb->'badge'->>'cid' " ..
     "LEFT JOIN LATERAL (SELECT response.uri, response.cid, response.indexed_at, response.did, response.record " ..
-    "FROM happyview_records AS response WHERE response.collection = '" .. RESPONSE .. "' " ..
+    "FROM " .. visible_records("response") .. " WHERE response.collection = '" .. RESPONSE .. "' " ..
     "AND response.did = " .. recipient_did_expression() .. " " ..
     "AND response.record::jsonb->'badgeAward'->>'uri' = award.uri " ..
     "AND response.record::jsonb->'badgeAward'->>'cid' = award.cid " ..

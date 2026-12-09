@@ -223,7 +223,7 @@ export function buildOpenApi(lexicons, metadata = {}) {
       title: "Hypercerts API",
       version: metadata.version ?? "source-snapshot",
       description:
-        "Public Hypercerts XRPC endpoints. Coverage labels describe local source manifests, not deployment or runtime verification.",
+        "Public Hypercerts XRPC endpoints. Coverage labels describe local source manifests, not deployment or runtime verification. Records that fail Lexicon validation are omitted from every response, as if they were not indexed.",
     },
     servers: [
       { url: metadata.serverUrl ?? DEFAULT_SERVER_URL, description: "API test server (default)" },

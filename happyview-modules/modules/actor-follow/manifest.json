@@ -46,6 +46,7 @@
       "path": "../../lua/endpoints/getFollow.lua",
       "sourcePath": "../../lua/src/getFollow.lua",
       "sharedSourcePaths": [
+        "../../lua/shared/recordVisibility.lua",
         "../../lua/shared/didValidation.lua",
         "../../lua/shared/query.lua",
         "../../lua/shared/recordView.lua",
@@ -66,6 +67,7 @@
       "path": "../../lua/endpoints/getFollows.lua",
       "sourcePath": "../../lua/src/getFollows.lua",
       "sharedSourcePaths": [
+        "../../lua/shared/recordVisibility.lua",
         "../../lua/shared/didValidation.lua",
         "../../lua/shared/query.lua",
         "../../lua/shared/recordView.lua",
@@ -87,6 +89,7 @@
       "path": "../../lua/endpoints/listActorFollowers.lua",
       "sourcePath": "../../lua/src/listActorFollowers.lua",
       "sharedSourcePaths": [
+        "../../lua/shared/recordVisibility.lua",
         "../../lua/shared/didValidation.lua",
         "../../lua/shared/query.lua",
         "../../lua/shared/recordIdentifier.lua",
@@ -113,6 +116,7 @@
       "path": "../../lua/endpoints/listActorFollowing.lua",
       "sourcePath": "../../lua/src/listActorFollowing.lua",
       "sharedSourcePaths": [
+        "../../lua/shared/recordVisibility.lua",
         "../../lua/shared/didValidation.lua",
         "../../lua/shared/query.lua",
         "../../lua/shared/recordIdentifier.lua",

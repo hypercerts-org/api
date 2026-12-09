@@ -1,3 +1,26 @@
+-- SQL table expression for every read of happyview_records.
+--
+-- The record validator (packages/record-validator) lists Lexicon-invalid
+-- records in hc_validation.invalid_records. A record is hidden only when the
+-- row has the same uri AND cid, so a newer unchecked version still shows.
+-- Hidden records behave as if HappyView never indexed them: primary rows,
+-- sidecars, joins, EXISTS checks and counts all go through this one
+-- expression, so a valid parent is never hidden by an invalid neighbour.
+--
+-- HYPERCERTS_HIDE_INVALID_RECORDS=false (case-insensitive, trimmed) turns the
+-- filter off; any other value, or none, leaves it on. Off returns today's SQL.
+-- `alias` names the table in the caller's query; without it the expression is
+-- aliased happyview_records so unqualified column references keep working.
+local function visible_records(alias, joiner)
+  local flag = type(env) == "table" and env.HYPERCERTS_HIDE_INVALID_RECORDS or nil
+  local name = alias or "happyview_records"
+  if type(flag) == "string" and flag:match("^%s*(.-)%s*$"):lower() == "false" then
+    if alias then return "happyview_records" .. (joiner or " AS ") .. alias end
+    return "happyview_records"
+  end
+  return "(SELECT r.* FROM happyview_records AS r WHERE NOT EXISTS (SELECT 1 FROM hc_validation.invalid_records AS i WHERE i.uri = r.uri AND i.cid = r.cid AND i.collection = r.collection)) AS " .. name
+end
+
 local function invalid(message)
   error("InvalidRequest: " .. message, 0)
 end
@@ -106,7 +129,7 @@ local function activity_projection_load_contributor_information(references)
     end
     local rows = activity_projection_query(
       "SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record " ..
-        "FROM happyview_records WHERE collection = $1 AND (" .. table.concat(predicates, " OR ") .. ")",
+        "FROM " .. visible_records() .. " WHERE collection = $1 AND (" .. table.concat(predicates, " OR ") .. ")",
       values)
     for _, row in ipairs(rows) do
       rows_by_version[activity_projection_identity_key(row.uri, row.cid)] = row
@@ -126,7 +149,7 @@ local function activity_projection_load_actor_records(collection, dids)
     end
     local rows = activity_projection_query(
       "SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record " ..
-        "FROM happyview_records WHERE collection = $1 AND rkey = 'self' AND did IN (" .. table.concat(placeholders, ", ") .. ")",
+        "FROM " .. visible_records() .. " WHERE collection = $1 AND rkey = 'self' AND did IN (" .. table.concat(placeholders, ", ") .. ")",
       values)
     for _, row in ipairs(rows) do by_did[row.did] = row end
   end
@@ -284,7 +307,7 @@ local function feature_projection_load_actor_records(collection, dids)
   end
   local rows = feature_projection_query(
     "SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record " ..
-      "FROM happyview_records WHERE collection = $1 AND rkey = 'self' AND did IN (" .. table.concat(placeholders, ", ") .. ")",
+      "FROM " .. visible_records() .. " WHERE collection = $1 AND rkey = 'self' AND did IN (" .. table.concat(placeholders, ", ") .. ")",
     values)
   local by_did = {}
   for _, row in ipairs(rows) do by_did[row.did] = row end
@@ -451,7 +474,7 @@ local function collection_items_bind_exact(collection, references)
     end
     local rows = collection_items_query(
       "SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record " ..
-        "FROM happyview_records WHERE collection = $1 AND (" .. table.concat(predicates, " OR ") .. ")",
+        "FROM " .. visible_records() .. " WHERE collection = $1 AND (" .. table.concat(predicates, " OR ") .. ")",
       values)
     for _, row in ipairs(rows) do
       rows_by_version[collection_items_key(row.uri, row.cid)] = row
@@ -546,7 +569,7 @@ local function collection_items_response()
 
   local collection_rows = collection_items_query(
     "SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record " ..
-      "FROM happyview_records WHERE collection = $1 AND uri = $2 LIMIT 1",
+      "FROM " .. visible_records() .. " WHERE collection = $1 AND uri = $2 LIMIT 1",
     { ITEM_COLLECTION, collection_uri })
   if #collection_rows == 0 then error("RecordNotFound: collection record is not indexed", 0) end
 

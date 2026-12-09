@@ -42,6 +42,7 @@ async function runGetFeature({
 } = {}) {
   const shared = await Promise.all(
     [
+      "lua/shared/recordVisibility.lua",
       "lua/shared/didValidation.lua",
       "lua/shared/query.lua",
       "lua/shared/recordIdentifier.lua",
@@ -133,6 +134,7 @@ async function runListFeatures(
 ) {
   const shared = await Promise.all(
     [
+      "lua/shared/recordVisibility.lua",
       "lua/shared/didValidation.lua",
       "lua/shared/query.lua",
       "lua/shared/queryArray.lua",
@@ -278,7 +280,7 @@ assert(feature.author.profile == NULL and feature.author.organization == NULL, '
 local sql = calls[1].sql
 assert(sql:find('feature.did IN ($2)', 1, true), 'authors use an OR filter with one duplicate removed')
 assert(sql:find("feature.record::jsonb ->> 'type' IN ($3, $4)", 1, true), 'types use exact OR matching')
-assert(sql:find("NOT EXISTS (SELECT 1 FROM happyview_records AS organization", 1, true), 'false requires organization-record absence')
+assert(sql:find("NOT EXISTS (SELECT 1 FROM " .. visible_records("organization"), 1, true), 'false requires organization-record absence')
 assert(sql:find("organization.collection = 'app.certified.actor.organization'", 1, true))
 assert(sql:find("organization.rkey = 'self'", 1, true) and sql:find('organization.did = feature.did', 1, true))
 assert(not sql:find('app.certified.actor.profile', 1, true), 'organization filtering must not depend on profile presence')
@@ -390,7 +392,7 @@ test("listFeatures applies the positive organization-record filter without requi
     undefined,
     `
 assert(#result.features == 0 and result.cursor == nil and #calls == 1)
-assert(calls[1].sql:find('EXISTS (SELECT 1 FROM happyview_records AS organization', 1, true))
+assert(calls[1].sql:find('EXISTS (SELECT 1 FROM ' .. visible_records("organization"), 1, true))
 assert(calls[1].sql:find("organization.rkey = 'self'", 1, true))
 assert(calls[1].sql:find('organization.did = feature.did', 1, true))
 assert(not calls[1].sql:find('app.certified.actor.profile', 1, true))
