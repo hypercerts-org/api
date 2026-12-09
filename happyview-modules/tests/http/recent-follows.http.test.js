@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { graphDids, legacyFollowUris } from "./fixtures/graph-follows.fixture.js";
+import { records as hiddenRecords } from "./fixtures/invalid-records.fixture.js";
 import { contractUrl, requireContractTarget } from "./helpers.js";
 
 const baseUrl = requireContractTarget();
@@ -38,6 +39,9 @@ async function request(params = {}) {
 test("listRecentFollows returns the exact global feed across tied-key pages, including baseline account follows", async () => {
   // The two legacy project follows (legacyOnly, legacyEarlier) are indexed but never listed.
   const expectedUris = [
+    // From the invalid-records fixture: the follow whose failure row has another cid shows, the failed one does not.
+    hiddenRecords.followValid.uri,
+    hiddenRecords.followStale.uri,
     legacyFollowUris.legitStarterPack,
     legacyFollowUris.legitCollection,
     legacyFollowUris.plainLater,
@@ -72,8 +76,15 @@ test("listRecentFollows returns the exact global feed across tied-key pages, inc
     records.map(({ uri }) => uri),
     expectedUris,
   );
-  assert.equal(records[3].record.$type, accountFollow);
-  assert.equal(records[4].record.$type, entityFollow);
+  const typeOf = (uri) => records.find((record) => record.uri === uri).record.$type;
+  assert.equal(
+    typeOf(`at://${graphDids.secondPublisher}/${accountFollow}/3jzfcijpj2z2e`),
+    accountFollow,
+  );
+  assert.equal(
+    typeOf(`at://${graphDids.secondPublisher}/${entityFollow}/3jzfcijpj2z2g`),
+    entityFollow,
+  );
   assert.equal(
     records.filter(
       ({ uri }) => uri === `at://${graphDids.publisher}/${accountFollow}/3jzfcijpj2z2a`,

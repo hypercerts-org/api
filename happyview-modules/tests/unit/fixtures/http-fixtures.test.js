@@ -89,3 +89,25 @@ test("shared and recursively discovered HTTP seed rows have consistent URIs, uni
     );
   }
 });
+
+test("fixture invalidRecords name seeded records of the same collection and cover both a hiding and a stale cid", async () => {
+  const fixtureModules = await findFixtureModules(httpFixtureRoot);
+  const modules = await Promise.all(fixtureModules.map((file) => import(pathToFileURL(file).href)));
+  const seeded = new Map(modules.flatMap(({ seedRows }) => seedRows.map((row) => [row.uri, row])));
+  const invalid = modules.flatMap(({ invalidRecords = [] }) => invalidRecords);
+  assert.ok(invalid.length > 0, "expected an HTTP fixture that lists invalid records");
+  for (const { uri, cid, collection } of invalid) {
+    const row = seeded.get(uri);
+    assert.ok(row, `${uri} is listed as invalid but not seeded`);
+    assert.equal(collection, row.collection, `${uri} collection`);
+    assert.equal(typeof cid, "string");
+  }
+  assert.ok(
+    invalid.some(({ uri, cid }) => seeded.get(uri).cid === cid),
+    "at least one failure row must match the record's cid and hide it",
+  );
+  assert.ok(
+    invalid.some(({ uri, cid }) => seeded.get(uri).cid !== cid),
+    "at least one failure row must carry another cid and leave the record visible",
+  );
+});
