@@ -4,29 +4,37 @@ import { defineRailway, github, preserve, project, service } from "railway/iac";
 // never delete or change other services in the Railway environment. Never run it without a partial.
 export const partial = "record-validator";
 
-// HappyView's database service per Railway environment (case-insensitive). Add new environments here.
-const HAPPYVIEW_DATABASES: Record<string, string> = {
-  production: "api-db-production",
-  staging: "api-db-staging",
-  test: "api-db-test",
+// Per Railway environment (case-insensitive): HappyView's database service, and the branch the
+// validator deploys from. The branch matches the API's deploy branch for that environment, so the
+// validator's Lexicon rules (which decide what the API hides) change only when that API does.
+interface EnvironmentSettings {
+  database: string;
+  branch: string;
+}
+
+const ENVIRONMENTS: Record<string, EnvironmentSettings> = {
+  production: { database: "api-db-production", branch: "production" },
+  staging: { database: "api-db-staging", branch: "staging" },
+  test: { database: "api-db-test", branch: "main" },
 };
 
-/** Name of the HappyView database service for a Railway environment; throws if none is mapped. */
-function happyviewDatabase(environment: string | undefined): string {
-  const database = HAPPYVIEW_DATABASES[(environment ?? "").toLowerCase()];
-  if (!database) {
+/** Settings for a Railway environment; throws if it is not mapped. */
+function environmentSettings(environment: string | undefined): EnvironmentSettings {
+  const settings = ENVIRONMENTS[(environment ?? "").toLowerCase()];
+  if (!settings) {
     throw new Error(
-      `No HappyView database mapped for Railway environment "${environment ?? ""}". ` +
-        "Add it to HAPPYVIEW_DATABASES in .railway/railway.ts.",
+      `No record-validator settings for Railway environment "${environment ?? ""}". ` +
+        "Add it to ENVIRONMENTS in .railway/railway.ts.",
     );
   }
-  return database;
+  return settings;
 }
 
 export default defineRailway((ctx) => {
+  const { database, branch } = environmentSettings(ctx.environment ?? ctx.environmentName);
   const recordValidator = service("record-validator", {
     // No rootDirectory: the Dockerfile builds from the repository root.
-    source: github("hypercerts-org/api", { branch: "main" }),
+    source: github("hypercerts-org/api", { branch }),
     build: {
       builder: "DOCKERFILE",
       dockerfilePath: "packages/record-validator/Dockerfile",
@@ -49,7 +57,7 @@ export default defineRailway((ctx) => {
     env: {
       // HappyView's database for this environment, as a Railway reference variable. For now this is
       // HappyView's owner role; once RUNTIME_DB_ROLE is used, point it at the runtime role instead.
-      DATABASE_URL: `\${{${happyviewDatabase(ctx.environment ?? ctx.environmentName)}.DATABASE_URL}}`,
+      DATABASE_URL: `\${{${database}.DATABASE_URL}}`,
       // Optional: HappyView's owner role for the pre-deploy command. Unset means migrate uses DATABASE_URL.
       MIGRATE_DATABASE_URL: preserve(),
       // Name of the runtime role, so migrate can grant it access.
