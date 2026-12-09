@@ -9,12 +9,19 @@ export interface Logger {
   error(msg: string, fields?: Record<string, unknown>): void;
 }
 
+/** Railway's log list shows only `msg`, so error lines carry the error text there too. */
+function withErrorText(msg: string, fields?: Record<string, unknown>): string {
+  const text = fields?.error;
+  return typeof text === "string" && text !== "" ? `${msg}: ${text}` : msg;
+}
+
 /** One JSON object per line on stdout, which Railway and most log shippers parse. */
 export function createLogger(level: LogLevel): Logger {
   const emit = (at: LogLevel, msg: string, fields?: Record<string, unknown>) => {
     if (ORDER[at] < ORDER[level]) return;
+    const line = at === "error" ? withErrorText(msg, fields) : msg;
     process.stdout.write(
-      `${JSON.stringify({ time: new Date().toISOString(), level: at, msg, ...fields })}\n`,
+      `${JSON.stringify({ time: new Date().toISOString(), level: at, msg: line, ...fields })}\n`,
     );
   };
   return {
