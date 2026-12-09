@@ -8,7 +8,7 @@ import { runMigrations } from "../../src/migrations.js";
 import { NOTIFY_CHANNEL } from "../../src/payload.js";
 import { Processor } from "../../src/processor.js";
 import { Runtime, WORKER_LOCK_KEY } from "../../src/runtime.js";
-import { LockLostError, missingTriggers } from "../../src/store.js";
+import { LockLostError, missingTriggers, writeBatch } from "../../src/store.js";
 
 const ACTIVITY = "org.hypercerts.claim.activity";
 const validRecord = {
@@ -222,6 +222,29 @@ describe("record validator", () => {
     );
     await expect(processor.processUris([uri])).rejects.toBeInstanceOf(LockLostError);
     expect(await failureFor(uri)).toBeUndefined();
+  });
+
+  it("rolls back results and cursor when ownership is lost after the batch was written", async () => {
+    const uri = `at://did:plc:test/${ACTIVITY}/rollback`;
+    let checks = 0;
+    await expect(
+      writeBatch(
+        admin,
+        lexicons.rev,
+        {
+          invalid: [{ uri, cid: "cid-1", collection: ACTIVITY, errors: [] }],
+          validUris: [],
+          cursor: { collection: ACTIVITY, position: { indexedAt: "2026-01-01T00:00:00Z", uri } },
+        },
+        () => {
+          checks++;
+          return false;
+        },
+      ),
+    ).rejects.toBeInstanceOf(LockLostError);
+    expect(checks).toBe(1);
+    expect(await failureFor(uri)).toBeUndefined();
+    expect((await admin.query("SELECT 1 FROM hc_validation.cursor")).rowCount).toBe(0);
   });
 
   it("stops with a non-zero exit code and writes nothing after its lock connection dies", async () => {
