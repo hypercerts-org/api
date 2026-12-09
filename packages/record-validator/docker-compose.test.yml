@@ -1,0 +1,22 @@
+# Throwaway PostgreSQL for `pnpm test:integration`. Started and removed by
+# scripts/run-integration.mjs under a random project name; never run by hand
+# against a project you did not create.
+services:
+  postgres:
+    image: ${POSTGRES_IMAGE:?set by scripts/run-integration.mjs}
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?set by scripts/run-integration.mjs}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set by scripts/run-integration.mjs}
+      POSTGRES_DB: ${POSTGRES_DB:?set by scripts/run-integration.mjs}
+      POSTGRES_HOST_AUTH_METHOD: scram-sha-256
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+    ports:
+      - "127.0.0.1::5432"
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", 'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 2s
+      timeout: 3s
+      retries: 30
+      start_period: 3s

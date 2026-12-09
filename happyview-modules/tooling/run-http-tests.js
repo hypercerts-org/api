@@ -1,4 +1,3 @@
-import { spawnSync } from "node:child_process";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { accessSync, constants, statSync } from "node:fs";
 import { appendFile, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
@@ -7,6 +6,17 @@ import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { buildSeedInput, psqlTargetArgs } from "./seed.js";
+import {
+  assertFreshProject,
+  assertLocalDocker,
+  dockerEnvironment,
+  publishedPort,
+  composeArgs as sharedComposeArgs,
+  run as sharedRun,
+  runQuiet as sharedRunQuiet,
+  spawn as sharedSpawn,
+  teardownOwnedProject as sharedTeardown,
+} from "./task-compose.js";
 
 const apiRoot = fileURLToPath(new URL("../", import.meta.url));
 const composeFile = path.join(apiRoot, "docker-compose.contracts.yml");
@@ -15,71 +25,24 @@ const fixtureRoot = path.join(httpTestRoot, "fixtures");
 const services = new Set(["postgres", "happyview"]);
 const proxyBlock = "http://127.0.0.1:9";
 
-/** @typedef {{ cwd?: string; env?: NodeJS.ProcessEnv; input?: string; maxBuffer?: number; timeoutMs?: number; label?: string }} SpawnOptions */
-/** @typedef {import('node:child_process').SpawnSyncReturns<string>} SpawnResult */
+/** @typedef {import('./task-compose.js').SpawnOptions} SpawnOptions */
 /** @typedef {{ uri: string; did: string; collection: string; rkey: string; cid: string; indexedAt: string; record: Record<string, unknown> }} SeedRow */
-/** @typedef {(args: string[]) => string} ComposeRunner */
+/** @typedef {import('./task-compose.js').ComposeRunner} ComposeRunner */
 /** @typedef {{ services?: Record<string, { image?: unknown } | undefined> }} ComposeConfig */
 /** @typedef {{ ownsProject: boolean; retainCredentials: boolean; failure: unknown }} LifecycleState */
 /** @typedef {{ psqlPath: string; suites: string[]; httpSeedRows: SeedRow[]; dockerEnv: NodeJS.ProcessEnv; dockerContext: string; projectName: string; postgresUser: string; postgresPassword: string; postgresDatabase: string; adminToken: string; composeEnv: NodeJS.ProcessEnv; tempRoot: string; envFile: string; compose: ComposeRunner; lifecycleState: LifecycleState }} RunContext */
 
-/** @param {string} command @param {string[]} args @param {SpawnOptions} [options] @returns {SpawnResult} */
-function spawn(
-  command,
-  args,
-  {
-    cwd = apiRoot,
-    env = process.env,
-    input,
-    maxBuffer = 16 * 1024 * 1024,
-    timeoutMs = 30_000,
-    label = `${command} ${args[0] ?? ""}`,
-  } = {},
-) {
-  const result = spawnSync(command, args, {
-    cwd,
-    env,
-    input,
-    encoding: "utf8",
-    maxBuffer,
-    timeout: timeoutMs,
-  });
-  const errorCode = result.error && "code" in result.error ? result.error.code : undefined;
-  if (errorCode === "ETIMEDOUT") {
-    if (result.stdout) process.stderr.write(result.stdout);
-    if (result.stderr) process.stderr.write(result.stderr);
-    throw new Error(
-      `${label} timed out after ${timeoutMs}ms; the subprocess was terminated. Check task-owned Docker logs and local service health before retrying.`,
-      { cause: result.error },
-    );
-  }
-  if (result.error)
-    throw new Error(`${label} could not start: ${result.error.message}`, { cause: result.error });
-  return result;
-}
-
-/** @param {string} command @param {string[]} args @param {SpawnOptions} [options] @returns {string} */
-function run(command, args, options = {}) {
-  const result = spawn(command, args, options);
-  if (result.stdout) process.stdout.write(result.stdout);
-  if (result.stderr) process.stderr.write(result.stderr);
-  if (result.status !== 0) {
-    throw new Error(
-      `${command} ${args.join(" ")} failed with exit status ${result.status ?? "unknown"}`,
-    );
-  }
-  return result.stdout;
-}
-
-/** @param {string} command @param {string[]} args @param {SpawnOptions} [options] @returns {string} */
-function runQuiet(command, args, options = {}) {
-  const result = spawn(command, args, options);
-  if (result.status !== 0) {
-    const failure = result.stderr || `exit status ${result.status ?? "unknown"}`;
-    throw new Error(`${command} ${args.join(" ")} failed: ${failure}`);
-  }
-  return result.stdout.trim();
-}
+/** @param {string} command @param {string[]} args @param {SpawnOptions} [options] */
+const spawn = (command, args, options = {}) =>
+  sharedSpawn(command, args, { cwd: apiRoot, ...options });
+/** @param {string} command @param {string[]} args @param {SpawnOptions} [options] */
+const run = (command, args, options = {}) => sharedRun(command, args, { cwd: apiRoot, ...options });
+/** @param {string} command @param {string[]} args @param {SpawnOptions} [options] */
+const runQuiet = (command, args, options = {}) =>
+  sharedRunQuiet(command, args, { cwd: apiRoot, ...options });
+/** @param {string} projectName @param {string} envFile @param {string[]} args */
+const composeArgs = (projectName, envFile, args) =>
+  sharedComposeArgs(projectName, envFile, args, { composeFile, projectDirectory: apiRoot });
 
 /** @returns {string} */
 function requirePsqlPath() {
@@ -157,32 +120,6 @@ async function loadFixtureRows(fixtureModules) {
   return rows;
 }
 
-/** @returns {NodeJS.ProcessEnv} */
-function dockerEnvironment() {
-  const env = { ...process.env };
-  delete env.DOCKER_HOST;
-  delete env.DOCKER_CONTEXT;
-  delete env.DOCKER_TLS_VERIFY;
-  delete env.DOCKER_CERT_PATH;
-  return env;
-}
-
-/** @param {NodeJS.ProcessEnv} env @returns {string} */
-function assertLocalDocker(env) {
-  const context = runQuiet("docker", ["context", "show"], { env });
-  const endpoint = runQuiet(
-    "docker",
-    ["context", "inspect", "--format", "{{.Endpoints.docker.Host}}", context],
-    { env },
-  );
-  if (!/^(unix|npipe):\/\//.test(endpoint)) {
-    throw new Error(
-      `Refusing non-local Docker context ${context} (${endpoint}); HTTP tests may use only a local Docker daemon.`,
-    );
-  }
-  return `${context} (${endpoint})`;
-}
-
 /** @param {ComposeConfig} config @returns {string[]} */
 function imagesFromComposeConfig(config) {
   return [...services].map((service) => {
@@ -231,65 +168,6 @@ function localProxyEnvironment(env) {
     NO_PROXY: "localhost,127.0.0.1,::1,postgres",
     no_proxy: "localhost,127.0.0.1,::1,postgres",
   };
-}
-
-/** @param {string} projectName @param {string} envFile @param {string[]} args @returns {string[]} */
-function composeArgs(projectName, envFile, args) {
-  return [
-    "compose",
-    "--project-name",
-    projectName,
-    "--env-file",
-    envFile,
-    "--project-directory",
-    apiRoot,
-    "-f",
-    composeFile,
-    ...args,
-  ];
-}
-
-/** @param {ComposeRunner} compose @param {string} service @param {number} targetPort @param {NodeJS.ProcessEnv} dockerEnv @returns {string} */
-function publishedPort(compose, service, targetPort, dockerEnv) {
-  const ids = compose(["ps", "--all", "--quiet", service]).split(/\r?\n/).filter(Boolean);
-  const [containerId] = ids;
-  if (ids.length !== 1 || !containerId)
-    throw new Error(`Expected one task-owned ${service} container, found ${ids.length}.`);
-
-  const portKey = `${targetPort}/tcp`;
-  const rawBindings = runQuiet(
-    "docker",
-    ["inspect", "--format", `{{json (index .NetworkSettings.Ports "${portKey}")}}`, containerId],
-    { env: dockerEnv },
-  );
-  let bindings;
-  try {
-    bindings = JSON.parse(rawBindings);
-  } catch (cause) {
-    throw new Error(
-      `Docker returned invalid published-port data for ${service}:${targetPort}: ${rawBindings}`,
-      { cause },
-    );
-  }
-  if (!Array.isArray(bindings) || bindings.length !== 1) {
-    throw new Error(
-      `Docker did not report exactly one published binding for ${service}:${targetPort}: ${rawBindings}`,
-    );
-  }
-
-  const [binding] = bindings;
-  const port = Number(binding.HostPort);
-  if (
-    !["127.0.0.1", "localhost", "::1"].includes(binding.HostIp) ||
-    !Number.isInteger(port) ||
-    port < 1 ||
-    port > 65_535
-  ) {
-    throw new Error(
-      `Refusing non-loopback ${service} binding ${binding.HostIp}:${binding.HostPort}; HTTP tests may use only localhost.`,
-    );
-  }
-  return String(port);
 }
 
 /** @param {{ database: string; user: string; password: string; port: string; psqlPath: string }} options @returns {NodeJS.ProcessEnv} */
@@ -402,34 +280,6 @@ function runHttpCases(files, env) {
   );
 }
 
-/** @param {ComposeRunner} compose @param {string} projectName @param {string} envFile @param {NodeJS.ProcessEnv} dockerEnv @param {NodeJS.ProcessEnv} composeEnv */
-function teardownOwnedProject(compose, projectName, envFile, dockerEnv, composeEnv) {
-  const ids = compose(["ps", "--all", "--quiet"]).split(/\r?\n/).filter(Boolean);
-  for (const id of ids) {
-    const rawLabels = runQuiet("docker", ["inspect", "--format", "{{json .Config.Labels}}", id], {
-      env: dockerEnv,
-    });
-    const labels = /** @type {Record<string, string | undefined>} */ (JSON.parse(rawLabels));
-    const configFiles = (labels["com.docker.compose.project.config_files"] ?? "")
-      .split(",")
-      .map((file) => path.resolve(file));
-    const service = labels["com.docker.compose.service"];
-    if (
-      labels["com.docker.compose.project"] !== projectName ||
-      typeof service !== "string" ||
-      !services.has(service) ||
-      !configFiles.includes(path.resolve(composeFile))
-    ) {
-      throw new Error(
-        `Refusing teardown: container ${id} is not owned by this task's Compose project and file.`,
-      );
-    }
-  }
-  run("docker", composeArgs(projectName, envFile, ["down", "--volumes", "--timeout", "10"]), {
-    env: composeEnv,
-  });
-}
-
 /** @returns {Promise<RunContext>} */
 async function prepareRun() {
   const psqlPath = requirePsqlPath();
@@ -519,34 +369,7 @@ async function validateTaskProject(context) {
     context.dockerEnv,
     context.dockerContext,
   );
-  if (context.compose(["ps", "--all", "--quiet"]))
-    throw new Error(`Refusing to reuse non-empty Compose project ${context.projectName}.`);
-  const networks = runQuiet(
-    "docker",
-    [
-      "network",
-      "ls",
-      "--quiet",
-      "--filter",
-      `label=com.docker.compose.project=${context.projectName}`,
-    ],
-    { env: context.dockerEnv },
-  );
-  const volumes = runQuiet(
-    "docker",
-    [
-      "volume",
-      "ls",
-      "--quiet",
-      "--filter",
-      `label=com.docker.compose.project=${context.projectName}`,
-    ],
-    { env: context.dockerEnv },
-  );
-  if (networks || volumes)
-    throw new Error(
-      `Refusing to reuse existing Docker resources for Compose project ${context.projectName}.`,
-    );
+  assertFreshProject(context.compose, context.projectName, context.dockerEnv);
   if (process.env.GITHUB_ENV) {
     await appendFile(
       process.env.GITHUB_ENV,
@@ -662,13 +485,16 @@ async function cleanupRun(context) {
   const { lifecycleState } = context;
   if (lifecycleState.ownsProject) {
     try {
-      teardownOwnedProject(
-        context.compose,
-        context.projectName,
-        context.envFile,
-        context.dockerEnv,
-        context.composeEnv,
-      );
+      sharedTeardown({
+        compose: context.compose,
+        projectName: context.projectName,
+        envFile: context.envFile,
+        composeFile,
+        projectDirectory: apiRoot,
+        services,
+        dockerEnv: context.dockerEnv,
+        composeEnv: context.composeEnv,
+      });
     } catch (cleanupError) {
       process.stderr.write(
         `Task-owned Compose teardown failed: ${cleanupError instanceof Error ? cleanupError.message : String(cleanupError)}\n`,

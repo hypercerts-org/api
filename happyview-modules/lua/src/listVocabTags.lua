@@ -6,6 +6,9 @@ local function query(sql, values)
   return result
 end
 
+-- Not query_string_values: its shape error is "authors must be repeated string values"
+-- (the shared parser says "must use repeated query values"), and the result is sorted
+-- because the author list is part of the cursor signature.
 local function parse_authors(value)
   if value == nil then return nil end
   local supplied = {}
@@ -56,7 +59,7 @@ local function filter_signature(authors)
   return table.concat(authors or {}, ",")
 end
 
-local function decode_cursor(token, direction, authors)
+local function decode_vocab_tag_cursor(token, direction, authors)
   if not token then return nil end
   if #token % 2 ~= 0 or token:find("[^0-9a-f]") then invalid("cursor is malformed") end
   local decoded = token:gsub("..", function(pair) return string.char(tonumber(pair, 16)) end)
@@ -120,7 +123,7 @@ local function list_vocab_tags(authors, limit, cursor, direction)
     views[#views + 1] = view
     authors_to_hydrate[#authors_to_hydrate + 1] = view.author
   end
-  hydrate_vocab_actor_views(authors_to_hydrate, query)
+  hydrate_actor_views(authors_to_hydrate, query, record_view_omitting_indexed_at)
 
   local next_cursor
   if more then
@@ -141,7 +144,7 @@ local function handle_list_vocab_tags()
   local authors = parse_authors(params.authors)
   local limit = parse_list_limit(params)
   local direction = parse_sort_direction(params)
-  local cursor = decode_cursor(scalar(params, "cursor"), direction, authors)
+  local cursor = decode_vocab_tag_cursor(scalar(params, "cursor"), direction, authors)
   local views, next_cursor = list_vocab_tags(authors, limit, cursor, direction)
   local response = { vocabTags = toarray(views) }
   if next_cursor then response.cursor = next_cursor end

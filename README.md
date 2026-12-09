@@ -6,6 +6,7 @@ This repository builds and installs Hypercerts API modules for HappyView. `happy
 
 - `happyview-modules/` — installer, manifests, Lua handlers, shared tooling, and unit/HTTP tests.
 - `packages/api/` — `@hypercerts-org/api`, TypeScript query definitions and types generated from the API's query Lexicons. See [packages/api/README.md](packages/api/README.md).
+- `packages/record-validator/` — `@hypercerts-org/record-validator`, a separate worker service that validates indexed Hypercerts records against their Lexicons and records failures. It is deployed on its own, not installed into HappyView. See [packages/record-validator/README.md](packages/record-validator/README.md).
 - `docs/` — endpoint explorer, generated OpenAPI reference, Lexicon snapshots, and explorer tests.
 - `.changeset/` — release notes and versioning metadata.
 - `.github/` — GitHub workflows.
@@ -21,7 +22,7 @@ pnpm check
 pnpm build
 ```
 
-`pnpm check` validates generated handlers, lint, types, API unit tests, endpoint explorer tests, including read-only docs freshness checks, and the `@hypercerts-org/api` package. `pnpm build` refreshes declared Lua bundles, builds the endpoint explorer and builds `@hypercerts-org/api`. These commands do not contact or install to HappyView.
+`pnpm check` validates generated handlers, lint, types, API unit tests, endpoint explorer tests, including read-only docs freshness checks, the `@hypercerts-org/api` package, and the record validator's type check and unit tests (its PostgreSQL integration test is separate: `pnpm test:record-validator`, which needs Docker). `pnpm build` refreshes declared Lua bundles, builds the endpoint explorer and builds `@hypercerts-org/api`. These commands do not contact or install to HappyView.
 
 For installed-endpoint HTTP tests, run:
 

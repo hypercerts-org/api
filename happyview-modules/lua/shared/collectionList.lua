@@ -1,66 +1,26 @@
-local function collection_scalar(values, key)
-  if key == "hasOrganizationRecord" and type(values[key]) == "boolean" then return tostring(values[key]) end
-  return scalar(values, key)
-end
-
-local function collection_array(key, kind)
-  local value = params[key]
-  if value == nil then return nil end
-
-  local supplied = {}
-  if type(value) == "string" then
-    supplied[1] = value
-  elseif type(value) == "table" then
-    local count = 0
-    for index in pairs(value) do
-      if type(index) ~= "number" or index < 1 or index % 1 ~= 0 then
-        invalid(key .. " must use repeated query values")
-      end
-      count = count + 1
-    end
-    if count ~= #value then invalid(key .. " must use repeated query values") end
-    for index = 1, count do
-      if type(value[index]) ~= "string" then invalid(key .. " entries must be strings") end
-      supplied[#supplied + 1] = value[index]
-    end
-  else
-    invalid(key .. " must be a string or repeated string parameter")
-  end
-  if #supplied > 100 then invalid(key .. " accepts at most 100 values") end
-
-  local unique, seen = {}, {}
-  for _, item in ipairs(supplied) do
+local function collection_filter_values(key, kind)
+  local supplied = query_string_values(params, key)
+  if not supplied then return nil end
+  return unique_query_values(supplied, function(item)
     if kind == "did" and not valid_did(item) then
       invalid("each authors value must be a valid DID; resolve handles to DIDs first")
     elseif kind == "collectionUri" then
-      local valid, collection = collection_valid_record_uri(item)
+      local valid, collection = valid_bounded_record_uri(item)
       if not valid or collection ~= COLLECTION then
         invalid("each uris value must be a full org.hypercerts.collection AT-URI with a DID authority")
       end
     elseif kind == "recordUri" then
-      if not collection_valid_record_uri(item) then
+      if not valid_bounded_record_uri(item) then
         invalid("each " .. key .. " value must be a full AT-URI with a DID authority")
       end
     elseif kind == "tagUri" then
-      local valid, collection = collection_valid_record_uri(item)
+      local valid, collection = valid_bounded_record_uri(item)
       if not valid or collection ~= "org.hypercerts.vocab.tag" then
         invalid("each tagUris value must be a full org.hypercerts.vocab.tag AT-URI with a DID authority")
       end
     elseif kind == "type" and #item > 64 then
       invalid("types entries must be at most 64 UTF-8 bytes")
     end
-    if not seen[item] then
-      seen[item] = true
-      unique[#unique + 1] = item
-    end
-  end
-  return unique
-end
-
-local function collection_list_cursor_decode(token, direction)
-  return decode_cursor(token, direction, function(value)
-    local valid, collection = collection_valid_record_uri(value.u)
-    return valid_datetime(value.t) and valid and collection == COLLECTION
   end)
 end
 
@@ -196,8 +156,8 @@ local function collection_list_response(search_enabled)
   if search_enabled then allowed.search = true else allowed.includeTotal = true end
   keys_only(params, allowed, "unknown query parameter: ")
 
-  local authors = collection_array("authors", "did")
-  local has_organization_record = collection_scalar(params, "hasOrganizationRecord")
+  local authors = collection_filter_values("authors", "did")
+  local has_organization_record = scalar_or_boolean(params, "hasOrganizationRecord")
   if has_organization_record ~= nil then
     if has_organization_record == "true" then
       has_organization_record = true
@@ -207,10 +167,10 @@ local function collection_list_response(search_enabled)
       invalid("hasOrganizationRecord must be true or false")
     end
   end
-  local types = collection_array("types", "type")
-  local uris = collection_array("uris", "collectionUri")
-  local item_uris = collection_array("itemUris", "recordUri")
-  local tag_uris = collection_array("tagUris", "tagUri")
+  local types = collection_filter_values("types", "type")
+  local uris = collection_filter_values("uris", "collectionUri")
+  local item_uris = collection_filter_values("itemUris", "recordUri")
+  local tag_uris = collection_filter_values("tagUris", "tagUri")
   local search
   if search_enabled then
     search = scalar(params, "search")
@@ -222,7 +182,7 @@ local function collection_list_response(search_enabled)
   if not search_enabled then include_total = parse_include_total(params) end
   local direction = parse_sort_direction(params)
   local limit = parse_list_limit(params)
-  local cursor = collection_list_cursor_decode(scalar(params, "cursor"), direction)
+  local cursor = decode_record_cursor(scalar(params, "cursor"), direction, COLLECTION)
   local collections, next_cursor, total_count = collection_list_query({
     authors = authors,
     hasOrganizationRecord = has_organization_record,
