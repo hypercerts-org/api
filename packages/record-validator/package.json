@@ -1,0 +1,31 @@
+{
+  "name": "@hypercerts-org/record-validator",
+  "version": "0.0.0",
+  "description": "Worker that validates indexed Hypercerts records against their Lexicons and records failures in PostgreSQL",
+  "license": "MIT OR Apache-2.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && tsc --project tsconfig.build.json",
+    "typecheck": "tsc --project tsconfig.json --noEmit",
+    "migrate": "node dist/migrate.js",
+    "start": "node dist/main.js",
+    "test": "vitest run --project unit",
+    "test:integration": "node scripts/run-integration.mjs",
+    "check": "pnpm run typecheck && pnpm run test"
+  },
+  "dependencies": {
+    "@atproto/lex": "0.4.2",
+    "@hypercerts-org/lexicon": "2.0.0",
+    "pg": "8.23.1"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.2",
+    "@types/pg": "8.23.1",
+    "typescript": "7.0.2",
+    "vitest": "5.1.2"
+  }
+}

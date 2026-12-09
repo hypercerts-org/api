@@ -5,12 +5,14 @@
   "packageManager": "pnpm@12.15.0",
   "scripts": {
     "prepare": "lefthook install",
-    "lint": "biome lint --error-on-warnings .",
+    "lint": "biome lint --error-on-warnings . && pnpm --filter @hypercerts-org/happyview-modules run lint:shared-helpers",
     "format": "biome format --write .",
     "format:check": "biome format .",
-    "check": "pnpm lint && pnpm format:check && pnpm --filter @hypercerts-org/happyview-modules check && pnpm --filter hypercerts-api-endpoints test && pnpm --filter @hypercerts-org/api check",
+    "check": "pnpm lint && pnpm format:check && pnpm check:railway && pnpm --filter @hypercerts-org/happyview-modules check && pnpm --filter hypercerts-api-endpoints test && pnpm --filter @hypercerts-org/api check && pnpm --filter @hypercerts-org/record-validator check",
+    "check:railway": "tsc -p .railway",
     "test:unit": "pnpm --filter @hypercerts-org/happyview-modules run test:unit",
     "smoke": "pnpm --filter @hypercerts-org/happyview-modules run smoke",
+    "test:record-validator": "pnpm --filter @hypercerts-org/record-validator run test:integration",
     "e2e": "pnpm --filter @hypercerts-org/happyview-modules run e2e",
     "test:http": "pnpm --filter @hypercerts-org/happyview-modules run test:http",
     "build": "pnpm --filter @hypercerts-org/happyview-modules run build:lua && pnpm --filter hypercerts-api-endpoints build && pnpm --filter @hypercerts-org/api build",
@@ -26,6 +28,7 @@
     "@changesets/changelog-github": "1.0.1",
     "@changesets/cli": "3.0.2",
     "lefthook": "2.2.2",
+    "railway": "3.20.3",
     "typescript": "7.0.2"
   }
 }

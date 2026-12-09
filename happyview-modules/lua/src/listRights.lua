@@ -7,47 +7,6 @@ local function rights_list_run_query(sql, values)
   return result
 end
 
-local function rights_list_array(value)
-  if value == nil then return nil end
-  local supplied = {}
-  if type(value) == "string" then
-    supplied[1] = value
-  elseif type(value) == "table" then
-    local count = 0
-    for index in pairs(value) do
-      if type(index) ~= "number" or index < 1 or index % 1 ~= 0 then
-        invalid("authors must use repeated query values")
-      end
-      count = count + 1
-    end
-    if count ~= #value then invalid("authors must use repeated query values") end
-    for index = 1, count do
-      if type(value[index]) ~= "string" then invalid("authors entries must be strings") end
-      supplied[#supplied + 1] = value[index]
-    end
-  else
-    invalid("authors must be a string or repeated string parameter")
-  end
-  if #supplied > 100 then invalid("authors accepts at most 100 values") end
-
-  local unique, seen = {}, {}
-  for _, did in ipairs(supplied) do
-    if not valid_did(did) then invalid("each authors value must be a valid DID") end
-    if not seen[did] then
-      seen[did] = true
-      unique[#unique + 1] = did
-    end
-  end
-  return unique
-end
-
-local function rights_list_cursor_decode(token, direction)
-  return decode_cursor(token, direction, function(value)
-    local valid, collection = rights_valid_record_uri(value.u)
-    return valid_datetime(value.t) and valid and collection == RIGHTS
-  end)
-end
-
 local function rights_list_query(authors, limit, cursor, direction)
   local where, values = { "rights.collection = $1" }, { RIGHTS }
 
@@ -77,12 +36,12 @@ local function rights_list_query(authors, limit, cursor, direction)
 
   local views, authors_to_hydrate = {}, {}
   for _, row in ipairs(rows) do
-    local view = rights_record_view(row)
+    local view = record_view(row)
     view.author = { did = view.did }
     views[#views + 1] = view
     authors_to_hydrate[#authors_to_hydrate + 1] = view.author
   end
-  rights_hydrate_actor_views(authors_to_hydrate, rights_list_run_query)
+  hydrate_actor_views(authors_to_hydrate, rights_list_run_query)
 
   local next_cursor
   if more then
@@ -94,10 +53,13 @@ end
 
 local function rights_list_response()
   keys_only(params, { authors = true, sortDirection = true, limit = true, cursor = true })
-  local authors = rights_list_array(params.authors)
+  local authors = query_string_values(params, "authors")
+  authors = authors and unique_query_values(authors, function(did)
+    if not valid_did(did) then invalid("each authors value must be a valid DID") end
+  end)
   local direction = parse_sort_direction(params)
   local limit = parse_list_limit(params)
-  local cursor = rights_list_cursor_decode(scalar(params, "cursor"), direction)
+  local cursor = decode_record_cursor(scalar(params, "cursor"), direction, RIGHTS)
   local rights, next_cursor = rights_list_query(authors, limit, cursor, direction)
   local response = { rights = toarray(rights) }
   if next_cursor then response.cursor = next_cursor end
