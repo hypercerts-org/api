@@ -4,7 +4,26 @@ import { defineRailway, github, preserve, project, service } from "railway/iac";
 // never delete or change other services in the Railway environment. Never run it without a partial.
 export const partial = "record-validator";
 
-export default defineRailway(() => {
+// HappyView's database service per Railway environment (case-insensitive). Add new environments here.
+const HAPPYVIEW_DATABASES: Record<string, string> = {
+  production: "api-db-production",
+  staging: "api-db-staging",
+  test: "api-db-test",
+};
+
+/** Name of the HappyView database service for a Railway environment; throws if none is mapped. */
+function happyviewDatabase(environment: string | undefined): string {
+  const database = HAPPYVIEW_DATABASES[(environment ?? "").toLowerCase()];
+  if (!database) {
+    throw new Error(
+      `No HappyView database mapped for Railway environment "${environment ?? ""}". ` +
+        "Add it to HAPPYVIEW_DATABASES in .railway/railway.ts.",
+    );
+  }
+  return database;
+}
+
+export default defineRailway((ctx) => {
   const recordValidator = service("record-validator", {
     // No rootDirectory: the Dockerfile builds from the repository root.
     source: github("hypercerts-org/api", { branch: "main" }),
@@ -28,9 +47,10 @@ export default defineRailway(() => {
     // One instance only: a second one would wait on the advisory lock as a standby.
     replicas: 1,
     env: {
-      // Runtime role (read happyview_records, write hc_validation only); used by the worker.
-      DATABASE_URL: preserve(),
-      // HappyView's owner role; used only by the pre-deploy command.
+      // HappyView's database for this environment, as a Railway reference variable. For now this is
+      // HappyView's owner role; once RUNTIME_DB_ROLE is used, point it at the runtime role instead.
+      DATABASE_URL: `\${{${happyviewDatabase(ctx.environment ?? ctx.environmentName)}.DATABASE_URL}}`,
+      // Optional: HappyView's owner role for the pre-deploy command. Unset means migrate uses DATABASE_URL.
       MIGRATE_DATABASE_URL: preserve(),
       // Name of the runtime role, so migrate can grant it access.
       RUNTIME_DB_ROLE: preserve(),
