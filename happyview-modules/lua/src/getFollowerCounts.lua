@@ -17,7 +17,7 @@ local function follower_count_query(dids, entity_uris)
     local collection = "$" .. #values
     local subject = "record::jsonb->>'subject'"
     branches[#branches + 1] = "SELECT " .. subject .. " AS subject, COUNT(DISTINCT did) AS follower_count " ..
-      "FROM happyview_records WHERE collection = " .. collection .. " AND " .. subject ..
+      "FROM " .. visible_records() .. " WHERE collection = " .. collection .. " AND " .. subject ..
       " IN (" .. ref_counts.in_list(values, dids) .. ") AND " .. account_follow_filter_sql() .. " GROUP BY " .. subject
   end
   if #entity_uris > 0 then

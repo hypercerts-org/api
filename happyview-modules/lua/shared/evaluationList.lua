@@ -64,7 +64,7 @@ local function evaluation_list_page_query(values, where, cursor, limit, directio
     "evaluation.indexed_at::text AS indexed_at, evaluation.record::text AS record, " ..
     "to_char(sorted.sort_at AT TIME ZONE 'UTC', " ..
     "'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS sort_timestamp " ..
-    "FROM happyview_records AS evaluation CROSS JOIN LATERAL (SELECT " ..
+    "FROM " .. visible_records("evaluation") .. " CROSS JOIN LATERAL (SELECT " ..
     created_at_sort("evaluation") .. " AS sort_at) AS sorted WHERE " .. table.concat(page_where, " AND ") ..
     " ORDER BY sorted.sort_at " .. ordering .. ", evaluation.uri " .. ordering .. " LIMIT $" .. #page_values
   return sql, page_values

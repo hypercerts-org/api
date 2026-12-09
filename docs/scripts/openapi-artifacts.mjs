@@ -7,7 +7,7 @@ const SKILL_OPENAPI_INFO = {
   title: "Hypercerts API",
   version: "contract-snapshot",
   description:
-    "Public, read-only Hypercerts XRPC query endpoints. This static contract snapshot describes declared behavior, not availability on a particular deployment.",
+    "Public, read-only Hypercerts XRPC query endpoints. This static contract snapshot describes declared behavior, not availability on a particular deployment. Records that fail Lexicon validation are omitted from every response, as if they were not indexed.",
 };
 
 function stripHypercertsExtensions(value) {

@@ -1,3 +1,26 @@
+-- SQL table expression for every read of happyview_records.
+--
+-- The record validator (packages/record-validator) lists Lexicon-invalid
+-- records in hc_validation.invalid_records. A record is hidden only when the
+-- row has the same uri AND cid, so a newer unchecked version still shows.
+-- Hidden records behave as if HappyView never indexed them: primary rows,
+-- sidecars, joins, EXISTS checks and counts all go through this one
+-- expression, so a valid parent is never hidden by an invalid neighbour.
+--
+-- HYPERCERTS_HIDE_INVALID_RECORDS=false (case-insensitive, trimmed) turns the
+-- filter off; any other value, or none, leaves it on. Off returns today's SQL.
+-- `alias` names the table in the caller's query; without it the expression is
+-- aliased happyview_records so unqualified column references keep working.
+local function visible_records(alias, joiner)
+  local flag = type(env) == "table" and env.HYPERCERTS_HIDE_INVALID_RECORDS or nil
+  local name = alias or "happyview_records"
+  if type(flag) == "string" and flag:match("^%s*(.-)%s*$"):lower() == "false" then
+    if alias then return "happyview_records" .. (joiner or " AS ") .. alias end
+    return "happyview_records"
+  end
+  return "(SELECT r.* FROM happyview_records AS r WHERE NOT EXISTS (SELECT 1 FROM hc_validation.invalid_records AS i WHERE i.uri = r.uri AND i.cid = r.cid AND i.collection = r.collection)) AS " .. name
+end
+
 local function valid_did(value)
   if type(value) ~= "string" or #value > 2048 then return false end
   local method, specific = value:match("^did:([a-z]+):(.+)$")
@@ -76,7 +99,7 @@ local function activity_projection_load_contributor_information(references)
     end
     local rows = activity_projection_query(
       "SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record " ..
-        "FROM happyview_records WHERE collection = $1 AND (" .. table.concat(predicates, " OR ") .. ")",
+        "FROM " .. visible_records() .. " WHERE collection = $1 AND (" .. table.concat(predicates, " OR ") .. ")",
       values)
     for _, row in ipairs(rows) do
       rows_by_version[activity_projection_identity_key(row.uri, row.cid)] = row
@@ -96,7 +119,7 @@ local function activity_projection_load_actor_records(collection, dids)
     end
     local rows = activity_projection_query(
       "SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record " ..
-        "FROM happyview_records WHERE collection = $1 AND rkey = 'self' AND did IN (" .. table.concat(placeholders, ", ") .. ")",
+        "FROM " .. visible_records() .. " WHERE collection = $1 AND rkey = 'self' AND did IN (" .. table.concat(placeholders, ", ") .. ")",
       values)
     for _, row in ipairs(rows) do by_did[row.did] = row end
   end
@@ -451,7 +474,7 @@ local function activity_contributor_match(values, dids)
   return "EXISTS (SELECT 1 FROM jsonb_array_elements(" ..
     "CASE WHEN jsonb_typeof(activity.record::jsonb->'contributors') = 'array' " ..
     "THEN activity.record::jsonb->'contributors' ELSE '[]'::jsonb END) AS contributor(value) " ..
-    "LEFT JOIN happyview_records AS ci ON ci.collection = 'org.hypercerts.claim.contributorInformation' " ..
+    "LEFT JOIN " .. visible_records("ci") .. " ON ci.collection = 'org.hypercerts.claim.contributorInformation' " ..
     "AND ci.uri = (contributor.value->'contributorIdentity'->>'uri') " ..
     "AND ci.cid = (contributor.value->'contributorIdentity'->>'cid') " ..
     "WHERE (" .. identity .. " IN (" .. set .. ") " ..
@@ -465,7 +488,7 @@ local function activity_query(authors, has_organization_record, contributors, in
   if authors then add_in(where, values, "activity.did", authors) end
   if has_organization_record ~= nil then
     local predicate = has_organization_record and "EXISTS" or "NOT EXISTS"
-    where[#where + 1] = predicate .. " (SELECT 1 FROM happyview_records AS organization " ..
+    where[#where + 1] = predicate .. " (SELECT 1 FROM " .. visible_records("organization") .. " " ..
       "WHERE organization.collection = 'app.certified.actor.organization' AND organization.rkey = 'self' " ..
       "AND organization.did = activity.did)"
   end
@@ -506,12 +529,12 @@ local function activity_query(authors, has_organization_record, contributors, in
     "activity.uri, activity.did, activity.cid, activity.indexed_at::text AS indexed_at, " ..
     "activity.record::text AS record, to_char(sorted.sort_at AT TIME ZONE 'UTC', " ..
     "'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS sort_timestamp " ..
-    "FROM happyview_records AS activity CROSS JOIN LATERAL (SELECT " .. created_at_sort("activity") .. " AS sort_at) AS sorted " ..
+    "FROM " .. visible_records("activity") .. " CROSS JOIN LATERAL (SELECT " .. created_at_sort("activity") .. " AS sort_at) AS sorted " ..
     "WHERE " .. table.concat(where, " AND ") .. " ORDER BY sorted.sort_at " .. ordering ..
     ", activity.uri " .. ordering .. " LIMIT $" .. #values
   local sql = page_sql
   if include_total then
-    sql = "WITH total AS (SELECT COUNT(*) AS total_count FROM happyview_records AS activity WHERE " .. filter_sql .. "), " ..
+    sql = "WITH total AS (SELECT COUNT(*) AS total_count FROM " .. visible_records("activity") .. " WHERE " .. filter_sql .. "), " ..
       "page AS (" .. page_sql .. ") " ..
       "SELECT page.uri, page.did, page.cid, page.indexed_at, page.record, page.sort_timestamp, total.total_count " ..
       "FROM total LEFT JOIN page ON TRUE ORDER BY page.sort_at " .. ordering .. ", page.uri " .. ordering

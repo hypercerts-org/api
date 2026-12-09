@@ -28,7 +28,7 @@ function handle()
 
   local rows = contributor_information_query(
     "SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record " ..
-      "FROM happyview_records WHERE collection = $1 AND uri = $2 LIMIT 1",
+      "FROM " .. visible_records() .. " WHERE collection = $1 AND uri = $2 LIMIT 1",
     { CONTRIBUTOR_INFORMATION_COLLECTION, uri })
   if #rows == 0 then error("RecordNotFound: contributor-information record is not indexed", 0) end
 

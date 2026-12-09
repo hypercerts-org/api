@@ -2,7 +2,7 @@
 
 A small worker that checks every indexed `org.hypercerts.*` and `app.certified.*` record against its Lexicon and records the ones that fail.
 
-HappyView keeps storing every record unchanged. This service only reads HappyView's `happyview_records` table and writes its own results to a separate schema, `hc_validation`. Nothing in the public API reads those results yet. Roll it out first, watch what it finds, and only then consider filtering API responses.
+HappyView keeps storing every record unchanged. This service only reads HappyView's `happyview_records` table and writes its own results to a separate schema, `hc_validation`. The public API reads those results: records listed in `hc_validation.invalid_records` (same `uri` and `cid`) are left out of every query response, and the API installer refuses to install when the table is missing. Run this package's `migrate` before installing or upgrading the API. Setting the HappyView script variable `HYPERCERTS_HIDE_INVALID_RECORDS` to `false` turns the filtering off. See the API bundle's README for details.
 
 ## What it does
 

@@ -26,6 +26,7 @@
       "path": "../../lua/endpoints/getLocation.lua",
       "sourcePath": "../../lua/src/getLocation.lua",
       "sharedSourcePaths": [
+        "../../lua/shared/recordVisibility.lua",
         "../../lua/shared/didValidation.lua",
         "../../lua/shared/query.lua",
         "../../lua/shared/recordIdentifier.lua",
@@ -45,6 +46,7 @@
       "path": "../../lua/endpoints/listLocations.lua",
       "sourcePath": "../../lua/src/listLocations.lua",
       "sharedSourcePaths": [
+        "../../lua/shared/recordVisibility.lua",
         "../../lua/shared/didValidation.lua",
         "../../lua/shared/query.lua",
         "../../lua/shared/queryArray.lua",

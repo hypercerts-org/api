@@ -42,7 +42,7 @@ local function workscope_tag_list()
   local sql = "SELECT workscope_tag.uri, workscope_tag.did, workscope_tag.cid, " ..
     "workscope_tag.indexed_at::text AS indexed_at, workscope_tag.record::text AS record, " ..
     "to_char(sorted.sort_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS sort_timestamp " ..
-    "FROM happyview_records AS workscope_tag CROSS JOIN LATERAL (SELECT " .. sort_at ..
+    "FROM " .. visible_records("workscope_tag") .. " CROSS JOIN LATERAL (SELECT " .. sort_at ..
     " AS sort_at) AS sorted WHERE " .. table.concat(where, " AND ") ..
     " ORDER BY sorted.sort_at " .. ordering .. ", workscope_tag.uri " .. ordering .. " LIMIT $" .. #values
   local rows = workscope_tag_query(sql, values)

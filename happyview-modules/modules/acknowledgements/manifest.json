@@ -4,14 +4,18 @@
       "kind": "lexicon",
       "id": "com.atproto.repo.strongRef",
       "packagePath": "lexicons/com/atproto/repo/strongRef.json",
-      "config": { "backfill": false },
+      "config": {
+        "backfill": false
+      },
       "dependsOn": []
     },
     {
       "kind": "lexicon",
       "id": "org.hypercerts.context.acknowledgement",
       "packagePath": "lexicons/org/hypercerts/context/acknowledgement.json",
-      "config": { "backfill": true },
+      "config": {
+        "backfill": true
+      },
       "dependsOn": [
         "org.hypercerts.defs",
         "com.atproto.repo.strongRef",
@@ -34,6 +38,7 @@
       "path": "../../lua/endpoints/getAcknowledgement.lua",
       "sourcePath": "../../lua/src/getAcknowledgement.lua",
       "sharedSourcePaths": [
+        "../../lua/shared/recordVisibility.lua",
         "../../lua/shared/didValidation.lua",
         "../../lua/shared/query.lua",
         "../../lua/shared/recordIdentifier.lua",
@@ -62,6 +67,7 @@
       "path": "../../lua/endpoints/listAcknowledgements.lua",
       "sourcePath": "../../lua/src/listAcknowledgements.lua",
       "sharedSourcePaths": [
+        "../../lua/shared/recordVisibility.lua",
         "../../lua/shared/didValidation.lua",
         "../../lua/shared/query.lua",
         "../../lua/shared/queryArray.lua",

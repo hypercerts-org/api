@@ -8,15 +8,23 @@ const root = fileURLToPath(new URL("../../../", import.meta.url));
 const read = (relative) => readFile(path.resolve(root, relative), "utf8");
 
 test("getRights returns the full indexed record and a nullable hydrated publisher", async () => {
-  const [didValidation, query, recordIdentifier, recordView, actorView, getRights] =
-    await Promise.all([
-      read("lua/shared/didValidation.lua"),
-      read("lua/shared/query.lua"),
-      read("lua/shared/recordIdentifier.lua"),
-      read("lua/shared/recordView.lua"),
-      read("lua/shared/actorView.lua"),
-      read("lua/src/getRights.lua"),
-    ]);
+  const [
+    recordVisibility,
+    didValidation,
+    query,
+    recordIdentifier,
+    recordView,
+    actorView,
+    getRights,
+  ] = await Promise.all([
+    read("lua/shared/recordVisibility.lua"),
+    read("lua/shared/didValidation.lua"),
+    read("lua/shared/query.lua"),
+    read("lua/shared/recordIdentifier.lua"),
+    read("lua/shared/recordView.lua"),
+    read("lua/shared/actorView.lua"),
+    read("lua/src/getRights.lua"),
+  ]);
   const program = [
     `local null_value = {}`,
     `local rights_record = {
@@ -59,6 +67,7 @@ test("getRights returns the full indexed record and a nullable hydrated publishe
         error("unexpected rights hydration query")
       end
     }`,
+    recordVisibility,
     didValidation,
     query,
     recordIdentifier,
@@ -84,6 +93,7 @@ test("getRights returns the full indexed record and a nullable hydrated publishe
 
 async function listRightsSources() {
   return Promise.all([
+    read("lua/shared/recordVisibility.lua"),
     read("lua/shared/didValidation.lua"),
     read("lua/shared/query.lua"),
     read("lua/shared/queryArray.lua"),

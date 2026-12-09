@@ -46,7 +46,7 @@ local function measurement_list_query(authors, subjects, limit, cursor, directio
   local sql = "SELECT measurement.uri, measurement.did, measurement.cid, " ..
     "measurement.indexed_at::text AS indexed_at, measurement.record::text AS record, " ..
     "to_char(sorted.sort_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS sort_timestamp " ..
-    "FROM happyview_records AS measurement CROSS JOIN LATERAL (SELECT " ..
+    "FROM " .. visible_records("measurement") .. " CROSS JOIN LATERAL (SELECT " ..
     created_at_sort("measurement") .. " AS sort_at) AS sorted WHERE " .. table.concat(page_where, " AND ") ..
     " ORDER BY sorted.sort_at " .. ordering .. ", measurement.uri " .. ordering .. " LIMIT $" .. #page_values
   local rows = measurement_query(sql, page_values)

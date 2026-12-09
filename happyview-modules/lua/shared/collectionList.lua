@@ -39,7 +39,7 @@ local function collection_list_filters(filters, search)
   if filters.authors then add_in(where, values, "collection.did", filters.authors) end
   if filters.hasOrganizationRecord ~= nil then
     local predicate = filters.hasOrganizationRecord and "EXISTS" or "NOT EXISTS"
-    where[#where + 1] = predicate .. " (SELECT 1 FROM happyview_records AS organization " ..
+    where[#where + 1] = predicate .. " (SELECT 1 FROM " .. visible_records("organization") .. " " ..
       "WHERE organization.collection = 'app.certified.actor.organization' AND organization.rkey = 'self' " ..
       "AND organization.did = collection.did)"
   end
@@ -95,7 +95,7 @@ local function collection_list_sql(where, values, limit, direction, include_sort
     "collection.uri, collection.did, collection.cid, collection.indexed_at::text AS indexed_at, " ..
     "collection.record::text AS record, to_char(sorted.sort_at AT TIME ZONE 'UTC', " ..
     "'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS sort_timestamp " ..
-    "FROM happyview_records AS collection CROSS JOIN LATERAL (SELECT " .. sort_key .. " AS sort_at) AS sorted " ..
+    "FROM " .. visible_records("collection") .. " CROSS JOIN LATERAL (SELECT " .. sort_key .. " AS sort_at) AS sorted " ..
     "WHERE " .. table.concat(where, " AND ") .. " ORDER BY sorted.sort_at " .. ordering ..
     ", collection.uri " .. ordering .. " LIMIT $" .. #values
 end
@@ -133,7 +133,7 @@ local function collection_list_query(filters, search, limit, cursor, direction, 
   local sql = page_sql
   if include_total then
     local ordering = direction == "asc" and "ASC" or "DESC"
-    sql = "WITH total AS (SELECT COUNT(*) AS total_count FROM happyview_records AS collection WHERE " .. filter_sql .. "), " ..
+    sql = "WITH total AS (SELECT COUNT(*) AS total_count FROM " .. visible_records("collection") .. " WHERE " .. filter_sql .. "), " ..
       "page AS (" .. page_sql .. ") " ..
       "SELECT page.uri, page.did, page.cid, page.indexed_at, page.record, page.sort_timestamp, total.total_count " ..
       "FROM total LEFT JOIN page ON TRUE ORDER BY page.sort_at " .. ordering .. ", page.uri " .. ordering

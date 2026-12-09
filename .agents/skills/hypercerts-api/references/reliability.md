@@ -25,6 +25,17 @@ For a potentially fresh record that is absent:
 3. Keep a cursor with the query that produced it. Repeating or changing filters can produce different pages; some operations explicitly document non-snapshot or mutable-source behavior. For example, collection-item pagination follows the latest indexed collection at that URI and can repeat/skip items if it changes; the recent-follows feed also documents non-snapshot behavior.
 4. The bundled contract snapshot describes declared behavior, not a specific deployment version or index freshness. Use the API directly when the task needs live indexed results; do not send unrelated availability probes. A deployment-specific availability check requires explicit approval for the target.
 
+## Records that fail validation are omitted
+
+The API leaves out records that fail validation against their Lexicon. An omitted record behaves as if it was never indexed, in every collection and every endpoint:
+
+- An exact lookup (`get...`) of such a record declares `RecordNotFound`, the same as an unindexed URI.
+- Lists, searches, `totalCount` and the counts endpoints skip it, so totals match what paging returns.
+- A parent record stays visible. An omitted related record (for example an author profile, organization, location or contributor record) follows the endpoint's usual rule for an unindexed one: a null sidecar, a skipped item, or an unresolved reference.
+- Only the exact version that failed is hidden. If the record is edited, the new version shows until it has been checked.
+
+So `RecordNotFound` or a missing list entry does not prove the source record does not exist: it may exist but be invalid. Do not retry or wait for such a record to appear; the author has to fix and republish it. The API gives no way to list or inspect omitted records, and the operator can switch the filtering off for a deployment.
+
 ## Null, omitted, empty, not-found, and failure are different
 
 - **Null field:** the endpoint returned a known enclosing result, but one optional or nullable projection is unavailable/absent under that contract. Examples include a null profile in batch `getProfiles`, a null organization in `getOrganizations`, a null `follow` in `getFollow`, a null resolved collection-item `record`, or a null `like`/`repost` from `getActorReactions` when that reaction is not indexed. Preserve and render this state intentionally.
