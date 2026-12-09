@@ -122,7 +122,7 @@ test("CLI writes per-asset progress to stderr and keeps its JSON result on stdou
   try {
     const address = server.address();
     const script = fileURLToPath(new URL("../../../tooling/installer.js", import.meta.url));
-    const child = spawn(process.execPath, [script, "--skip-validation-schema-check"], {
+    const child = spawn(process.execPath, [script], {
       env: {
         ...process.env,
         HAPPYVIEW_BASE_URL: `http://127.0.0.1:${address.port}`,
@@ -200,7 +200,7 @@ test("CLI main-module detection works when the checkout path contains #", async 
       }),
     );
 
-    const child = spawnSync(process.execPath, [script, "--skip-validation-schema-check"], {
+    const child = spawnSync(process.execPath, [script], {
       encoding: "utf8",
       env: {
         PATH: process.env.PATH ?? "",

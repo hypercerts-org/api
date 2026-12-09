@@ -1,9 +1,6 @@
 /** Environment variable holding a read-only connection URL for HappyView's PostgreSQL database. */
 export const VALIDATION_DATABASE_URL_ENV = "HYPERCERTS_VALIDATION_DATABASE_URL";
 
-/** Flag that skips the check. Safe only when HYPERCERTS_HIDE_INVALID_RECORDS is "false" in HappyView. */
-export const SKIP_VALIDATION_CHECK_FLAG = "--skip-validation-schema-check";
-
 /** @typedef {{ connect(): Promise<unknown>; query(sql: string): Promise<{ rows: Array<{ present?: unknown }> }>; end(): Promise<unknown> }} DatabaseClient */
 
 const MISSING_TABLE_MESSAGE =
@@ -13,21 +10,13 @@ const MISSING_TABLE_MESSAGE =
   "(see packages/record-validator/README.md), then run the installer again.";
 
 /**
- * Resolves the database URL, refusing with the fix when it is not set.
+ * The configured database URL, or "" when the check is not configured.
  * @param {NodeJS.ProcessEnv} env
  * @returns {string}
  */
-export function resolveValidationDatabaseUrl(env) {
-  const url =
-    typeof env[VALIDATION_DATABASE_URL_ENV] === "string"
-      ? env[VALIDATION_DATABASE_URL_ENV].trim()
-      : "";
-  if (url) return url;
-  throw new Error(
-    `${VALIDATION_DATABASE_URL_ENV} is required: the installer checks that the record validator's schema exists in HappyView's database before it installs. ` +
-      `Set it to a read-only postgres:// URL for that database. ` +
-      `If this HappyView has the script variable HYPERCERTS_HIDE_INVALID_RECORDS set to "false", the queries never read the schema and you can pass ${SKIP_VALIDATION_CHECK_FLAG} instead.`,
-  );
+export function readValidationDatabaseUrl(env) {
+  const url = env[VALIDATION_DATABASE_URL_ENV];
+  return typeof url === "string" ? url.trim() : "";
 }
 
 /** @param {string} connectionString @returns {Promise<DatabaseClient>} */

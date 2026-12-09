@@ -4,11 +4,7 @@ import path from "node:path";
 import readline from "node:readline";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { readLexiconSource } from "./lexicon-source.js";
-import {
-  assertValidationSchema,
-  resolveValidationDatabaseUrl,
-  SKIP_VALIDATION_CHECK_FLAG,
-} from "./validation-schema.js";
+import { assertValidationSchema, readValidationDatabaseUrl } from "./validation-schema.js";
 
 /** @typedef {Record<string, unknown> & { backfill?: boolean; target_collection?: string; action?: string; token_cost?: number }} LexiconAssetConfig */
 /** @typedef {Record<string, unknown> & { script_type?: string; description?: string }} ScriptAssetConfig */
@@ -762,35 +758,34 @@ export async function resolveInstallConfig({
   };
 }
 
-const INSTALLER_USAGE = `Usage: pnpm install:api [--override] [--debug] [--skip-validation-schema-check] [--help]
+const INSTALLER_USAGE = `Usage: pnpm install:api [--override] [--debug] [--help]
 
 Options:
   --override  Replace differing installed assets declared by this bundle.
               Without it, conflicts are refused before any asset writes.
   --debug     Include incoming and installed values in conflict errors.
-  --skip-validation-schema-check
-              Do not check that hc_validation.invalid_records exists. Without
-              this flag the installer needs HYPERCERTS_VALIDATION_DATABASE_URL
-              (a read-only postgres:// URL for HappyView's database) and refuses
-              to install when the record validator's migrations have not run.
-  --help      Show this help and exit.`;
+  --help      Show this help and exit.
 
-/** @param {boolean} skip */
-async function checkValidationSchema(skip) {
-  if (skip) {
+Environment:
+  HYPERCERTS_VALIDATION_DATABASE_URL  Optional read-only postgres:// URL for
+              HappyView's database. When set, the installer refuses to install
+              unless hc_validation.invalid_records exists (run the record
+              validator's migrations first). When unset it warns and continues.`;
+
+async function checkValidationSchema() {
+  const databaseUrl = readValidationDatabaseUrl(process.env);
+  if (!databaseUrl) {
     console.error(
-      `WARNING: ${SKIP_VALIDATION_CHECK_FLAG} set; not checking that hc_validation.invalid_records exists. Queries fail unless that table exists or HYPERCERTS_HIDE_INVALID_RECORDS is "false" in HappyView.`,
+      'WARNING: HYPERCERTS_VALIDATION_DATABASE_URL is not set; not checking that hc_validation.invalid_records exists. Queries fail until the record validator\'s migrations have run, unless HYPERCERTS_HIDE_INVALID_RECORDS is "false" in HappyView.',
     );
     return;
   }
-  await assertValidationSchema({ databaseUrl: resolveValidationDatabaseUrl(process.env) });
+  await assertValidationSchema({ databaseUrl });
 }
 
 async function main() {
   const args = process.argv.slice(2);
-  const unknown = args.find(
-    (arg) => !["--debug", "--override", "--help", SKIP_VALIDATION_CHECK_FLAG].includes(arg),
-  );
+  const unknown = args.find((arg) => !["--debug", "--override", "--help"].includes(arg));
   if (unknown)
     throw new Error(`Unknown installer option ${unknown}; use --help to see supported options`);
   const debug = args.includes("--debug");
@@ -801,7 +796,7 @@ async function main() {
   }
   const { baseUrl: rawBaseUrl, token } = await resolveInstallConfig();
   const client = createAdminClient({ baseUrl: rawBaseUrl, token });
-  await checkValidationSchema(args.includes(SKIP_VALIDATION_CHECK_FLAG));
+  await checkValidationSchema();
   const { assets } = await loadAssets(fileURLToPath(new URL("../manifest.json", import.meta.url)));
   const result = await applyAssets(assets, client, {
     debug,

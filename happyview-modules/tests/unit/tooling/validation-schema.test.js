@@ -5,7 +5,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import {
   assertValidationSchema,
-  resolveValidationDatabaseUrl,
+  readValidationDatabaseUrl,
 } from "../../../tooling/validation-schema.js";
 
 function fakeClient({ rows = [{ present: true }], failConnect } = {}) {
@@ -85,20 +85,17 @@ test("client construction and connection failures name the fix without echoing t
   }
 });
 
-test("the database URL is required, trimmed, and the error names the skip flag", () => {
+test("the database URL is optional and trimmed", () => {
   assert.equal(
-    resolveValidationDatabaseUrl({ HYPERCERTS_VALIDATION_DATABASE_URL: " postgres://x/y " }),
+    readValidationDatabaseUrl({ HYPERCERTS_VALIDATION_DATABASE_URL: " postgres://x/y " }),
     "postgres://x/y",
   );
   for (const env of [{}, { HYPERCERTS_VALIDATION_DATABASE_URL: "  " }]) {
-    assert.throws(
-      () => resolveValidationDatabaseUrl(env),
-      /HYPERCERTS_VALIDATION_DATABASE_URL is required.*--skip-validation-schema-check/s,
-    );
+    assert.equal(readValidationDatabaseUrl(env), "");
   }
 });
 
-test("the CLI refuses before sending any request to HappyView when the check cannot pass", async () => {
+test("the CLI refuses before sending any request to HappyView when a configured check cannot pass", async () => {
   let requests = 0;
   const server = createServer((_request, response) => {
     requests += 1;
@@ -123,9 +120,13 @@ test("the CLI refuses before sending any request to HappyView when the check can
       child.on("close", (status) => resolve({ status, stderr }));
     });
   try {
-    const unset = await run({});
-    assert.equal(unset.status, 1);
-    assert.match(unset.stderr, /HYPERCERTS_VALIDATION_DATABASE_URL is required/);
+    // Port 1 on loopback refuses connections at once.
+    const unreachable = await run({
+      HYPERCERTS_VALIDATION_DATABASE_URL: "postgres://nobody:secret@127.0.0.1:1/hv",
+    });
+    assert.equal(unreachable.status, 1);
+    assert.match(unreachable.stderr, /Could not check the HappyView database/);
+    assert.doesNotMatch(unreachable.stderr, /secret/);
 
     assert.equal(requests, 0, "nothing may reach HappyView before the check passes");
   } finally {
