@@ -331,8 +331,8 @@ export class Runtime {
         this.lastPollError = err instanceof Error ? err.message : String(err);
         this.log.error("poll pass failed", errorFields(err));
       }
+      // NOSONAR: wait between sequential passes
       await this.sleep(this.config.pollIntervalMs, (wake) => {
-        // NOSONAR: wait between sequential passes
         this.wakePoll = wake;
       });
       this.wakePoll = null;

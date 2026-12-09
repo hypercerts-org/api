@@ -147,13 +147,7 @@ export class Processor {
       const result = checkRecord(this.lexicons, row.collection, row.record);
       if (result.status === "unknown-collection") {
         stats.unknownCollection++;
-        if (!this.warnedCollections.has(row.collection)) {
-          this.warnedCollections.add(row.collection);
-          this.log.warn("no lexicon for collection; records are not validated", {
-            collection: row.collection,
-            lexiconRev: this.lexicons.rev,
-          });
-        }
+        this.warnUnknownCollection(row.collection);
         continue;
       }
       stats.checked++;
@@ -163,12 +157,7 @@ export class Processor {
         validUris.push(row.uri);
       } else {
         stats.invalid++;
-        invalid.push({
-          uri: row.uri,
-          cid: row.cid,
-          collection: row.collection,
-          errors: result.errors,
-        });
+        invalid.push(invalidResult(row, result.errors));
       }
     }
 
@@ -188,6 +177,15 @@ export class Processor {
     return stats;
   }
 
+  private warnUnknownCollection(collection: string): void {
+    if (this.warnedCollections.has(collection)) return;
+    this.warnedCollections.add(collection);
+    this.log.warn("no lexicon for collection; records are not validated", {
+      collection,
+      lexiconRev: this.lexicons.rev,
+    });
+  }
+
   private remember(uri: string, hash: string): void {
     this.recent.delete(uri);
     this.recent.set(uri, hash);
@@ -196,6 +194,10 @@ export class Processor {
       if (oldest !== undefined) this.recent.delete(oldest);
     }
   }
+}
+
+function invalidResult(row: RecordRow, errors: InvalidResult["errors"]): InvalidResult {
+  return { uri: row.uri, cid: row.cid, collection: row.collection, errors };
 }
 
 function contentHash(record: string): string {

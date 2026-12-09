@@ -91,7 +91,7 @@ try {
       compose(["down", "--volumes", "--timeout", "10"]);
     } catch (err) {
       process.stderr.write(
-        `Teardown of Compose project ${project} failed: ${err instanceof Error ? err.message : JSON.stringify(err)}\n`,
+        `Teardown of Compose project ${project} failed: ${describeFailure(err)}\n`,
       );
       failure ??= err;
     }
@@ -99,6 +99,11 @@ try {
   await rm(tempRoot, { recursive: true, force: true });
 }
 if (failure) {
-  process.stderr.write(`${failure instanceof Error ? failure.message : failure}\n`);
+  process.stderr.write(`${describeFailure(failure)}\n`);
   process.exitCode = 1;
+}
+
+function describeFailure(value) {
+  if (value instanceof Error) return value.message;
+  return typeof value === "string" ? value : JSON.stringify(value);
 }
