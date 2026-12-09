@@ -34,6 +34,12 @@ export default defineRailway(() => {
       MIGRATE_DATABASE_URL: preserve(),
       // Name of the runtime role, so migrate can grant it access.
       RUNTIME_DB_ROLE: preserve(),
+      // Optional tuning. Apply deletes service variables missing from this map, so list every
+      // variable the worker reads; preserve() of an unset variable changes nothing.
+      POLL_INTERVAL_MS: preserve(),
+      POLL_OVERLAP_MS: preserve(),
+      BATCH_SIZE: preserve(),
+      LOG_LEVEL: preserve(),
     },
   });
 
