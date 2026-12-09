@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { type LexiconSet, loadLexicons } from "../../src/lexicons.js";
-import { checkRecord } from "../../src/validate.js";
+import { checkRecord, cleanText } from "../../src/validate.js";
 
 const ACTIVITY = "org.hypercerts.claim.activity";
 const activity = {
@@ -46,5 +46,20 @@ describe("checkRecord", () => {
     expect(checkRecord(lexicons, "org.hypercerts.nope.unknown", "{}")).toEqual({
       status: "unknown-collection",
     });
+  });
+});
+
+describe("cleanText", () => {
+  it("removes what PostgreSQL jsonb rejects: lone surrogates and NUL", () => {
+    const text = cleanText("a\ud800b\u0000c\udfff", 100);
+    expect(text).toBe("a\uFFFDb\uFFFDc\uFFFD");
+    expect(JSON.parse(JSON.stringify(text))).toBe(text);
+    expect(text.isWellFormed()).toBe(true);
+  });
+
+  it("truncates on code points, never inside a surrogate pair", () => {
+    const text = cleanText("😀".repeat(10), 3);
+    expect(text).toBe("😀😀😀…");
+    expect(text.isWellFormed()).toBe(true);
   });
 });

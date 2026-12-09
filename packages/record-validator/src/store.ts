@@ -1,7 +1,10 @@
-import type { Pool, PoolClient } from "pg";
+import type { Client, Pool, PoolClient } from "pg";
 import type { ValidationIssue } from "./validate.js";
 
 type Db = Pick<Pool, "query">;
+
+/** A single connection (not a pool): transactions and savepoints must stay on one session. */
+export type Queryable = Pick<Client, "query">;
 
 export const TRIGGER_NAMES = [
   "hc_validation_notify_insert",
@@ -115,23 +118,7 @@ export class LockLostError extends Error {
   }
 }
 
-/**
- * Writes one batch of results and optional cursor progress atomically.
- * `mayWrite` is checked right before COMMIT; when it returns false the batch is rolled back.
- */
-export async function writeBatch(
-  pool: Pool,
-  lexiconRev: string,
-  batch: WriteBatch,
-  mayWrite: () => boolean = () => true,
-): Promise<void> {
-  if (batch.invalid.length === 0 && batch.validUris.length === 0 && !batch.cursor) return;
-  const client: PoolClient = await pool.connect();
-  try {
-    await client.query("BEGIN");
-    if (batch.invalid.length > 0) {
-      await client.query(
-        `INSERT INTO hc_validation.invalid_records (uri, cid, collection, errors, lexicon_rev, checked_at)
+const UPSERT_FAILURES = `INSERT INTO hc_validation.invalid_records (uri, cid, collection, errors, lexicon_rev, checked_at)
          SELECT t.uri, t.cid, t.collection, t.errors::jsonb, $5, now()
            FROM unnest($1::text[], $2::text[], $3::text[], $4::text[]) AS t(uri, cid, collection, errors)
          ON CONFLICT (uri) DO UPDATE
@@ -139,16 +126,84 @@ export async function writeBatch(
                 collection = EXCLUDED.collection,
                 errors = EXCLUDED.errors,
                 lexicon_rev = EXCLUDED.lexicon_rev,
-                checked_at = EXCLUDED.checked_at`,
-        [
-          batch.invalid.map((r) => r.uri),
-          batch.invalid.map((r) => r.cid),
-          batch.invalid.map((r) => r.collection),
-          batch.invalid.map((r) => JSON.stringify(r.errors)),
-          lexiconRev,
-        ],
-      );
+                checked_at = EXCLUDED.checked_at`;
+
+/** Stored in place of diagnostics the database refused, so the record is still flagged. */
+const UNSTORABLE_DIAGNOSTICS: ValidationIssue[] = [
+  {
+    code: "diagnostics_unstorable",
+    path: [],
+    message: "The record is invalid, but its error details could not be stored",
+  },
+];
+
+async function upsertFailures(
+  client: Queryable,
+  lexiconRev: string,
+  rows: InvalidResult[],
+): Promise<void> {
+  await client.query(UPSERT_FAILURES, [
+    rows.map((r) => r.uri),
+    rows.map((r) => r.cid),
+    rows.map((r) => r.collection),
+    rows.map((r) => JSON.stringify(r.errors)),
+    lexiconRev,
+  ]);
+}
+
+/**
+ * Upserts failures inside the open transaction. The whole set goes in one statement; if
+ * the database rejects it, each row is retried alone under a savepoint, and a row whose
+ * diagnostics are still rejected is stored with a generic error. One bad row therefore
+ * cannot fail the batch or hold back the cursor. Returns the URIs that fell back.
+ */
+async function writeFailures(
+  client: Queryable,
+  lexiconRev: string,
+  rows: InvalidResult[],
+): Promise<string[]> {
+  if (rows.length === 0) return [];
+  try {
+    await client.query("SAVEPOINT bulk_failures");
+    await upsertFailures(client, lexiconRev, rows);
+    await client.query("RELEASE SAVEPOINT bulk_failures");
+    return [];
+  } catch {
+    await client.query("ROLLBACK TO SAVEPOINT bulk_failures");
+  }
+  const fallbacks: string[] = [];
+  for (const row of rows) {
+    try {
+      await client.query("SAVEPOINT one_failure"); // NOSONAR: per-row isolation is sequential by nature
+      await upsertFailures(client, lexiconRev, [row]); // NOSONAR
+      await client.query("RELEASE SAVEPOINT one_failure"); // NOSONAR
+    } catch {
+      await client.query("ROLLBACK TO SAVEPOINT one_failure"); // NOSONAR
+      // Only uri, cid and collection (already valid text from the database) remain, so this
+      // cannot be refused for content; if it fails anyway the connection is broken and the batch should fail.
+      await upsertFailures(client, lexiconRev, [{ ...row, errors: UNSTORABLE_DIAGNOSTICS }]); // NOSONAR
+      fallbacks.push(row.uri);
     }
+  }
+  return fallbacks;
+}
+
+/**
+ * Writes one batch of results and optional cursor progress atomically.
+ * `mayWrite` is checked right before COMMIT; when it returns false the batch is rolled back.
+ * Returns the URIs whose diagnostics had to be replaced by a generic error.
+ */
+export async function writeBatch(
+  pool: Pool,
+  lexiconRev: string,
+  batch: WriteBatch,
+  mayWrite: () => boolean = () => true,
+): Promise<string[]> {
+  if (batch.invalid.length === 0 && batch.validUris.length === 0 && !batch.cursor) return [];
+  const client: PoolClient = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const fallbacks = await writeFailures(client, lexiconRev, batch.invalid);
     if (batch.validUris.length > 0) {
       await client.query("DELETE FROM hc_validation.invalid_records WHERE uri = ANY($1::text[])", [
         batch.validUris,
@@ -173,6 +228,7 @@ export async function writeBatch(
     }
     if (!mayWrite()) throw new LockLostError();
     await client.query("COMMIT");
+    return fallbacks;
   } catch (err) {
     await client.query("ROLLBACK").catch(() => {});
     throw err;

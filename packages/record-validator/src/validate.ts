@@ -16,8 +16,27 @@ export type CheckResult =
 /** Keeps one row small even if a record produces thousands of issues. */
 export const MAX_ISSUES = 20;
 
+const MAX_MESSAGE_CHARS = 300;
+const MAX_PATH_SEGMENT_CHARS = 100;
+
+/**
+ * Makes text safe for a PostgreSQL jsonb column. Record content can put lone UTF-16
+ * surrogates or NUL into messages and paths (object keys, `$type`); jsonb rejects both,
+ * and one rejected row would otherwise fail its whole batch. Truncates on code points
+ * so a surrogate pair is never cut in half.
+ */
+export function cleanText(text: string, maxChars: number): string {
+  const clean = text.replaceAll("\u0000", "\uFFFD").toWellFormed();
+  if (clean.length <= maxChars) return clean;
+  const points = Array.from(clean);
+  return points.length <= maxChars ? clean : `${points.slice(0, maxChars).join("")}…`;
+}
+
 function invalid(code: string, message: string): CheckResult {
-  return { status: "invalid", errors: [{ code, path: [], message }] };
+  return {
+    status: "invalid",
+    errors: [{ code, path: [], message: cleanText(message, MAX_MESSAGE_CHARS) }],
+  };
 }
 
 /**
@@ -55,9 +74,11 @@ export function checkRecord(
   const errors = result.reason.issues.slice(0, MAX_ISSUES).map((issue) => {
     const { code, path, message } = issue.toJSON();
     return {
-      code,
-      path: path.filter((p): p is string | number => typeof p !== "symbol"),
-      message: message.length > 300 ? `${message.slice(0, 300)}…` : message,
+      code: cleanText(code, MAX_PATH_SEGMENT_CHARS),
+      path: path
+        .filter((p): p is string | number => typeof p !== "symbol")
+        .map((p) => (typeof p === "string" ? cleanText(p, MAX_PATH_SEGMENT_CHARS) : p)),
+      message: cleanText(message, MAX_MESSAGE_CHARS),
     };
   });
   return { status: "invalid", errors };

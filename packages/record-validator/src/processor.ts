@@ -162,12 +162,18 @@ export class Processor {
     }
 
     try {
-      await writeBatch(
+      const fallbacks = await writeBatch(
         this.pool,
         this.lexicons.rev,
         { invalid, validUris, ...(cursor && { cursor }) },
         this.ownsLock,
       );
+      if (fallbacks.length > 0) {
+        this.log.warn("stored a generic error because the database refused the error details", {
+          uris: fallbacks.slice(0, 10),
+          count: fallbacks.length,
+        });
+      }
     } catch (err) {
       if (err instanceof LockLostError) throw err;
       this.log.error("failed to write validation results", errorFields(err));

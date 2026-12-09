@@ -248,6 +248,33 @@ describe("record validator", () => {
     expect((await admin.query("SELECT 1 FROM hc_validation.cursor")).rowCount).toBe(0);
   });
 
+  it("stores a generic error for a row the database refuses, without losing the rest of the batch or the cursor", async () => {
+    const good = `at://did:plc:test/${ACTIVITY}/good`;
+    const poison = `at://did:plc:test/${ACTIVITY}/poison`;
+    // jsonb refuses a lone surrogate escape and NUL, which sanitising normally strips.
+    const refused = [{ code: "x", path: ["\ud800\u0000"], message: "m" }];
+    const fallbacks = await writeBatch(admin, lexicons.rev, {
+      invalid: [
+        {
+          uri: good,
+          cid: "c1",
+          collection: ACTIVITY,
+          errors: [{ code: "x", path: [], message: "m" }],
+        },
+        { uri: poison, cid: "c2", collection: ACTIVITY, errors: refused },
+      ],
+      validUris: [],
+      cursor: {
+        collection: ACTIVITY,
+        position: { indexedAt: "2026-01-01T00:00:00Z", uri: poison },
+      },
+    });
+    expect(fallbacks).toEqual([poison]);
+    expect((await failureFor(good)).errors[0].code).toBe("x");
+    expect((await failureFor(poison)).errors[0].code).toBe("diagnostics_unstorable");
+    expect((await admin.query("SELECT uri FROM hc_validation.cursor")).rows[0].uri).toBe(poison);
+  });
+
   it("stops with a non-zero exit code and writes nothing after its lock connection dies", async () => {
     const worker = await startWorker();
     const previousExitCode = process.exitCode;
