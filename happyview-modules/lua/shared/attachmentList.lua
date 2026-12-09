@@ -1,36 +1,9 @@
-local function attachment_array(params, key, validate, description)
-  local value = params[key]
-  if value == nil then return nil end
-  local supplied = {}
-  if type(value) == "string" then
-    supplied[1] = value
-  elseif type(value) == "table" then
-    local count = 0
-    for index in pairs(value) do
-      if type(index) ~= "number" or index < 1 or index % 1 ~= 0 then
-        invalid(key .. " must use repeated query values")
-      end
-      count = count + 1
-    end
-    if count ~= #value then invalid(key .. " must use repeated query values") end
-    for index = 1, count do
-      if type(value[index]) ~= "string" then invalid(key .. " entries must be strings") end
-      supplied[#supplied + 1] = value[index]
-    end
-  else
-    invalid(key .. " must be a string or repeated string parameter")
-  end
-  if #supplied > 100 then invalid(key .. " accepts at most 100 values") end
-
-  local unique, seen = {}, {}
-  for _, item in ipairs(supplied) do
+local function attachment_filter_values(params, key, validate, description)
+  local supplied = query_string_values(params, key)
+  if not supplied then return nil end
+  return unique_query_values(supplied, function(item)
     if validate and not validate(item) then invalid("each " .. key .. " value must be " .. description) end
-    if not seen[item] then
-      seen[item] = true
-      unique[#unique + 1] = item
-    end
-  end
-  return unique
+  end)
 end
 
 local function attachment_subject_filter(where, values, subjects)
@@ -48,12 +21,6 @@ local function attachment_subject_filter(where, values, subjects)
     "CASE WHEN jsonb_typeof(attachment.record::jsonb->'subjects') = 'array' " ..
     "THEN attachment.record::jsonb->'subjects' ELSE '[]'::jsonb END) AS subject(value) " ..
     "WHERE subject.value->>'uri' IN (" .. table.concat(placeholders, ", ") .. "))"
-end
-
-local function attachment_cursor_decode(token, direction)
-  return decode_cursor(token, direction, function(value)
-    return valid_datetime(value.t) and valid_attachment_uri(value.u)
-  end)
 end
 
 local function query_attachments(filters, limit, cursor, direction)
@@ -110,16 +77,16 @@ local function list_attachments()
     limit = true,
     cursor = true,
   })
-  local authors = attachment_array(params, "authors", valid_did, "valid DIDs")
-  local uris = attachment_array(params, "uris", valid_attachment_uri,
+  local authors = attachment_filter_values(params, "authors", valid_did, "valid DIDs")
+  local uris = attachment_filter_values(params, "uris", valid_attachment_uri,
     "full org.hypercerts.context.attachment AT-URIs with DID authorities")
-  local subjects = attachment_array(params, "subjects", function(value)
+  local subjects = attachment_filter_values(params, "subjects", function(value)
     return valid_record_uri(value)
   end, "full AT-URIs with DID authorities")
-  local content_types = attachment_array(params, "contentTypes")
+  local content_types = attachment_filter_values(params, "contentTypes")
   local limit = parse_list_limit(params)
   local direction = parse_sort_direction(params)
-  local cursor = attachment_cursor_decode(scalar(params, "cursor"), direction)
+  local cursor = decode_record_cursor(scalar(params, "cursor"), direction, valid_attachment_uri)
   local attachments, next_cursor = query_attachments({
     authors = authors,
     uris = uris,

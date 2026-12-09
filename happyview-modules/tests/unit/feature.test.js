@@ -135,9 +135,11 @@ async function runListFeatures(
     [
       "lua/shared/didValidation.lua",
       "lua/shared/query.lua",
+      "lua/shared/queryArray.lua",
       "lua/shared/recordIdentifier.lua",
       "lua/shared/datetimeValidation.lua",
       "lua/shared/listValidation.lua",
+      "lua/shared/listCursor.lua",
       "lua/shared/listQuery.lua",
       "lua/shared/listWhere.lua",
       "lua/shared/featureValidation.lua",
