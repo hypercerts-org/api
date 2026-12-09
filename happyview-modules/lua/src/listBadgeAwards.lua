@@ -8,11 +8,6 @@ local function valid_badge_award_uri(value)
   return valid and collection == AWARD
 end
 
-local function valid_badge_definition_uri(value)
-  local valid, collection = valid_record_uri(value)
-  return valid and collection == DEFINITION
-end
-
 local function query(sql, values)
   if db.backend() ~= "postgres" then
     error("BadgeAwardQueryFailed: badge award API requires PostgreSQL", 0)
@@ -22,27 +17,15 @@ local function query(sql, values)
   return result
 end
 
-local function array_values(key, validate, description, max_bytes)
-  local value = params[key]
-  if value == nil then return nil end
-  local values = {}
-  if type(value) == "string" then values[1] = value
-  elseif type(value) == "table" then
-    for i = 1, #value do
-      if type(value[i]) ~= "string" then invalid(key .. " entries must be strings") end
-      values[#values + 1] = value[i]
-    end
-  else invalid(key .. " must be a string or repeated string parameter") end
-  if #values > 100 then invalid(key .. " accepts at most 100 values") end
-  local unique, seen = {}, {}
-  for _, item in ipairs(values) do
+local function badge_award_filter_values(key, validate, description, max_bytes)
+  local supplied = query_string_values(params, key)
+  if not supplied then return nil end
+  return unique_query_values(supplied, function(item)
     if max_bytes and #item > max_bytes then
       invalid(key .. " entries must be at most " .. max_bytes .. " UTF-8 bytes")
     end
     if validate and not validate(item) then invalid("each " .. key .. " value must be " .. description) end
-    if not seen[item] then seen[item] = true; unique[#unique + 1] = item end
-  end
-  return unique
+  end)
 end
 
 local function subject_values()
@@ -118,22 +101,6 @@ local function add_subject_filter(where, values, subjects)
   else where[#where + 1] = "(" .. table.concat(clauses, " OR ") .. ")" end
 end
 
-local function decode_badge_award_cursor(token, direction)
-  if not token then return nil end
-  if #token % 2 ~= 0 or token:find("[^0-9a-f]") then invalid("cursor is malformed") end
-  local decoded = token:gsub("..", function(pair) return string.char(tonumber(pair, 16)) end)
-  local ok, value = pcall(json.decode, decoded)
-  if not ok or type(value) ~= "table" or value.v ~= 1 or value.d ~= direction
-    or type(value.t) ~= "string" or type(value.u) ~= "string" then
-    invalid("cursor is malformed or belongs to another sortDirection")
-  end
-  for key in pairs(value) do
-    if key ~= "v" and key ~= "d" and key ~= "t" and key ~= "u" then invalid("cursor is malformed") end
-  end
-  if not valid_datetime(value.t) or not valid_badge_award_uri(value.u) then invalid("cursor is malformed") end
-  return value
-end
-
 local function recipient_did_expression()
   local subject = "award.record::jsonb->'subject'"
   return "CASE WHEN jsonb_typeof(" .. subject .. ") = 'string' THEN award.record::jsonb->>'subject' " ..
@@ -172,16 +139,6 @@ local function badge_award_view(row)
     view.recipientResponse = NULL
   end
   return view
-end
-
-local function parse_include_total()
-  local value = params.includeTotal
-  if value == nil then return false end
-  if type(value) == "boolean" then return value end
-  value = scalar(params, "includeTotal")
-  if value == "true" then return true end
-  if value == "false" then return false end
-  invalid("includeTotal must be true or false")
 end
 
 local function list_badge_awards(authors, badge_uris, badge_types, subjects, responses, limit, cursor, direction,
@@ -304,16 +261,16 @@ local function handle_list_badge_awards()
     authors = true, badgeUris = true, badgeTypes = true, subjects = true, responses = true,
     sortDirection = true, limit = true, cursor = true, includeTotal = true,
   })
-  local authors = array_values("authors", valid_did, "valid DIDs")
-  local badge_uris = array_values("badgeUris", valid_badge_definition_uri, "badge-definition AT-URIs")
-  local badge_types = array_values("badgeTypes", nil, nil, 100)
+  local authors = badge_award_filter_values("authors", valid_did, "valid DIDs")
+  local badge_uris = badge_award_filter_values("badgeUris", valid_badge_definition_uri, "badge-definition AT-URIs")
+  local badge_types = badge_award_filter_values("badgeTypes", nil, nil, 100)
   local subjects = subject_values()
-  local responses = array_values("responses", function(value) return RESPONSE_STATUSES[value] == true end,
+  local responses = badge_award_filter_values("responses", function(value) return RESPONSE_STATUSES[value] == true end,
     "accepted, rejected, or unanswered statuses")
   local limit = parse_list_limit(params)
   local direction = parse_sort_direction(params)
-  local cursor = decode_badge_award_cursor(scalar(params, "cursor"), direction)
-  local include_total = parse_include_total()
+  local cursor = decode_record_cursor(scalar(params, "cursor"), direction, valid_badge_award_uri)
+  local include_total = parse_include_total(params)
   local views, next_cursor, total_count = list_badge_awards(authors, badge_uris, badge_types, subjects, responses,
     limit, cursor, direction, include_total)
   local response = { badgeAwards = toarray(views) }

@@ -12,6 +12,7 @@ test("listContributorInformation filters repeated authors and resumes in the sel
   const sources = await Promise.all([
     read("lua/shared/query.lua"),
     read("lua/shared/recordVisibility.lua"),
+    read("lua/shared/queryArray.lua"),
     read("lua/shared/didValidation.lua"),
     read("lua/shared/recordIdentifier.lua"),
     read("lua/shared/contributorInformationValidation.lua"),
@@ -19,8 +20,8 @@ test("listContributorInformation filters repeated authors and resumes in the sel
     read("lua/shared/actorView.lua"),
     read("lua/shared/datetimeValidation.lua"),
     read("lua/shared/listValidation.lua"),
-    read("lua/shared/listQuery.lua"),
     read("lua/shared/listCursor.lua"),
+    read("lua/shared/listQuery.lua"),
     read("lua/shared/listWhere.lua"),
     read("lua/shared/createdAtSort.lua"),
     read("lua/src/listContributorInformation.lua"),
