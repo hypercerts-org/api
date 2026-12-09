@@ -5,7 +5,7 @@ import type { LexiconSet } from "./lexicons.js";
 import { errorFields, type Logger } from "./log.js";
 import { NOTIFY_CHANNEL, parseNotification } from "./payload.js";
 import { Processor } from "./processor.js";
-import { deleteOrphans, LockLostError, missingTriggers, resetStaleCursors } from "./store.js";
+import { LockLostError, missingTriggers, type Queryable } from "./store.js";
 
 /** Only one worker may validate at a time; a second instance waits as a standby. */
 export const WORKER_LOCK_KEY = 7_345_002;
@@ -59,7 +59,7 @@ export class Runtime {
   private lastPollSuccessAt: number | null = null;
   /** When this worker took the lock and began polling; the staleness baseline until the first pass succeeds. */
   private activeSince: number | null = null;
-  /** Set when the lock connection dies. Once true, nothing may write validation results. */
+  /** Set when the lock connection dies, including during shutdown. Once true, nothing may write validation results. */
   private lockLost = false;
   private lastPollError: string | null = null;
   private missing: string[] = [];
@@ -91,8 +91,14 @@ export class Runtime {
         batchSize: config.batchSize,
         overlapMs: config.pollOverlapMs,
       },
-      () => !this.lockLost,
+      { connection: () => this.lockConnection() },
     );
+  }
+
+  /** The only connection validation results are written on: the one that holds the advisory lock. */
+  private lockConnection(): Queryable {
+    if (this.lockLost || !this.lockClient) throw new LockLostError();
+    return this.lockClient;
   }
 
   health(): HealthReport {
@@ -166,7 +172,7 @@ export class Runtime {
     this.activeSince = Date.now();
     this.log.info("acquired worker lock", { lexiconRev: this.lexicons.rev });
 
-    const reset = await resetStaleCursors(this.pool, this.lexicons.rev);
+    const reset = await this.processor.resetStaleCursors();
     if (reset > 0) {
       this.log.info("lexicon version changed; re-checking affected collections from zero", {
         collections: reset,
@@ -221,17 +227,19 @@ export class Runtime {
   }
 
   /**
-   * The lock connection died, so another worker may already be active. Fence all writes,
-   * drop queued work and exit non-zero without draining: finishing a batch now could
-   * overwrite the new owner's results.
+   * The lock connection died, so another worker may already be active. Writes run on that
+   * connection, so they fail by themselves; this also fences queued work, drops it and
+   * exits non-zero without draining. During a normal shutdown it only fences: the exit
+   * is already under way.
    */
   private loseLock(): void {
-    if (this.lockLost || this.stopping) return;
+    if (this.lockLost) return;
     this.lockLost = true;
-    this.log.error("lost the worker lock connection; stopping without draining");
-    process.exitCode = 1;
     this.buffer.clear();
     this.processor.clearCache();
+    if (this.stopping) return;
+    this.log.error("lost the worker lock connection; stopping without draining");
+    process.exitCode = 1;
     void this.stop({ drain: false });
   }
 
@@ -365,7 +373,7 @@ export class Runtime {
     await this.checkTriggers();
     if (Date.now() - this.lastCleanupAt < CLEANUP_INTERVAL_MS) return;
     try {
-      const removed = await deleteOrphans(this.pool);
+      const removed = await this.processor.deleteOrphans();
       this.lastCleanupAt = Date.now();
       this.log.info("removed failures for records that no longer exist", { removed });
     } catch (err) {

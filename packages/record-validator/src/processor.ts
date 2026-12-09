@@ -5,12 +5,15 @@ import type { LexiconSet } from "./lexicons.js";
 import { errorFields, type Logger } from "./log.js";
 import {
   type Cursor,
+  deleteOrphans,
   fetchPage,
   fetchRowsByUri,
   type InvalidResult,
+  type LockedWriter,
   LockLostError,
   type RecordRow,
   readCursors,
+  resetStaleCursors,
   writeBatch,
 } from "./store.js";
 import { checkRecord } from "./validate.js";
@@ -54,8 +57,8 @@ export class Processor {
     private readonly lexicons: LexiconSet,
     private readonly log: Logger,
     private readonly opts: { batchSize: number; overlapMs: number },
-    /** Fence: false once the worker lock is gone. Queued jobs fail and open writes roll back. */
-    private readonly ownsLock: () => boolean = () => true,
+    /** All writes go through the lock-owning connection; queued jobs fail once it is gone. */
+    private readonly writer: LockedWriter,
   ) {}
 
   /** Forgets what was validated; another worker may have changed results since. */
@@ -66,12 +69,22 @@ export class Processor {
   /** Runs `fn` after everything queued before it, whether or not earlier work failed. */
   private serial<T>(fn: () => Promise<T>): Promise<T> {
     const guarded = () => {
-      if (!this.ownsLock()) throw new LockLostError();
+      this.writer.connection(); // throws LockLostError when the lock is gone
       return fn();
     };
     const run = this.queue.then(guarded, guarded);
     this.queue = run.catch(() => {});
     return run;
+  }
+
+  /** Drops cursors from another lexicon version so those collections are re-checked from zero. */
+  resetStaleCursors(): Promise<number> {
+    return this.serial(() => resetStaleCursors(this.writer.connection(), this.lexicons.rev));
+  }
+
+  /** Removes failure rows whose record no longer exists. */
+  deleteOrphans(): Promise<number> {
+    return this.serial(() => deleteOrphans(this.writer.connection()));
   }
 
   /** Resolves once everything queued so far has finished. */
@@ -162,12 +175,11 @@ export class Processor {
     }
 
     try {
-      const fallbacks = await writeBatch(
-        this.pool,
-        this.lexicons.rev,
-        { invalid, validUris, ...(cursor && { cursor }) },
-        this.ownsLock,
-      );
+      const fallbacks = await writeBatch(this.writer.connection(), this.lexicons.rev, {
+        invalid,
+        validUris,
+        ...(cursor && { cursor }),
+      });
       if (fallbacks.length > 0) {
         this.log.warn("stored a generic error because the database refused the error details", {
           uris: fallbacks.slice(0, 10),

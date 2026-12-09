@@ -1,4 +1,4 @@
-import type { Client, Pool, PoolClient } from "pg";
+import type { Client, Pool } from "pg";
 import type { ValidationIssue } from "./validate.js";
 
 type Db = Pick<Pool, "query">;
@@ -102,12 +102,22 @@ export async function readCursors(db: Db): Promise<Map<string, Cursor>> {
   return new Map(res.rows.map((r) => [r.collection, { indexedAt: r.indexed_at, uri: r.uri }]));
 }
 
-/** Drops cursors written under another lexicon version, so those collections are re-checked from zero. */
-export async function resetStaleCursors(db: Db, lexiconRev: string): Promise<number> {
+/** Drops cursors written under another lexicon version, so those collections are re-checked from zero. Writes: call on the lock-owning connection. */
+export async function resetStaleCursors(db: Queryable, lexiconRev: string): Promise<number> {
   const res = await db.query("DELETE FROM hc_validation.cursor WHERE lexicon_rev <> $1", [
     lexiconRev,
   ]);
   return res.rowCount ?? 0;
+}
+
+/**
+ * Where validation results are written: the connection that holds the worker's advisory
+ * lock. Because the lock and the transaction share one session, losing the lock also
+ * aborts the write; there is no window in which a stale worker can commit.
+ */
+export interface LockedWriter {
+  /** Throws LockLostError once the lock connection is gone. */
+  connection(): Queryable;
 }
 
 /** Thrown instead of writing once this worker no longer owns the advisory lock. */
@@ -189,18 +199,17 @@ async function writeFailures(
 }
 
 /**
- * Writes one batch of results and optional cursor progress atomically.
- * `mayWrite` is checked right before COMMIT; when it returns false the batch is rolled back.
+ * Writes one batch of results and optional cursor progress atomically on `client`,
+ * which must be the connection that holds the worker lock (see Runtime): the lock then
+ * covers the whole transaction, and a lost connection loses the writes with it.
  * Returns the URIs whose diagnostics had to be replaced by a generic error.
  */
 export async function writeBatch(
-  pool: Pool,
+  client: Queryable,
   lexiconRev: string,
   batch: WriteBatch,
-  mayWrite: () => boolean = () => true,
 ): Promise<string[]> {
   if (batch.invalid.length === 0 && batch.validUris.length === 0 && !batch.cursor) return [];
-  const client: PoolClient = await pool.connect();
   try {
     await client.query("BEGIN");
     const fallbacks = await writeFailures(client, lexiconRev, batch.invalid);
@@ -226,19 +235,16 @@ export async function writeBatch(
         ],
       );
     }
-    if (!mayWrite()) throw new LockLostError();
     await client.query("COMMIT");
     return fallbacks;
   } catch (err) {
     await client.query("ROLLBACK").catch(() => {});
     throw err;
-  } finally {
-    client.release();
   }
 }
 
-/** Removes failure rows whose record no longer exists in happyview_records. */
-export async function deleteOrphans(db: Db): Promise<number> {
+/** Removes failure rows whose record no longer exists in happyview_records. Writes: call on the lock-owning connection. */
+export async function deleteOrphans(db: Queryable): Promise<number> {
   const res = await db.query(
     `DELETE FROM hc_validation.invalid_records i
       WHERE NOT EXISTS (SELECT 1 FROM happyview_records r WHERE r.uri = i.uri)`,

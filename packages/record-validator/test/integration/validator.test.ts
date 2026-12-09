@@ -219,31 +219,37 @@ describe("record validator", () => {
       lexicons,
       silentLogger,
       { batchSize: 50, overlapMs: 0 },
-      () => false,
+      {
+        connection: () => {
+          throw new LockLostError();
+        },
+      },
     );
     await expect(processor.processUris([uri])).rejects.toBeInstanceOf(LockLostError);
     expect(await failureFor(uri)).toBeUndefined();
   });
 
-  it("rolls back results and cursor when ownership is lost after the batch was written", async () => {
+  it("loses an in-flight write when the lock-owning connection dies before commit", async () => {
     const uri = `at://did:plc:test/${ACTIVITY}/rollback`;
-    let checks = 0;
+    const lockConn = new pg.Client({ connectionString: testDatabaseUrl() });
+    await lockConn.connect();
+    const { rows } = await lockConn.query<{ pid: number }>("SELECT pg_backend_pid() AS pid");
+    const dying = {
+      query: async (...args: Parameters<pg.Client["query"]>) => {
+        if (args[0] === "COMMIT") {
+          await admin.query("SELECT pg_terminate_backend($1)", [rows[0]?.pid]);
+        }
+        return lockConn.query(...args);
+      },
+    } as Pick<pg.Client, "query">;
+    lockConn.on("error", () => {});
     await expect(
-      writeBatch(
-        admin,
-        lexicons.rev,
-        {
-          invalid: [{ uri, cid: "cid-1", collection: ACTIVITY, errors: [] }],
-          validUris: [],
-          cursor: { collection: ACTIVITY, position: { indexedAt: "2026-01-01T00:00:00Z", uri } },
-        },
-        () => {
-          checks++;
-          return false;
-        },
-      ),
-    ).rejects.toBeInstanceOf(LockLostError);
-    expect(checks).toBe(1);
+      writeBatch(dying, lexicons.rev, {
+        invalid: [{ uri, cid: "cid-1", collection: ACTIVITY, errors: [] }],
+        validUris: [],
+        cursor: { collection: ACTIVITY, position: { indexedAt: "2026-01-01T00:00:00Z", uri } },
+      }),
+    ).rejects.toThrow();
     expect(await failureFor(uri)).toBeUndefined();
     expect((await admin.query("SELECT 1 FROM hc_validation.cursor")).rowCount).toBe(0);
   });
@@ -253,7 +259,9 @@ describe("record validator", () => {
     const poison = `at://did:plc:test/${ACTIVITY}/poison`;
     // jsonb refuses a lone surrogate escape and NUL, which sanitising normally strips.
     const refused = [{ code: "x", path: ["\ud800\u0000"], message: "m" }];
-    const fallbacks = await writeBatch(admin, lexicons.rev, {
+    const conn = new pg.Client({ connectionString: testDatabaseUrl() });
+    await conn.connect();
+    const fallbacks = await writeBatch(conn, lexicons.rev, {
       invalid: [
         {
           uri: good,
@@ -269,6 +277,7 @@ describe("record validator", () => {
         position: { indexedAt: "2026-01-01T00:00:00Z", uri: poison },
       },
     });
+    await conn.end();
     expect(fallbacks).toEqual([poison]);
     expect((await failureFor(good)).errors[0].code).toBe("x");
     expect((await failureFor(poison)).errors[0].code).toBe("diagnostics_unstorable");
