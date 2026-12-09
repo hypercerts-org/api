@@ -52,7 +52,7 @@ Bad configuration stops the process with a message that names every problem and 
 
 ## Database changes
 
-`node dist/migrate.js` (after `pnpm build`; Railway runs it as `preDeployCommand`):
+`node dist/migrate.js` (after `pnpm build`; Railway runs it as the pre-deploy command):
 
 - applies the SQL files in `migrations/` in order, each in its own transaction, tracked in `hc_validation.migrations` with a checksum. Editing an applied migration is an error; add a new one.
 - creates schema `hc_validation`, `invalid_records` and `cursor`.
@@ -88,7 +88,20 @@ SELECT uri, errors FROM hc_validation.invalid_records WHERE collection = 'org.hy
 
 ## Deploy (Railway)
 
-`railway.toml` in this directory sets the Dockerfile build (`packages/record-validator/Dockerfile`, context = repository root), `preDeployCommand`, `startCommand`, health check, `restartPolicyType = "ALWAYS"`, `numReplicas = 1` and `watchPatterns`. Point the service's config-file path at `/packages/record-validator/railway.toml`.
+The service is declared in [`.railway/railway.ts`](../../.railway/railway.ts) with Railway Infrastructure as Code, as the **named partial** `record-validator`. It sets the Dockerfile build (`packages/record-validator/Dockerfile`, context = repository root), `watchPatterns`, pre-deploy and start commands, health check, restart policy `ALWAYS` and one replica. The three database variables are `preserve()`: their values stay in Railway and are set in the dashboard. `pnpm check` typechecks the file.
+
+A named partial only manages the resources it declares, so applying it cannot touch other services. Never remove the `partial` export and never run a whole-project apply from this repository.
+
+Run from the repository root, with the CLI linked to the right project and environment (`railway link`):
+
+```sh
+railway config plan
+railway config apply
+```
+
+Read the plan before applying. The service name in the file (`record-validator`) must match the service name in Railway.
+
+**First apply (cutover from `railway.toml`).** Railway refuses to plan a service whose Config File path is still set. In the service settings, clear the Config File path (it was `/packages/record-validator/railway.toml`), then plan and apply. Clearing the path does not redeploy; the next deploy stops reading the old file. `railway.toml` has been removed from the repository, so clear the path before the next deploy of a commit without it.
 
 Suggested rollout: deploy against Test, let the first full sweep finish, review `invalid_records` for false positives, then Staging and Production. Only after that should any API filtering be designed.
 
