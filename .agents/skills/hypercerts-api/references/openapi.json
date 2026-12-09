@@ -3,7 +3,7 @@
   "info": {
     "title": "Hypercerts API",
     "version": "contract-snapshot",
-    "description": "Public, read-only Hypercerts XRPC query endpoints. This static contract snapshot describes declared behavior, not availability on a particular deployment."
+    "description": "Public, read-only Hypercerts XRPC query endpoints. This static contract snapshot describes declared behavior, not availability on a particular deployment. Records that fail Lexicon validation are omitted from every response, as if they were not indexed."
   },
   "servers": [
     {
