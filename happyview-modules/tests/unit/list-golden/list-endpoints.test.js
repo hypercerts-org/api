@@ -216,16 +216,6 @@ test("HYPERCERTS_HIDE_INVALID_RECORDS=false emits the unfiltered SQL for every l
   }
 });
 
-test("any other setting value keeps filtering on", () => {
-  for (const endpoint of endpoints) {
-    const cases = casesFor(endpoint);
-    const on = runCases(endpoint.source, cases);
-    for (const setting of ["true"]) {
-      assert.deepEqual(runCases(endpoint.source, cases, { hideInvalidSetting: setting }), on);
-    }
-  }
-});
-
 test("list endpoint SQL, binds and outcomes match the golden snapshot", () => {
   const expected = readFileSync(goldenPath, "utf8");
   if (expected === actual) return;

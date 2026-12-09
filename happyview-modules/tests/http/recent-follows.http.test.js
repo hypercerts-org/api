@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { graphDids, legacyFollowUris } from "./fixtures/graph-follows.fixture.js";
-import { records as hiddenRecords } from "./fixtures/invalid-records.fixture.js";
 import { contractUrl, requireContractTarget } from "./helpers.js";
 
 const baseUrl = requireContractTarget();
@@ -39,9 +38,6 @@ async function request(params = {}) {
 test("listRecentFollows returns the exact global feed across tied-key pages, including baseline account follows", async () => {
   // The two legacy project follows (legacyOnly, legacyEarlier) are indexed but never listed.
   const expectedUris = [
-    // From the invalid-records fixture: the follow whose failure row has another cid shows, the failed one does not.
-    hiddenRecords.followValid.uri,
-    hiddenRecords.followStale.uri,
     legacyFollowUris.legitStarterPack,
     legacyFollowUris.legitCollection,
     legacyFollowUris.plainLater,

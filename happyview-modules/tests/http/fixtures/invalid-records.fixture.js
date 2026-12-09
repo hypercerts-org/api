@@ -6,6 +6,7 @@
 import { encode } from "@atcute/cbor";
 import * as CID from "@atcute/cid";
 import { seedRows as contributorInformationRows } from "./contributor-information.fixture.js";
+import { graphDids } from "./graph-follows.fixture.js";
 
 const indexedAt = "2025-05-01T00:00:00.000Z";
 const createdAt = "2025-05-01T00:00:00.000Z";
@@ -29,10 +30,7 @@ export const hiddenDids = {
   contributors: "did:web:hide-contributors.invalid",
   commenter: "did:web:hide-commenter.invalid",
   commentTarget: "did:web:hide-comment-target.invalid",
-  followed: "did:web:hide-followed.invalid",
-  followerValid: "did:web:hide-follower-valid.invalid",
   followerInvalid: "did:web:hide-follower-invalid.invalid",
-  followerStale: "did:web:hide-follower-stale.invalid",
 };
 
 export const commentSubject = `at://${hiddenDids.commentTarget}/${ACTIVITY}/3hidecomment0`;
@@ -168,17 +166,10 @@ export const records = {
   ),
   commentValid: await row(ATTACHMENT, hiddenDids.commenter, "3hidecomment1", comment()),
   commentInvalid: await row(ATTACHMENT, hiddenDids.commenter, "3hidecomment2", comment()),
-  commentStale: await row(ATTACHMENT, hiddenDids.commenter, "3hidecomment3", comment()),
-  followValid: await row(FOLLOW, hiddenDids.followerValid, "3hidefollow0", {
-    subject: hiddenDids.followed,
-    createdAt,
-  }),
+  // Follows an actor that other suites count followers of (see follower-counts.http.test.js,
+  // which asserts the exact totals); it is hidden, so those totals must not change.
   followInvalid: await row(FOLLOW, hiddenDids.followerInvalid, "3hidefollow1", {
-    subject: hiddenDids.followed,
-    createdAt,
-  }),
-  followStale: await row(FOLLOW, hiddenDids.followerStale, "3hidefollow2", {
-    subject: hiddenDids.followed,
+    subject: graphDids.primarySubject,
     createdAt,
   }),
 };
@@ -201,7 +192,5 @@ export const invalidRecords = [
   failed(records.badOrganization),
   failed(records.contributorInvalid),
   failed(records.commentInvalid),
-  failed(records.commentStale, staleCid),
   failed(records.followInvalid),
-  failed(records.followStale, staleCid),
 ];

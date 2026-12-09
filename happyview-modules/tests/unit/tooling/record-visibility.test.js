@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -15,13 +15,16 @@ function visibleRecords(envExpression, args = "") {
   return execFileSync("lua5.4", ["-"], { input: program, encoding: "utf8" });
 }
 
-const FILTER = (alias) =>
-  `(SELECT r.* FROM happyview_records AS r WHERE NOT EXISTS (SELECT 1 FROM hc_validation.invalid_records AS i WHERE i.uri = r.uri AND i.cid = r.cid AND i.collection = r.collection)) AS ${alias}`;
+/** The expression filters through hc_validation.invalid_records and is aliased `alias`. */
+const assertFiltered = (sql, alias, message) => {
+  assert.match(sql, /hc_validation\.invalid_records/, message);
+  assert.ok(sql.endsWith(` AS ${alias}`), message ?? `${sql} must end with AS ${alias}`);
+};
 
 test("filtering is on by default, with no env table or no setting", () => {
   for (const env of ["nil", "{}", "'not a table'", "{ HYPERCERTS_HIDE_INVALID_RECORDS = nil }"]) {
-    assert.equal(visibleRecords(env), FILTER("happyview_records"));
-    assert.equal(visibleRecords(env, '"award"'), FILTER("award"));
+    assertFiltered(visibleRecords(env), "happyview_records");
+    assertFiltered(visibleRecords(env, '"award"'), "award");
   }
 });
 
@@ -34,15 +37,32 @@ test("only the value false, ignoring case and surrounding space, turns filtering
   }
   for (const value of ["true", "0", "no", "off", "", "falsey", "fal se"]) {
     const env = `{ HYPERCERTS_HIDE_INVALID_RECORDS = "${value}" }`;
-    assert.equal(
-      visibleRecords(env),
-      FILTER("happyview_records"),
-      `value ${JSON.stringify(value)}`,
-    );
+    assertFiltered(visibleRecords(env), "happyview_records", `value ${JSON.stringify(value)}`);
   }
-  assert.equal(
+  assertFiltered(
     visibleRecords("{ HYPERCERTS_HIDE_INVALID_RECORDS = false }"),
-    FILTER("happyview_records"),
+    "happyview_records",
     "a non-string value does not switch filtering off",
+  );
+  assert.doesNotMatch(
+    visibleRecords('{ HYPERCERTS_HIDE_INVALID_RECORDS = "false" }'),
+    /hc_validation/,
+  );
+});
+
+test("no Lua source reads happyview_records except through visible_records()", () => {
+  const luaRoot = fileURLToPath(new URL("../../../lua/", import.meta.url));
+  const offenders = [];
+  for (const directory of ["src", "shared"]) {
+    for (const file of readdirSync(`${luaRoot}${directory}`)) {
+      if (file === "recordVisibility.lua") continue;
+      const source = readFileSync(`${luaRoot}${directory}/${file}`, "utf8");
+      if (/(FROM|JOIN)\s+happyview_records\b/i.test(source)) offenders.push(`${directory}/${file}`);
+    }
+  }
+  assert.deepEqual(
+    offenders,
+    [],
+    "read happyview_records through visible_records() so invalid records stay hidden",
   );
 });

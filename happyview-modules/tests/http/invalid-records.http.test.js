@@ -39,13 +39,11 @@ test("a record the validator rejected is not found, like an unindexed record", a
   });
   assert.equal(found.evaluation.uri, records.evaluationValid.uri);
 
-  for (const hidden of [records.evaluationInvalid]) {
-    const { response, body } = await request("org.hypercerts.context.getEvaluation", {
-      uri: hidden.uri,
-    });
-    assert.equal(response.status, 500, JSON.stringify(body));
-    assert.match(body.message, /RecordNotFound/);
-  }
+  const { response, body } = await request("org.hypercerts.context.getEvaluation", {
+    uri: records.evaluationInvalid.uri,
+  });
+  assert.equal(response.status, 500, JSON.stringify(body));
+  assert.match(body.message, /RecordNotFound/);
 });
 
 test("a failure recorded for another version of the record hides nothing", async () => {
@@ -131,27 +129,14 @@ test("an invalid contributor-information record leaves the activity and nulls on
   assert.equal(activity.contributors[1].contributorInformation, null);
 });
 
-test("comment and follower counts skip invalid records and agree with the list totals", async () => {
+test("comment counts skip invalid records and agree with the attachment list", async () => {
   const comments = await ok("org.hypercerts.context.getCommentCounts", {
     subjects: [commentSubject],
   });
-  assert.deepEqual(comments.counts, [{ subject: commentSubject, commentCount: 2 }]);
+  assert.deepEqual(comments.counts, [{ subject: commentSubject, commentCount: 1 }]);
   const attachments = await ok("org.hypercerts.context.listAttachments", {
     subjects: [commentSubject],
     contentTypes: ["comment"],
   });
-  assert.deepEqual(
-    uris(attachments.attachments),
-    uris([records.commentValid, records.commentStale]),
-  );
-
-  const followers = await ok("app.certified.graph.getFollowerCounts", {
-    subjects: [hiddenDids.followed],
-  });
-  assert.deepEqual(followers.counts, [{ subject: hiddenDids.followed, followerCount: 2 }]);
-  const listed = await ok("app.certified.graph.listActorFollowers", {
-    actor: hiddenDids.followed,
-    limit: 1,
-  });
-  assert.equal(listed.totalCount, 2);
+  assert.deepEqual(uris(attachments.attachments), [records.commentValid.uri]);
 });

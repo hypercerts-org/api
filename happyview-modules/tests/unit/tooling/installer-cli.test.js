@@ -173,9 +173,10 @@ test("CLI main-module detection works when the checkout path contains #", async 
       fileURLToPath(new URL("../../../tooling/installer.js", import.meta.url)),
       script,
     );
-    await writeFile(
+    // pg is imported lazily, so the real module loads without it.
+    await copyFile(
+      fileURLToPath(new URL("../../../tooling/validation-schema.js", import.meta.url)),
       path.join(tooling, "validation-schema.js"),
-      'export const SKIP_VALIDATION_CHECK_FLAG = "--skip-validation-schema-check"; export const resolveValidationDatabaseUrl = () => ""; export const assertValidationSchema = async () => {};',
     );
     await writeFile(
       path.join(tooling, "lexicon-source.js"),
@@ -199,7 +200,7 @@ test("CLI main-module detection works when the checkout path contains #", async 
       }),
     );
 
-    const child = spawnSync(process.execPath, [script], {
+    const child = spawnSync(process.execPath, [script, "--skip-validation-schema-check"], {
       encoding: "utf8",
       env: {
         PATH: process.env.PATH ?? "",

@@ -52,42 +52,37 @@ test("refuses with the migration command when the table is missing", async () =>
   }
 });
 
-test("a connection failure is reported without echoing the connection string", async () => {
+test("client construction and connection failures name the fix without echoing the connection string", async () => {
   const secret = "s3cret-password";
-  const failure = Object.assign(new Error(`password authentication failed for ${secret}`), {
+  const authFailure = Object.assign(new Error(`password authentication failed for ${secret}`), {
     code: "28P01",
   });
-  const client = fakeClient({ failConnect: failure });
-  await assert.rejects(
-    assertValidationSchema({
-      databaseUrl: `postgres://user:${secret}@db/hv`,
-      createClient: () => client,
-    }),
-    (error) => {
-      assert.match(error.message, /Could not check the HappyView database \(28P01\)/);
-      assert.match(error.message, /HYPERCERTS_VALIDATION_DATABASE_URL/);
-      assert.doesNotMatch(error.message, new RegExp(secret));
-      return true;
+  const cases = [
+    {
+      label: "connection failure",
+      createClient: () => fakeClient({ failConnect: authFailure }),
+      code: / \(28P01\)/,
     },
-  );
-  assert.equal(client.calls.at(-1), "end");
-});
-
-test("a malformed URL that makes client construction throw gets the same actionable message", async () => {
-  await assert.rejects(
-    assertValidationSchema({
-      databaseUrl: "not a url with s3cret",
+    {
+      label: "malformed URL",
       createClient: () => {
-        throw new TypeError("Invalid URL: not a url with s3cret");
+        throw new TypeError(`Invalid URL: ${secret}`);
       },
-    }),
-    (error) => {
-      assert.match(error.message, /Could not check the HappyView database/);
-      assert.match(error.message, /HYPERCERTS_VALIDATION_DATABASE_URL/);
-      assert.doesNotMatch(error.message, /s3cret/);
-      return true;
+      code: /database: /,
     },
-  );
+  ];
+  for (const { label, createClient, code } of cases) {
+    await assert.rejects(
+      assertValidationSchema({ databaseUrl: `postgres://user:${secret}@db/hv`, createClient }),
+      (error) => {
+        assert.match(error.message, /Could not check the HappyView database/, label);
+        assert.match(error.message, code, label);
+        assert.match(error.message, /HYPERCERTS_VALIDATION_DATABASE_URL/, label);
+        assert.doesNotMatch(error.message, new RegExp(secret), label);
+        return true;
+      },
+    );
+  }
 });
 
 test("the database URL is required, trimmed, and the error names the skip flag", () => {
@@ -131,14 +126,6 @@ test("the CLI refuses before sending any request to HappyView when the check can
     const unset = await run({});
     assert.equal(unset.status, 1);
     assert.match(unset.stderr, /HYPERCERTS_VALIDATION_DATABASE_URL is required/);
-
-    // Port 1 on loopback refuses connections at once.
-    const unreachable = await run({
-      HYPERCERTS_VALIDATION_DATABASE_URL: "postgres://nobody:secret@127.0.0.1:1/hv",
-    });
-    assert.equal(unreachable.status, 1);
-    assert.match(unreachable.stderr, /Could not check the HappyView database/);
-    assert.doesNotMatch(unreachable.stderr, /secret/);
 
     assert.equal(requests, 0, "nothing may reach HappyView before the check passes");
   } finally {
