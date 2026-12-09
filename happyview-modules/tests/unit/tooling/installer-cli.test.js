@@ -122,7 +122,7 @@ test("CLI writes per-asset progress to stderr and keeps its JSON result on stdou
   try {
     const address = server.address();
     const script = fileURLToPath(new URL("../../../tooling/installer.js", import.meta.url));
-    const child = spawn(process.execPath, [script], {
+    const child = spawn(process.execPath, [script, "--skip-validation-schema-check"], {
       env: {
         ...process.env,
         HAPPYVIEW_BASE_URL: `http://127.0.0.1:${address.port}`,
@@ -172,6 +172,10 @@ test("CLI main-module detection works when the checkout path contains #", async 
     await copyFile(
       fileURLToPath(new URL("../../../tooling/installer.js", import.meta.url)),
       script,
+    );
+    await writeFile(
+      path.join(tooling, "validation-schema.js"),
+      'export const SKIP_VALIDATION_CHECK_FLAG = "--skip-validation-schema-check"; export const resolveValidationDatabaseUrl = () => ""; export const assertValidationSchema = async () => {};',
     );
     await writeFile(
       path.join(tooling, "lexicon-source.js"),

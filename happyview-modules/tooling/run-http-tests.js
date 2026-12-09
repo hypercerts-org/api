@@ -415,6 +415,12 @@ function startTaskServices(context) {
   );
 }
 
+/** @param {RunContext} context @param {string} postgresPort @returns {string} */
+function databaseUrl(context, postgresPort) {
+  const credentials = `${encodeURIComponent(context.postgresUser)}:${encodeURIComponent(context.postgresPassword)}`;
+  return `postgres://${credentials}@127.0.0.1:${postgresPort}/${context.postgresDatabase}`;
+}
+
 /**
  * Creates schema hc_validation with the record validator's own migrations, as
  * an operator does before installing the API. HappyView has already created
@@ -427,10 +433,8 @@ function applyValidationSchema(context, postgresPort) {
     timeoutMs: 300_000,
     label: "Record validator build",
   });
-  const credentials = `${encodeURIComponent(context.postgresUser)}:${encodeURIComponent(context.postgresPassword)}`;
-  const databaseUrl = `postgres://${credentials}@127.0.0.1:${postgresPort}/${context.postgresDatabase}`;
   run(process.execPath, [path.join(validatorRoot, "dist", "migrate.js")], {
-    env: { PATH: process.env.PATH, MIGRATE_DATABASE_URL: databaseUrl },
+    env: { PATH: process.env.PATH, MIGRATE_DATABASE_URL: databaseUrl(context, postgresPort) },
     label: "Record validator migrations on the disposable database",
   });
 }
@@ -469,6 +473,8 @@ async function installAndSeedApi(context) {
     ...localEnv,
     HAPPYVIEW_BASE_URL: baseUrl,
     HAPPYVIEW_ADMIN_TOKEN: context.adminToken,
+    // The installer's own schema check runs here against the migrated database.
+    HYPERCERTS_VALIDATION_DATABASE_URL: databaseUrl(context, postgresPort),
   };
   run("pnpm", ["--filter", "@hypercerts-org/happyview-modules", "run", "install:api"], {
     env: installerEnv,
