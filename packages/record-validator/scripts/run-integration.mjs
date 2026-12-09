@@ -90,7 +90,9 @@ try {
   ]);
   // The tests never read DATABASE_URL (it may point at a real database); drop it so a
   // mistake cannot reach one.
-  const { DATABASE_URL: _dbUrl, MIGRATE_DATABASE_URL: _migrateUrl, ...testEnv } = process.env;
+  const testEnv = { ...process.env };
+  delete testEnv.DATABASE_URL;
+  delete testEnv.MIGRATE_DATABASE_URL;
   run("pnpm", ["exec", "vitest", "run", "--project", "integration"], {
     cwd: packageRoot,
     timeoutMs: 600_000,
