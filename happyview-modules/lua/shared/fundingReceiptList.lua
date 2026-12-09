@@ -129,11 +129,11 @@ local function query_funding_receipts(authors, uris, from_values, to_values, for
     "receipt.uri, receipt.did, receipt.cid, receipt.indexed_at::text AS indexed_at, " ..
     "receipt.record::text AS record, to_char(sorted.sort_at AT TIME ZONE 'UTC', " ..
     "'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS sort_timestamp " ..
-    "FROM happyview_records AS receipt CROSS JOIN LATERAL (SELECT " ..
+    "FROM " .. visible_records("receipt") .. " CROSS JOIN LATERAL (SELECT " ..
     created_at_sort("receipt") .. " AS sort_at) AS sorted WHERE " .. table.concat(where, " AND ") ..
     " ORDER BY sorted.sort_at " .. ordering .. ", receipt.uri " .. ordering .. " LIMIT $" .. #values
   if include_total then
-    sql = "WITH total AS (SELECT COUNT(*) AS total_count FROM happyview_records AS receipt WHERE " .. filter_sql ..
+    sql = "WITH total AS (SELECT COUNT(*) AS total_count FROM " .. visible_records("receipt") .. " WHERE " .. filter_sql ..
       "), page AS (" .. sql .. ") " ..
       "SELECT page.uri, page.did, page.cid, page.indexed_at, page.record, page.sort_timestamp, total.total_count " ..
       "FROM total LEFT JOIN page ON TRUE ORDER BY page.sort_at " .. ordering .. ", page.uri " .. ordering

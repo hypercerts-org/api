@@ -84,7 +84,7 @@ local function query_contributor_information(authors, limit, cursor, direction)
   local sql = "SELECT contributor.uri, contributor.did, contributor.cid, " ..
     "contributor.indexed_at::text AS indexed_at, contributor.record::text AS record, " ..
     "to_char(sorted.sort_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS sort_timestamp " ..
-    "FROM happyview_records AS contributor CROSS JOIN LATERAL (SELECT " .. sort_key .. " AS sort_at) AS sorted " ..
+    "FROM " .. visible_records("contributor") .. " CROSS JOIN LATERAL (SELECT " .. sort_key .. " AS sort_at) AS sorted " ..
     "WHERE " .. table.concat(where, " AND ") .. " ORDER BY sorted.sort_at " .. ordering ..
     ", contributor.uri " .. ordering .. " LIMIT $" .. #values
   local rows = contributor_information_query(sql, values)

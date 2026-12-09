@@ -768,7 +768,7 @@ assert(sql:find("activity.record::jsonb->'createdAt'", 1, true))
 assert(sql:find('COALESCE(activity.indexed_at::timestamptz, activity.created_at::timestamptz)', 1, true))
 assert(sql:find('activity.did IN ($2)', 1, true), 'duplicate author DIDs must be removed before binding')
 assert(sql:find('activity.uri IN ($6, $7)', 1, true), 'duplicate URIs must be removed before binding')
-assert(sql:find("NOT EXISTS (SELECT 1 FROM happyview_records AS organization", 1, true), 'false must require no organization self record')
+assert(sql:find("NOT EXISTS (SELECT 1 FROM (SELECT r.* FROM happyview_records AS r WHERE NOT EXISTS (SELECT 1 FROM hc_validation.invalid_records AS i WHERE i.uri = r.uri AND i.cid = r.cid AND i.collection = r.collection)) AS organization", 1, true), 'false must require no organization self record')
 assert(sql:find("organization.collection = 'app.certified.actor.organization'", 1, true))
 assert(sql:find("organization.rkey = 'self'", 1, true) and sql:find('organization.did = activity.did', 1, true))
 assert(not sql:find("app.certified.actor.profile", 1, true), 'organization-record filtering must not depend on a profile')
@@ -905,7 +905,7 @@ test("listActivities and searchActivities filter by self organization-record pre
       assertions: `
 assert(#result.activities == 0 and result.cursor == nil)
 local sql = calls[1].sql
-assert(sql:find("${predicate} (SELECT 1 FROM happyview_records AS organization", 1, true))
+assert(sql:find("${predicate} (SELECT 1 FROM (SELECT r.* FROM happyview_records AS r WHERE NOT EXISTS (SELECT 1 FROM hc_validation.invalid_records AS i WHERE i.uri = r.uri AND i.cid = r.cid AND i.collection = r.collection)) AS organization", 1, true))
 assert(sql:find("organization.collection = 'app.certified.actor.organization'", 1, true))
 assert(sql:find("organization.rkey = 'self'", 1, true) and sql:find('organization.did = activity.did', 1, true))
 assert(not sql:find("app.certified.actor.profile", 1, true), 'the filter must not depend on profiles')
@@ -935,7 +935,7 @@ test("hasOrganizationRecord=false retains activity authors that have no profile"
     assertions: `
 assert(#result.activities == 1 and result.activities[1].uri == '${uri}')
 assert(result.activities[1].author.profile == NULL and result.activities[1].author.organization == NULL)
-assert(calls[1].sql:find("NOT EXISTS (SELECT 1 FROM happyview_records AS organization", 1, true))
+assert(calls[1].sql:find("NOT EXISTS (SELECT 1 FROM (SELECT r.* FROM happyview_records AS r WHERE NOT EXISTS (SELECT 1 FROM hc_validation.invalid_records AS i WHERE i.uri = r.uri AND i.cid = r.cid AND i.collection = r.collection)) AS organization", 1, true))
 assert(not calls[1].sql:find("app.certified.actor.profile", 1, true))
 `,
   });

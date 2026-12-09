@@ -10,6 +10,7 @@ const root = fileURLToPath(new URL("../../../", import.meta.url));
 const uri = "at://did:plc:abcdefghijklmnopqrstuvwx/org.hypercerts.vocab.tag/3jzfcijpj2z2z";
 const did = "did:plc:abcdefghijklmnopqrstuvwx";
 const sharedSources = [
+  "lua/shared/recordVisibility.lua",
   "lua/shared/didValidation.lua",
   "lua/shared/query.lua",
   "lua/shared/recordIdentifier.lua",

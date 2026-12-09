@@ -4,7 +4,10 @@
       "kind": "lexicon",
       "id": "org.hypercerts.claim.getContribution",
       "path": "../../lexicons/org.hypercerts.claim.getContribution.json",
-      "config": { "backfill": false, "target_collection": "org.hypercerts.claim.contribution" },
+      "config": {
+        "backfill": false,
+        "target_collection": "org.hypercerts.claim.contribution"
+      },
       "dependsOn": ["org.hypercerts.claim.contribution", "org.hypercerts.api.defs"]
     },
     {
@@ -13,6 +16,7 @@
       "path": "../../lua/endpoints/getContribution.lua",
       "sourcePath": "../../lua/src/getContribution.lua",
       "sharedSourcePaths": [
+        "../../lua/shared/recordVisibility.lua",
         "../../lua/shared/didValidation.lua",
         "../../lua/shared/query.lua",
         "../../lua/shared/recordIdentifier.lua",
@@ -20,14 +24,19 @@
         "../../lua/shared/actorView.lua",
         "../../lua/shared/contribution.lua"
       ],
-      "config": { "script_type": "lua" },
+      "config": {
+        "script_type": "lua"
+      },
       "dependsOn": ["org.hypercerts.claim.getContribution"]
     },
     {
       "kind": "lexicon",
       "id": "org.hypercerts.claim.listContributions",
       "path": "../../lexicons/org.hypercerts.claim.listContributions.json",
-      "config": { "backfill": false, "target_collection": "org.hypercerts.claim.contribution" },
+      "config": {
+        "backfill": false,
+        "target_collection": "org.hypercerts.claim.contribution"
+      },
       "dependsOn": ["org.hypercerts.claim.getContribution"]
     },
     {
@@ -36,6 +45,7 @@
       "path": "../../lua/endpoints/listContributions.lua",
       "sourcePath": "../../lua/src/listContributions.lua",
       "sharedSourcePaths": [
+        "../../lua/shared/recordVisibility.lua",
         "../../lua/shared/didValidation.lua",
         "../../lua/shared/query.lua",
         "../../lua/shared/recordIdentifier.lua",
@@ -48,7 +58,9 @@
         "../../lua/shared/listCursor.lua",
         "../../lua/shared/listWhere.lua"
       ],
-      "config": { "script_type": "lua" },
+      "config": {
+        "script_type": "lua"
+      },
       "dependsOn": ["org.hypercerts.claim.listContributions"]
     }
   ]

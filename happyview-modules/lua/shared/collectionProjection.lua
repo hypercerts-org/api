@@ -50,7 +50,7 @@ local function collection_projection_load_actor_records(collection, dids)
   end
   local rows = collection_projection_query(
     "SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record " ..
-      "FROM happyview_records WHERE collection = $1 AND rkey = 'self' AND did IN (" .. table.concat(placeholders, ", ") .. ")",
+      "FROM " .. visible_records() .. " WHERE collection = $1 AND rkey = 'self' AND did IN (" .. table.concat(placeholders, ", ") .. ")",
     values)
   local by_did = {}
   for _, row in ipairs(rows) do by_did[row.did] = row end
@@ -72,7 +72,7 @@ local function collection_projection_load_exact_refs(collection, references)
     end
     local rows = collection_projection_query(
       "SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record " ..
-        "FROM happyview_records WHERE collection = $1 AND (" .. table.concat(predicates, " OR ") .. ")",
+        "FROM " .. visible_records() .. " WHERE collection = $1 AND (" .. table.concat(predicates, " OR ") .. ")",
       values)
     for _, row in ipairs(rows) do
       rows_by_version[collection_projection_ref_key(row.uri, row.cid)] = row

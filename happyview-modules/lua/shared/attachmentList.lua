@@ -81,7 +81,7 @@ local function query_attachments(filters, limit, cursor, direction)
   local sql = "SELECT attachment.uri, attachment.did, attachment.cid, attachment.indexed_at::text AS indexed_at, " ..
     "attachment.record::text AS record, to_char(sorted.sort_at AT TIME ZONE 'UTC', " ..
     "'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS sort_timestamp " ..
-    "FROM happyview_records AS attachment CROSS JOIN LATERAL (SELECT " .. sort_key .. " AS sort_at) AS sorted " ..
+    "FROM " .. visible_records("attachment") .. " CROSS JOIN LATERAL (SELECT " .. sort_key .. " AS sort_at) AS sorted " ..
     "WHERE " .. table.concat(where, " AND ") .. " ORDER BY sorted.sort_at " .. ordering ..
     ", attachment.uri " .. ordering .. " LIMIT $" .. #values
   local rows = attachment_query(sql, values)

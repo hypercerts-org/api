@@ -56,7 +56,7 @@ local function list_badge_responses(badge_award, limit, cursor, direction)
   local sql = "SELECT response.uri, response.did, response.cid, response.indexed_at::text AS indexed_at, " ..
     "response.record::text AS record, to_char(sorted.sort_at AT TIME ZONE 'UTC', " ..
     "'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS sort_timestamp " ..
-    "FROM happyview_records AS response CROSS JOIN LATERAL (SELECT " .. created_at_sort("response") .. " AS sort_at) sorted " ..
+    "FROM " .. visible_records("response") .. " CROSS JOIN LATERAL (SELECT " .. created_at_sort("response") .. " AS sort_at) sorted " ..
     "WHERE " .. table.concat(where, " AND ") .. " ORDER BY sorted.sort_at " .. ordering ..
     ", response.uri " .. ordering .. " LIMIT $" .. #values
   local rows = query(sql, values)

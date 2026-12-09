@@ -87,7 +87,7 @@ local function acknowledgement_list_query(authors, subjects, limit, cursor, dire
   local sql = "SELECT acknowledgement.uri, acknowledgement.did, acknowledgement.cid, " ..
     "acknowledgement.indexed_at::text AS indexed_at, acknowledgement.record::text AS record, " ..
     "to_char(sorted.sort_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS sort_timestamp " ..
-    "FROM happyview_records AS acknowledgement CROSS JOIN LATERAL (SELECT " ..
+    "FROM " .. visible_records("acknowledgement") .. " CROSS JOIN LATERAL (SELECT " ..
     acknowledgement_sort_expression() .. " AS sort_at) AS sorted WHERE " ..
     table.concat(page_where, " AND ") .. " " ..
     "ORDER BY sorted.sort_at " .. ordering .. ", acknowledgement.uri " .. ordering .. " LIMIT $" .. #page_values

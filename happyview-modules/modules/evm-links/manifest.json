@@ -4,14 +4,19 @@
       "kind": "lexicon",
       "id": "app.certified.link.evm",
       "packagePath": "lexicons/app/certified/link/evm.json",
-      "config": { "backfill": true },
+      "config": {
+        "backfill": true
+      },
       "dependsOn": ["app.certified.signature.defs"]
     },
     {
       "kind": "lexicon",
       "id": "app.certified.link.getEvmLink",
       "path": "../../lexicons/app.certified.link.getEvmLink.json",
-      "config": { "backfill": false, "target_collection": "app.certified.link.evm" },
+      "config": {
+        "backfill": false,
+        "target_collection": "app.certified.link.evm"
+      },
       "dependsOn": ["app.certified.link.evm", "org.hypercerts.api.defs"]
     },
     {
@@ -20,6 +25,7 @@
       "path": "../../lua/endpoints/getEvmLink.lua",
       "sourcePath": "../../lua/src/getEvmLink.lua",
       "sharedSourcePaths": [
+        "../../lua/shared/recordVisibility.lua",
         "../../lua/shared/didValidation.lua",
         "../../lua/shared/query.lua",
         "../../lua/shared/recordIdentifier.lua",
@@ -37,7 +43,10 @@
       "kind": "lexicon",
       "id": "app.certified.link.listEvmLinks",
       "path": "../../lexicons/app.certified.link.listEvmLinks.json",
-      "config": { "backfill": false, "target_collection": "app.certified.link.evm" },
+      "config": {
+        "backfill": false,
+        "target_collection": "app.certified.link.evm"
+      },
       "dependsOn": ["app.certified.link.getEvmLink"]
     },
     {
@@ -46,6 +55,7 @@
       "path": "../../lua/endpoints/listEvmLinks.lua",
       "sourcePath": "../../lua/src/listEvmLinks.lua",
       "sharedSourcePaths": [
+        "../../lua/shared/recordVisibility.lua",
         "../../lua/shared/didValidation.lua",
         "../../lua/shared/query.lua",
         "../../lua/shared/recordIdentifier.lua",

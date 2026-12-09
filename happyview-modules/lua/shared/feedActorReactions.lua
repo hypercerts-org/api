@@ -70,7 +70,7 @@ local function feed_actor_reactions_query(actor, subjects)
       "reaction.uri, reaction.did, reaction.cid, reaction.indexed_at::text AS indexed_at, reaction.record::text AS record, " ..
       "ROW_NUMBER() OVER (PARTITION BY reaction.collection, reaction.record::jsonb->'subject'->>'uri' " ..
       "ORDER BY sorted.sort_at ASC, reaction.uri ASC) AS reaction_rank " ..
-      "FROM happyview_records reaction JOIN requested_unique requested " ..
+      "FROM " .. visible_records("reaction", " ") .. " JOIN requested_unique requested " ..
       "ON requested.requested_subject = reaction.record::jsonb->'subject'->>'uri' " ..
       "CROSS JOIN LATERAL (SELECT " .. sort_key .. " AS sort_at) sorted " ..
       "WHERE reaction.did = $1 AND reaction.collection IN ('" .. likes .. "', '" .. reposts .. "')), " ..

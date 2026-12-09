@@ -97,7 +97,7 @@ local function list_evm_links(actors, addresses, limit, cursor, direction)
   local sql = "SELECT link.uri, link.did, link.cid, link.indexed_at::text AS indexed_at, " ..
     "link.record::text AS record, to_char(sorted.sort_at AT TIME ZONE 'UTC', " ..
     "'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS sort_timestamp " ..
-    "FROM happyview_records AS link CROSS JOIN LATERAL (SELECT " .. created_at_sort("link") .. " AS sort_at) sorted WHERE " ..
+    "FROM " .. visible_records("link") .. " CROSS JOIN LATERAL (SELECT " .. created_at_sort("link") .. " AS sort_at) sorted WHERE " ..
     table.concat(where, " AND ") .. " ORDER BY sorted.sort_at " .. ordering ..
     ", link.uri " .. ordering .. " LIMIT $" .. #values
   local rows = evm_link_query(sql, values)

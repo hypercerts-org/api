@@ -17,6 +17,7 @@
       "path": "../../lua/endpoints/getMeasurement.lua",
       "sourcePath": "../../lua/src/getMeasurement.lua",
       "sharedSourcePaths": [
+        "../../lua/shared/recordVisibility.lua",
         "../../lua/shared/query.lua",
         "../../lua/shared/didValidation.lua",
         "../../lua/shared/recordIdentifier.lua",
@@ -45,6 +46,7 @@
       "path": "../../lua/endpoints/listMeasurements.lua",
       "sourcePath": "../../lua/src/listMeasurements.lua",
       "sharedSourcePaths": [
+        "../../lua/shared/recordVisibility.lua",
         "../../lua/shared/query.lua",
         "../../lua/shared/didValidation.lua",
         "../../lua/shared/recordIdentifier.lua",

@@ -337,7 +337,7 @@ local sql = calls[1].sql
 assert(sql:find('pg_input_is_valid', 1, true), 'only valid createdAt values may be cast')
 assert(sql:find("COALESCE(contribution.indexed_at::timestamptz, contribution.created_at::timestamptz, 'epoch'::timestamptz)", 1, true),
   'invalid and absent record timestamps fall back to indexed_at, then stored row creation')
-local filter = sql:match('WHERE (.-) ORDER BY')
+local filter = sql:match('AS sorted WHERE (.-) ORDER BY')
 assert(filter and not filter:find('createdAt', 1, true), 'timestamp validity must not filter records out')
 `,
   });

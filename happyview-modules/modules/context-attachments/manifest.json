@@ -16,6 +16,7 @@
       "path": "../../lua/endpoints/getAttachment.lua",
       "sourcePath": "../../lua/src/getAttachment.lua",
       "sharedSourcePaths": [
+        "../../lua/shared/recordVisibility.lua",
         "../../lua/shared/didValidation.lua",
         "../../lua/shared/query.lua",
         "../../lua/shared/recordIdentifier.lua",
@@ -45,6 +46,7 @@
       "path": "../../lua/endpoints/listAttachments.lua",
       "sourcePath": "../../lua/src/listAttachments.lua",
       "sharedSourcePaths": [
+        "../../lua/shared/recordVisibility.lua",
         "../../lua/shared/didValidation.lua",
         "../../lua/shared/query.lua",
         "../../lua/shared/recordIdentifier.lua",
@@ -80,6 +82,7 @@
       "path": "../../lua/endpoints/getCommentCounts.lua",
       "sourcePath": "../../lua/src/getCommentCounts.lua",
       "sharedSourcePaths": [
+        "../../lua/shared/recordVisibility.lua",
         "../../lua/shared/didValidation.lua",
         "../../lua/shared/query.lua",
         "../../lua/shared/recordIdentifier.lua",

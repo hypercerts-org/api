@@ -66,7 +66,7 @@ local function query_contributions(authors, limit, cursor, direction)
   local sql = "SELECT contribution.uri, contribution.did, contribution.cid, " ..
     "contribution.indexed_at::text AS indexed_at, contribution.record::text AS record, " ..
     "to_char(sorted.sort_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS sort_timestamp " ..
-    "FROM happyview_records AS contribution CROSS JOIN LATERAL (SELECT " .. contribution_sort_key() .. " AS sort_at) AS sorted " ..
+    "FROM " .. visible_records("contribution") .. " CROSS JOIN LATERAL (SELECT " .. contribution_sort_key() .. " AS sort_at) AS sorted " ..
     "WHERE " .. table.concat(where, " AND ") .. " ORDER BY sorted.sort_at " .. ordering ..
     ", contribution.uri " .. ordering .. " LIMIT $" .. #values
   local rows = contribution_query(sql, values)

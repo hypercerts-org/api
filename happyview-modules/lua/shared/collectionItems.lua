@@ -64,7 +64,7 @@ local function collection_items_bind_exact(collection, references)
     end
     local rows = collection_items_query(
       "SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record " ..
-        "FROM happyview_records WHERE collection = $1 AND (" .. table.concat(predicates, " OR ") .. ")",
+        "FROM " .. visible_records() .. " WHERE collection = $1 AND (" .. table.concat(predicates, " OR ") .. ")",
       values)
     for _, row in ipairs(rows) do
       rows_by_version[collection_items_key(row.uri, row.cid)] = row
@@ -159,7 +159,7 @@ local function collection_items_response()
 
   local collection_rows = collection_items_query(
     "SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record " ..
-      "FROM happyview_records WHERE collection = $1 AND uri = $2 LIMIT 1",
+      "FROM " .. visible_records() .. " WHERE collection = $1 AND uri = $2 LIMIT 1",
     { ITEM_COLLECTION, collection_uri })
   if #collection_rows == 0 then error("RecordNotFound: collection record is not indexed", 0) end
 

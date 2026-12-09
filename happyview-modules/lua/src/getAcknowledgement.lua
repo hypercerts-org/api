@@ -8,7 +8,7 @@ function handle()
 
   local rows = acknowledgement_query(
     "SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record " ..
-      "FROM happyview_records WHERE collection = $1 AND uri = $2 LIMIT 1",
+      "FROM " .. visible_records() .. " WHERE collection = $1 AND uri = $2 LIMIT 1",
     { ACKNOWLEDGEMENT, uri })
   if #rows == 0 then error("RecordNotFound: acknowledgement record is not indexed", 0) end
 

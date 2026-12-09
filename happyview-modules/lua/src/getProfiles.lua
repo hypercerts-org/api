@@ -36,7 +36,7 @@ local function get_profiles()
     placeholders[#placeholders + 1] = "$" .. #values
   end
   local sql = "SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record "
-    .. "FROM happyview_records WHERE collection = $1 AND rkey = 'self' AND did IN ("
+    .. "FROM " .. visible_records() .. " WHERE collection = $1 AND rkey = 'self' AND did IN ("
     .. table.concat(placeholders, ", ") .. ")"
   local rows = query(sql, values)
 

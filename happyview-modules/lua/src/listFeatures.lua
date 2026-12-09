@@ -107,7 +107,7 @@ local function feature_list_rows(filters, limit, cursor, direction)
   feature_add_types(where, filters.types, binds)
   if filters.hasOrganizationRecord ~= nil then
     local predicate = filters.hasOrganizationRecord and "EXISTS" or "NOT EXISTS"
-    where[#where + 1] = predicate .. " (SELECT 1 FROM happyview_records AS organization " ..
+    where[#where + 1] = predicate .. " (SELECT 1 FROM " .. visible_records("organization") .. " " ..
       "WHERE organization.collection = 'app.certified.actor.organization' " ..
       "AND organization.rkey = 'self' AND organization.did = feature.did)"
   end
@@ -131,7 +131,7 @@ local function feature_list_rows(filters, limit, cursor, direction)
   local sql = "SELECT feature.uri, feature.did, feature.cid, feature.indexed_at::text AS indexed_at, " ..
     "feature.record::text AS record, to_char(sorted.sort_at AT TIME ZONE 'UTC', " ..
     "'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS sort_timestamp " ..
-    "FROM happyview_records AS feature CROSS JOIN LATERAL (SELECT " .. sort_key .. " AS sort_at) AS sorted " ..
+    "FROM " .. visible_records("feature") .. " CROSS JOIN LATERAL (SELECT " .. sort_key .. " AS sort_at) AS sorted " ..
     "WHERE " .. table.concat(where, " AND ") .. " ORDER BY sorted.sort_at " .. ordering ..
     ", feature.uri " .. ordering .. " LIMIT $" .. #binds
   return feature_query_rows(sql, binds)

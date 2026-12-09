@@ -26,6 +26,7 @@
       "path": "../../lua/endpoints/getVocabTag.lua",
       "sourcePath": "../../lua/src/getVocabTag.lua",
       "sharedSourcePaths": [
+        "../../lua/shared/recordVisibility.lua",
         "../../lua/shared/didValidation.lua",
         "../../lua/shared/query.lua",
         "../../lua/shared/recordIdentifier.lua",
@@ -45,6 +46,7 @@
       "path": "../../lua/endpoints/listVocabTags.lua",
       "sourcePath": "../../lua/src/listVocabTags.lua",
       "sharedSourcePaths": [
+        "../../lua/shared/recordVisibility.lua",
         "../../lua/shared/didValidation.lua",
         "../../lua/shared/query.lua",
         "../../lua/shared/recordIdentifier.lua",

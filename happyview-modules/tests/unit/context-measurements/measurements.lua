@@ -88,7 +88,7 @@ function db.raw(sql, values)
   if sql:find("WHERE collection = %$1 AND rkey = 'self'", 1) then
     return db.sidecars[collection] or {}
   end
-  if sql:find("FROM happyview_records AS measurement", 1) then
+  if sql:find(" AS measurement CROSS JOIN", 1) then
     return db.listRows
   end
   error("unexpected query in measurement contract test: " .. sql)

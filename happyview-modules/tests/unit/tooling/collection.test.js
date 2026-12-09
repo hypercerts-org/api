@@ -622,7 +622,7 @@ db = {
     calls[#calls + 1] = { sql = sql, values = values }
     if values[1] == '${COLLECTION}' then
       local query = calls[1].sql
-      assert(query:find("${scenario.predicate} (SELECT 1 FROM happyview_records AS organization", 1, true))
+      assert(query:find("${scenario.predicate} (SELECT 1 FROM (SELECT r.* FROM happyview_records AS r WHERE NOT EXISTS (SELECT 1 FROM hc_validation.invalid_records AS i WHERE i.uri = r.uri AND i.cid = r.cid AND i.collection = r.collection)) AS organization", 1, true))
       assert(query:find("organization.collection = 'app.certified.actor.organization'", 1, true))
       assert(query:find("organization.rkey = 'self'", 1, true) and query:find('organization.did = collection.did', 1, true))
       assert(not query:find("app.certified.actor.profile", 1, true), 'the filter must not depend on profiles')

@@ -32,12 +32,12 @@ local function get_badge_award(uri)
     "recipient_response.uri AS recipient_response_uri, recipient_response.cid AS recipient_response_cid, " ..
     "recipient_response.indexed_at::text AS recipient_response_indexed_at, " ..
     "recipient_response.did AS recipient_response_did, recipient_response.record::text AS recipient_response_record " ..
-    "FROM happyview_records AS award " ..
-    "LEFT JOIN happyview_records AS badge ON badge.collection = $3 " ..
+    "FROM " .. visible_records("award") .. " " ..
+    "LEFT JOIN " .. visible_records("badge") .. " ON badge.collection = $3 " ..
     "AND badge.uri = award.record::jsonb->'badge'->>'uri' " ..
     "AND badge.cid = award.record::jsonb->'badge'->>'cid' " ..
     "LEFT JOIN LATERAL (SELECT response.uri, response.cid, response.indexed_at, response.did, response.record " ..
-    "FROM happyview_records AS response WHERE response.collection = $4 AND response.did = " .. recipient_did .. " " ..
+    "FROM " .. visible_records("response") .. " WHERE response.collection = $4 AND response.did = " .. recipient_did .. " " ..
     "AND response.record::jsonb->'badgeAward'->>'uri' = award.uri " ..
     "AND response.record::jsonb->'badgeAward'->>'cid' = award.cid " ..
     "AND response.record::jsonb->>'response' IN ('accepted', 'rejected') " ..

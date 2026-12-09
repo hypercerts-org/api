@@ -150,6 +150,8 @@ for _, case in ipairs(CASES) do
   -- HappyView serializes toarray(t) as a JSON array even when t is empty.
   env.toarray = function(t) ARRAYS[t] = true; return t end
   env.params = case.params
+  -- HappyView exposes script variables as the global env table.
+  if HIDE_INVALID_SETTING ~= nil then env.env = { HYPERCERTS_HIDE_INVALID_RECORDS = HIDE_INVALID_SETTING } end
   env.db = {
     backend = function() return "postgres" end,
     raw = function(sql, values)
@@ -175,19 +177,20 @@ end
 `;
 
 /** Runs every case against one bundle source; returns parsed per-case records. */
-export function runCases(source, cases) {
+export function runCases(source, cases, { hideInvalidSetting } = {}) {
   const dir = mkdtempSync(path.join(tmpdir(), "list-golden-"));
   const bundle = path.join(dir, "bundle.lua");
   writeFileSync(bundle, source);
   try {
-    return execute(bundle, cases);
+    return execute(bundle, cases, hideInvalidSetting);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 }
 
-function execute(bundle, cases) {
-  const program = `BUNDLE=${JSON.stringify(bundle)}\nCASES=${lua(cases.map(({ name, params, rows, rowsByCall }) => ({ name, params, rows, rowsByCall })))}\n${RUNNER}`;
+function execute(bundle, cases, hideInvalidSetting) {
+  const setting = hideInvalidSetting === undefined ? "nil" : JSON.stringify(hideInvalidSetting);
+  const program = `BUNDLE=${JSON.stringify(bundle)}\nHIDE_INVALID_SETTING=${setting}\nCASES=${lua(cases.map(({ name, params, rows, rowsByCall }) => ({ name, params, rows, rowsByCall })))}\n${RUNNER}`;
   const run = spawnSync("lua5.4", ["-E", "-"], {
     input: program,
     encoding: "utf8",

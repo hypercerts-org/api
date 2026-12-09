@@ -1,3 +1,26 @@
+-- SQL table expression for every read of happyview_records.
+--
+-- The record validator (packages/record-validator) lists Lexicon-invalid
+-- records in hc_validation.invalid_records. A record is hidden only when the
+-- row has the same uri AND cid, so a newer unchecked version still shows.
+-- Hidden records behave as if HappyView never indexed them: primary rows,
+-- sidecars, joins, EXISTS checks and counts all go through this one
+-- expression, so a valid parent is never hidden by an invalid neighbour.
+--
+-- HYPERCERTS_HIDE_INVALID_RECORDS=false (case-insensitive, trimmed) turns the
+-- filter off; any other value, or none, leaves it on. Off returns today's SQL.
+-- `alias` names the table in the caller's query; without it the expression is
+-- aliased happyview_records so unqualified column references keep working.
+local function visible_records(alias, joiner)
+  local flag = type(env) == "table" and env.HYPERCERTS_HIDE_INVALID_RECORDS or nil
+  local name = alias or "happyview_records"
+  if type(flag) == "string" and flag:match("^%s*(.-)%s*$"):lower() == "false" then
+    if alias then return "happyview_records" .. (joiner or " AS ") .. alias end
+    return "happyview_records"
+  end
+  return "(SELECT r.* FROM happyview_records AS r WHERE NOT EXISTS (SELECT 1 FROM hc_validation.invalid_records AS i WHERE i.uri = r.uri AND i.cid = r.cid AND i.collection = r.collection)) AS " .. name
+end
+
 local function valid_did(value)
   if type(value) ~= "string" or #value > 2048 then return false end
   local method, specific = value:match("^did:([a-z]+):(.+)$")
@@ -160,7 +183,7 @@ function ref_counts.reaction_sql(values, subjects)
   return "SELECT ref.target_uri AS subject_uri, " ..
     "COUNT(DISTINCT source.did) FILTER (WHERE source.collection = " .. like .. ") AS like_count, " ..
     "COUNT(DISTINCT source.did) FILTER (WHERE source.collection = " .. repost .. ") AS repost_count " ..
-    "FROM happyview_record_refs AS ref JOIN happyview_records AS source ON source.uri = ref.source_uri " ..
+    "FROM happyview_record_refs AS ref JOIN " .. visible_records("source") .. " ON source.uri = ref.source_uri " ..
     "WHERE ref.target_uri IN (" .. ref_counts.in_list(values, subjects) .. ") " ..
     "AND ref.collection IN (" .. like .. ", " .. repost .. ") " ..
     "AND source.record::jsonb->'subject'->>'uri' = ref.target_uri " ..
@@ -174,7 +197,7 @@ function ref_counts.comment_sql(values, subjects)
   local collection = ref_count_bind(values, REF_COUNT_COMMENT_ATTACHMENT)
   local content_type = ref_count_bind(values, REF_COUNT_COMMENT_CONTENT_TYPE)
   return "SELECT ref.target_uri AS subject, COUNT(DISTINCT source.uri) AS comment_count " ..
-    "FROM happyview_record_refs AS ref JOIN happyview_records AS source ON source.uri = ref.source_uri " ..
+    "FROM happyview_record_refs AS ref JOIN " .. visible_records("source") .. " ON source.uri = ref.source_uri " ..
     "WHERE ref.collection = " .. collection .. " AND source.record::jsonb->>'contentType' = " .. content_type .. " " ..
     "AND ref.target_uri IN (" .. ref_counts.in_list(values, subjects) .. ") " ..
     "AND EXISTS (SELECT 1 FROM jsonb_array_elements(" ..
@@ -190,7 +213,7 @@ end
 function ref_counts.entity_follower_sql(values, entity_uris)
   local collection = ref_count_bind(values, REF_COUNT_ENTITY_FOLLOW)
   return "SELECT ref.target_uri AS subject, COUNT(DISTINCT source.did) AS follower_count " ..
-    "FROM happyview_record_refs AS ref JOIN happyview_records AS source ON source.uri = ref.source_uri " ..
+    "FROM happyview_record_refs AS ref JOIN " .. visible_records("source") .. " ON source.uri = ref.source_uri " ..
     "WHERE ref.collection = " .. collection .. " " ..
     "AND ref.target_uri IN (" .. ref_counts.in_list(values, entity_uris) .. ") " ..
     "AND source.record::jsonb->'subject'->>'uri' = ref.target_uri " ..
@@ -273,7 +296,7 @@ local function follower_count_query(dids, entity_uris)
     local collection = "$" .. #values
     local subject = "record::jsonb->>'subject'"
     branches[#branches + 1] = "SELECT " .. subject .. " AS subject, COUNT(DISTINCT did) AS follower_count " ..
-      "FROM happyview_records WHERE collection = " .. collection .. " AND " .. subject ..
+      "FROM " .. visible_records() .. " WHERE collection = " .. collection .. " AND " .. subject ..
       " IN (" .. ref_counts.in_list(values, dids) .. ") AND " .. account_follow_filter_sql() .. " GROUP BY " .. subject
   end
   if #entity_uris > 0 then

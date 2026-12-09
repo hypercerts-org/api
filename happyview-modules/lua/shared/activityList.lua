@@ -71,7 +71,7 @@ local function activity_contributor_match(values, dids)
   return "EXISTS (SELECT 1 FROM jsonb_array_elements(" ..
     "CASE WHEN jsonb_typeof(activity.record::jsonb->'contributors') = 'array' " ..
     "THEN activity.record::jsonb->'contributors' ELSE '[]'::jsonb END) AS contributor(value) " ..
-    "LEFT JOIN happyview_records AS ci ON ci.collection = 'org.hypercerts.claim.contributorInformation' " ..
+    "LEFT JOIN " .. visible_records("ci") .. " ON ci.collection = 'org.hypercerts.claim.contributorInformation' " ..
     "AND ci.uri = (contributor.value->'contributorIdentity'->>'uri') " ..
     "AND ci.cid = (contributor.value->'contributorIdentity'->>'cid') " ..
     "WHERE (" .. identity .. " IN (" .. set .. ") " ..
@@ -85,7 +85,7 @@ local function activity_query(authors, has_organization_record, contributors, in
   if authors then add_in(where, values, "activity.did", authors) end
   if has_organization_record ~= nil then
     local predicate = has_organization_record and "EXISTS" or "NOT EXISTS"
-    where[#where + 1] = predicate .. " (SELECT 1 FROM happyview_records AS organization " ..
+    where[#where + 1] = predicate .. " (SELECT 1 FROM " .. visible_records("organization") .. " " ..
       "WHERE organization.collection = 'app.certified.actor.organization' AND organization.rkey = 'self' " ..
       "AND organization.did = activity.did)"
   end
@@ -126,12 +126,12 @@ local function activity_query(authors, has_organization_record, contributors, in
     "activity.uri, activity.did, activity.cid, activity.indexed_at::text AS indexed_at, " ..
     "activity.record::text AS record, to_char(sorted.sort_at AT TIME ZONE 'UTC', " ..
     "'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS sort_timestamp " ..
-    "FROM happyview_records AS activity CROSS JOIN LATERAL (SELECT " .. created_at_sort("activity") .. " AS sort_at) AS sorted " ..
+    "FROM " .. visible_records("activity") .. " CROSS JOIN LATERAL (SELECT " .. created_at_sort("activity") .. " AS sort_at) AS sorted " ..
     "WHERE " .. table.concat(where, " AND ") .. " ORDER BY sorted.sort_at " .. ordering ..
     ", activity.uri " .. ordering .. " LIMIT $" .. #values
   local sql = page_sql
   if include_total then
-    sql = "WITH total AS (SELECT COUNT(*) AS total_count FROM happyview_records AS activity WHERE " .. filter_sql .. "), " ..
+    sql = "WITH total AS (SELECT COUNT(*) AS total_count FROM " .. visible_records("activity") .. " WHERE " .. filter_sql .. "), " ..
       "page AS (" .. page_sql .. ") " ..
       "SELECT page.uri, page.did, page.cid, page.indexed_at, page.record, page.sort_timestamp, total.total_count " ..
       "FROM total LEFT JOIN page ON TRUE ORDER BY page.sort_at " .. ordering .. ", page.uri " .. ordering
