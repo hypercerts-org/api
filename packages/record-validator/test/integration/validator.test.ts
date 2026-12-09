@@ -229,6 +229,44 @@ describe("record validator", () => {
     expect(await failureFor(uri)).toBeUndefined();
   });
 
+  it("processes a notification batch between the pages of a running poll", async () => {
+    for (let i = 0; i < 8; i++) await upsert(ACTIVITY, `page-${i}`, validRecord, `cid-${i}`);
+    const notified = await upsert(ACTIVITY, "notified", invalidRecord, "cid-n");
+    let pages = 0;
+    const slowPages = {
+      query: async (...args: unknown[]) => {
+        if (String(args[0]).includes("ORDER BY r.indexed_at")) {
+          pages++;
+          await new Promise((r) => setTimeout(r, 150));
+        }
+        return (admin.query as (...a: unknown[]) => Promise<unknown>)(...args);
+      },
+    } as unknown as pg.Pool;
+    const conn = new pg.Client({ connectionString: testDatabaseUrl() });
+    await conn.connect();
+    const processor = new Processor(
+      slowPages,
+      lexicons,
+      silentLogger,
+      { batchSize: 2, overlapMs: 0 },
+      { connection: () => conn },
+    );
+    try {
+      const poll = processor.poll();
+      await eventually(async () => pages >= 1, "poll to start its first page");
+      let pollDone = false;
+      void poll.then(() => {
+        pollDone = true;
+      });
+      await processor.processUris([notified]);
+      expect(pollDone).toBe(false); // 5 pages of 150 ms remain; the batch did not wait for them
+      expect(await failureFor(notified)).toBeDefined();
+      await poll;
+    } finally {
+      await conn.end();
+    }
+  });
+
   it("loses an in-flight write when the lock-owning connection dies before commit", async () => {
     const uri = `at://did:plc:test/${ACTIVITY}/rollback`;
     const lockConn = new pg.Client({ connectionString: testDatabaseUrl() });

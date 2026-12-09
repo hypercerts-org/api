@@ -109,36 +109,45 @@ export class Processor {
     });
   }
 
-  /** One pass over every validated collection, from each stored cursor (minus overlap) to the end. */
-  poll(): Promise<Stats> {
-    return this.serial(async () => {
-      const total = emptyStats();
-      const cursors = await readCursors(this.pool);
-      for (const collection of this.lexicons.schemas.keys()) {
-        // Sequential on purpose: keeps cursor writes ordered and DB load to one collection at a time.
-        add(total, await this.pollCollection(collection, cursors.get(collection))); // NOSONAR
-      }
-      return total;
-    });
-  }
-
-  private async pollCollection(collection: string, stored: Cursor | undefined): Promise<Stats> {
+  /**
+   * One pass over every validated collection, from each stored cursor (minus overlap) to the end.
+   * Each page (read, validate, write) is its own queue job, so notification batches queued
+   * meanwhile run between pages instead of waiting for the whole pass.
+   */
+  async poll(): Promise<Stats> {
     const total = emptyStats();
-    let after: Cursor = stored
-      ? { indexedAt: overlapStart(stored.indexedAt, this.opts.overlapMs), uri: "" }
-      : { indexedAt: "", uri: "" };
-    for (;;) {
-      const rows = await fetchPage(this.pool, collection, after, this.opts.batchSize);
-      const last = rows.at(-1);
-      if (!last) break;
-      // Rows read again inside the overlap were already checked; a cursor reset
-      // (stored === undefined) must not skip anything.
-      const position: Cursor = { indexedAt: last.indexedAt ?? "", uri: last.uri };
-      add(total, await this.checkAndWrite(rows, stored !== undefined, { collection, position }));
-      after = position;
-      if (rows.length < this.opts.batchSize) break;
+    const cursors = await this.serial(() => readCursors(this.pool));
+    for (const collection of this.lexicons.schemas.keys()) {
+      const stored = cursors.get(collection);
+      let after: Cursor = stored
+        ? { indexedAt: overlapStart(stored.indexedAt, this.opts.overlapMs), uri: "" }
+        : { indexedAt: "", uri: "" };
+      for (;;) {
+        const from = after;
+        // Sequential on purpose: keeps cursor writes ordered and DB load to one page at a time.
+        const page = await this.serial(() => this.pollPage(collection, from, stored !== undefined)); // NOSONAR
+        add(total, page.stats);
+        if (!page.next) break;
+        after = page.next;
+      }
     }
     return total;
+  }
+
+  /** Validates and writes the page after `after`; `next` is set when more may follow. */
+  private async pollPage(
+    collection: string,
+    after: Cursor,
+    useRecent: boolean,
+  ): Promise<{ stats: Stats; next?: Cursor }> {
+    const rows = await fetchPage(this.pool, collection, after, this.opts.batchSize);
+    const last = rows.at(-1);
+    if (!last) return { stats: emptyStats() };
+    // Rows read again inside the overlap were already checked; a cursor reset
+    // (no stored cursor) must not skip anything.
+    const position: Cursor = { indexedAt: last.indexedAt ?? "", uri: last.uri };
+    const stats = await this.checkAndWrite(rows, useRecent, { collection, position });
+    return rows.length < this.opts.batchSize ? { stats } : { stats, next: position };
   }
 
   private async checkAndWrite(

@@ -11,6 +11,11 @@ import { LockLostError, missingTriggers, type Queryable } from "./store.js";
 export const WORKER_LOCK_KEY = 7_345_002;
 
 const FLUSH_DELAY_MS = 100;
+/**
+ * Most notified URIs held (buffered plus queued behind running work) before new ones are
+ * dropped and left to the backup poll. Keeps memory bounded during a burst or a long poll.
+ */
+export const MAX_PENDING_URIS = 20_000;
 const STANDBY_RETRY_MS = 5_000;
 const MAINTENANCE_INTERVAL_MS = 10 * 60_000;
 const CLEANUP_INTERVAL_MS = 24 * 60 * 60_000;
@@ -51,6 +56,11 @@ export class Runtime {
   private readonly processor: Processor;
   /** URIs awaiting validation. Only the uri matters: each is re-read from happyview_records at flush time. */
   private readonly buffer = new Set<string>();
+  /** URIs handed to the processor whose batch has not finished. Counts toward MAX_PENDING_URIS. */
+  private inFlight = 0;
+  private overflowLogged = false;
+  /** Set when something asks for a poll while a pass is running; the next pass starts at once. */
+  private pollRequested = false;
   private lockClient: pg.Client | null = null;
   private listener: pg.Client | null = null;
   private listenerConnected = false;
@@ -124,7 +134,7 @@ export class Runtime {
         lastNotificationAt:
           this.lastNotificationAt === null ? null : new Date(this.lastNotificationAt).toISOString(),
       },
-      pending: this.buffer.size,
+      pending: this.buffer.size + this.inFlight,
       poll: { intervalMs: this.config.pollIntervalMs, lagMs, lastError: this.lastPollError },
       triggers: {
         missing: this.missing,
@@ -298,9 +308,26 @@ export class Runtime {
       return;
     }
     this.lastNotificationAt = Date.now();
+    if (this.buffer.size + this.inFlight >= MAX_PENDING_URIS) {
+      this.dropPending();
+      return;
+    }
     this.buffer.add(note.uri);
     if (this.buffer.size >= this.config.batchSize) void this.flush();
     else this.flushTimer ??= setTimeout(() => void this.flush(), FLUSH_DELAY_MS);
+  }
+
+  /** Backlog is full: forget what is buffered and let the poll find it. Logs once per overflow. */
+  private dropPending(): void {
+    this.buffer.clear();
+    if (!this.overflowLogged) {
+      this.overflowLogged = true;
+      this.log.warn(
+        "too many notifications are waiting; dropping buffered ones and relying on the backup poll",
+        { limit: MAX_PENDING_URIS },
+      );
+    }
+    this.pollSoon();
   }
 
   private async flush(): Promise<void> {
@@ -309,6 +336,7 @@ export class Runtime {
     if (this.buffer.size === 0) return;
     const uris = [...this.buffer];
     this.buffer.clear();
+    this.inFlight += uris.length;
     try {
       const stats = await this.processor.processUris(uris);
       this.log.debug("processed notifications", { uris: uris.length, ...stats });
@@ -318,6 +346,9 @@ export class Runtime {
       // Put back anything that has not been superseded by a newer notification.
       for (const uri of uris) this.buffer.add(uri);
       if (!this.stopping) this.flushTimer ??= setTimeout(() => void this.flush(), 1_000);
+    } finally {
+      this.inFlight -= uris.length;
+      if (this.buffer.size + this.inFlight < MAX_PENDING_URIS / 2) this.overflowLogged = false;
     }
   }
 
@@ -339,15 +370,19 @@ export class Runtime {
         this.lastPollError = err instanceof Error ? err.message : String(err);
         this.log.error("poll pass failed", errorFields(err));
       }
-      const exposeWake = (wake: () => void): void => {
-        this.wakePoll = wake;
-      };
-      await this.sleep(this.config.pollIntervalMs, exposeWake); // NOSONAR: wait between sequential passes
-      this.wakePoll = null;
+      if (!this.pollRequested) {
+        const exposeWake = (wake: () => void): void => {
+          this.wakePoll = wake;
+        };
+        await this.sleep(this.config.pollIntervalMs, exposeWake); // NOSONAR: wait between sequential passes
+        this.wakePoll = null;
+      }
+      this.pollRequested = false;
     }
   }
 
   private pollSoon(): void {
+    this.pollRequested = true;
     this.wakePoll?.();
   }
 
