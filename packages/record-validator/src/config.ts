@@ -10,6 +10,14 @@ export interface Config {
   port: number;
 }
 
+/** What `migrate` needs: schema-changing rights, which the running worker must not have. */
+export interface MigrateConfig {
+  databaseUrl: string;
+  /** Role the worker connects as; migrate grants it only what it needs. */
+  runtimeRole: string | undefined;
+  logLevel: LogLevel;
+}
+
 export class ConfigError extends Error {
   override name = "ConfigError";
 }
@@ -43,11 +51,11 @@ export function parseConfig(env: NodeJS.ProcessEnv): Config {
   const databaseUrl = env.DATABASE_URL ?? "";
   if (databaseUrl === "") {
     problems.push(
-      "DATABASE_URL is not set. The validator reads HappyView's happyview_records table, so set DATABASE_URL to the HappyView PostgreSQL connection string (it must be a direct connection, not a transaction-mode pooler, because LISTEN needs a session).",
+      "DATABASE_URL is not set. The validator reads HappyView's happyview_records table, so set DATABASE_URL to the runtime role's PostgreSQL connection string (it must be a direct connection, not a transaction-mode pooler, because LISTEN needs a session).",
     );
-  } else if (!/^postgres(ql)?:\/\//.test(databaseUrl)) {
+  } else if (!POSTGRES_URL.test(databaseUrl)) {
     problems.push(
-      "DATABASE_URL must start with postgres:// or postgresql://. Set it to the HappyView PostgreSQL connection string.",
+      "DATABASE_URL must start with postgres:// or postgresql://. Set it to the runtime role's PostgreSQL connection string.",
     );
   }
 
@@ -56,19 +64,46 @@ export function parseConfig(env: NodeJS.ProcessEnv): Config {
   const batchSize = readInt(env, "BATCH_SIZE", 200, 1, 5_000, problems);
   const port = readInt(env, "PORT", 8080, 0, 65_535, problems);
 
-  const rawLevel = env.LOG_LEVEL ?? "info";
-  let logLevel: LogLevel = "info";
-  if ((LOG_LEVELS as readonly string[]).includes(rawLevel)) {
-    logLevel = rawLevel as LogLevel;
-  } else {
-    problems.push(
-      `LOG_LEVEL=${JSON.stringify(rawLevel)} is not one of ${LOG_LEVELS.join(", ")}. Set LOG_LEVEL to one of those, or unset it to use info.`,
-    );
-  }
-
-  if (problems.length > 0) {
-    const list = problems.map((p) => `- ${p}`).join("\n");
-    throw new ConfigError(`Invalid record-validator configuration:\n${list}`);
-  }
+  const logLevel = readLogLevel(env, problems);
+  throwIfAny(problems);
   return { databaseUrl, pollIntervalMs, pollOverlapMs, batchSize, logLevel, port };
+}
+
+/**
+ * Parses the environment for `migrate`. It connects as `MIGRATE_DATABASE_URL`, falling back
+ * to `DATABASE_URL`: the role must own happyview_records (it creates triggers) and may
+ * create schemas. The worker itself should run as a different, least-privilege role.
+ */
+export function parseMigrateConfig(env: NodeJS.ProcessEnv): MigrateConfig {
+  const problems: string[] = [];
+  const which = env.MIGRATE_DATABASE_URL ? "MIGRATE_DATABASE_URL" : "DATABASE_URL";
+  const databaseUrl = env.MIGRATE_DATABASE_URL || env.DATABASE_URL || "";
+  if (databaseUrl === "") {
+    problems.push(
+      "MIGRATE_DATABASE_URL is not set (and DATABASE_URL is empty). Set MIGRATE_DATABASE_URL to a PostgreSQL connection string for the role that owns happyview_records (HappyView's owner role).",
+    );
+  } else if (!POSTGRES_URL.test(databaseUrl)) {
+    problems.push(`${which} must start with postgres:// or postgresql://.`);
+  }
+  const runtimeRole = env.RUNTIME_DB_ROLE || undefined;
+  const logLevel = readLogLevel(env, problems);
+  throwIfAny(problems);
+  return { databaseUrl, runtimeRole, logLevel };
+}
+
+const POSTGRES_URL = /^postgres(ql)?:\/\//;
+
+function readLogLevel(env: NodeJS.ProcessEnv, problems: string[]): LogLevel {
+  const rawLevel = env.LOG_LEVEL ?? "info";
+  if ((LOG_LEVELS as readonly string[]).includes(rawLevel)) return rawLevel as LogLevel;
+  problems.push(
+    `LOG_LEVEL=${JSON.stringify(rawLevel)} is not one of ${LOG_LEVELS.join(", ")}. Set LOG_LEVEL to one of those, or unset it to use info.`,
+  );
+  return "info";
+}
+
+function throwIfAny(problems: string[]): void {
+  if (problems.length === 0) return;
+  const list = problems.map((p) => `- ${p}`).join("\n");
+  throw new ConfigError(`Invalid record-validator configuration:\n${list}`);
 }

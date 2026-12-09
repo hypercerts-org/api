@@ -47,3 +47,14 @@ export async function assertTaskOwnedDatabase(url: string): Promise<void> {
     await client.end();
   }
 }
+
+/** The least-privilege role the worker under test connects as; created by global-setup. */
+export const RUNTIME_ROLE = "rv_runtime";
+
+/** `testDatabaseUrl()` with the runtime role's credentials. The password derives from the run's owner token. */
+export function runtimeDatabaseUrl(): string {
+  const url = new URL(testDatabaseUrl());
+  url.username = RUNTIME_ROLE;
+  url.password = `rv-${process.env.RECORD_VALIDATOR_TEST_OWNER_TOKEN}`;
+  return url.toString();
+}

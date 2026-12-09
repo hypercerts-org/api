@@ -12,7 +12,12 @@ watchPatterns = [
 ]
 
 [deploy]
-# Applies hc_validation migrations (schema, tables) and reinstalls the NOTIFY triggers before the new version starts.
+# Applies hc_validation migrations (schema, tables), reinstalls the NOTIFY triggers and grants the
+# runtime role its access before the new version starts. Two database credentials, set as service variables:
+#   DATABASE_URL          runtime role (read happyview_records, write hc_validation only); used by the worker
+#   MIGRATE_DATABASE_URL  HappyView's owner role; used only by this pre-deploy command
+#   RUNTIME_DB_ROLE       name of the runtime role, so migrate can grant it access
+# See packages/record-validator/README.md ("Two database roles").
 preDeployCommand = ["node dist/migrate.js"]
 startCommand = "node dist/main.js"
 healthcheckPath = "/health"

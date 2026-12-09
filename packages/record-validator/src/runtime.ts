@@ -367,7 +367,8 @@ export class Runtime {
         });
       } catch (err) {
         if (err instanceof LockLostError) return;
-        this.lastPollError = err instanceof Error ? err.message : String(err);
+        // /health is unauthenticated: keep database error text in the logs only.
+        this.lastPollError = "the last poll pass failed; see the service logs";
         this.log.error("poll pass failed", errorFields(err));
       }
       if (!this.pollRequested) {

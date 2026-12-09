@@ -9,7 +9,7 @@ import { NOTIFY_CHANNEL } from "../../src/payload.js";
 import { Processor } from "../../src/processor.js";
 import { Runtime, WORKER_LOCK_KEY } from "../../src/runtime.js";
 import { LockLostError, missingTriggers, writeBatch } from "../../src/store.js";
-import { testDatabaseUrl } from "./test-db.js";
+import { RUNTIME_ROLE, runtimeDatabaseUrl, testDatabaseUrl } from "./test-db.js";
 
 const ACTIVITY = "org.hypercerts.claim.activity";
 const validRecord = {
@@ -21,7 +21,7 @@ const validRecord = {
 const invalidRecord = { $type: ACTIVITY, title: "No description" };
 
 const config = (): Config => ({
-  databaseUrl: testDatabaseUrl(),
+  databaseUrl: runtimeDatabaseUrl(),
   pollIntervalMs: 60_000,
   pollOverlapMs: 60_000,
   batchSize: 50,
@@ -95,7 +95,7 @@ async function eventually<T>(
 /** Starts a worker and waits until its first poll finished and the listener is attached. */
 async function startWorker(): Promise<Runtime> {
   runtime = new Runtime(
-    new pg.Pool({ connectionString: testDatabaseUrl(), max: 4 }),
+    new pg.Pool({ connectionString: runtimeDatabaseUrl(), max: 4 }),
     config(),
     lexicons,
     silentLogger,
@@ -110,6 +110,44 @@ async function startWorker(): Promise<Runtime> {
 }
 
 describe("record validator", () => {
+  it("lets the worker's role read happyview_records and write only its own tables", async () => {
+    const worker = new pg.Pool({ connectionString: runtimeDatabaseUrl(), max: 1 });
+    try {
+      await worker.query("SELECT 1 FROM happyview_records LIMIT 1");
+      await worker.query("SELECT 1 FROM hc_validation.cursor LIMIT 1");
+      for (const sql of [
+        "DELETE FROM happyview_records",
+        "SELECT 1 FROM hc_validation.migrations",
+        "CREATE TABLE hc_validation.extra (x int)",
+        "CREATE TABLE public.extra (x int)",
+        "DROP TRIGGER hc_validation_notify_insert ON happyview_records",
+      ]) {
+        await expect(worker.query(sql), sql).rejects.toThrow(/permission denied|must be owner/);
+      }
+    } finally {
+      await worker.end();
+    }
+  });
+
+  it("does not expose database error text on /health", async () => {
+    const worker = await startWorker();
+    await admin.query(`REVOKE SELECT ON happyview_records FROM ${RUNTIME_ROLE}`);
+    try {
+      await admin.query(
+        `SELECT pg_terminate_backend(pid) FROM pg_stat_activity
+          WHERE query LIKE 'LISTEN ${NOTIFY_CHANNEL}%' AND pid <> pg_backend_pid()`,
+      ); // the reconnect triggers an immediate poll, which now fails
+      const lastError = await eventually(
+        async () => worker.health().poll.lastError,
+        "a failed poll pass",
+        15_000,
+      );
+      expect(lastError).not.toMatch(/permission|happyview_records|relation/i);
+    } finally {
+      await admin.query(`GRANT SELECT ON happyview_records TO ${RUNTIME_ROLE}`);
+    }
+  });
+
   it("installs both triggers", async () => {
     expect(await missingTriggers(admin)).toEqual([]);
   });
@@ -117,7 +155,7 @@ describe("record validator", () => {
   it("reinstalls a dropped trigger when migrate runs again", async () => {
     await admin.query("DROP TRIGGER hc_validation_notify_update ON happyview_records");
     expect(await missingTriggers(admin)).toEqual(["hc_validation_notify_update"]);
-    await runMigrations(admin, silentLogger);
+    await runMigrations(admin, silentLogger, { runtimeRole: RUNTIME_ROLE });
     expect(await missingTriggers(admin)).toEqual([]);
   });
 

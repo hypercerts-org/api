@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ConfigError, parseConfig } from "../../src/config.js";
+import { ConfigError, parseConfig, parseMigrateConfig } from "../../src/config.js";
 
 describe("parseConfig", () => {
   it("applies defaults when only DATABASE_URL is set", () => {
@@ -29,5 +29,24 @@ describe("parseConfig", () => {
 
   it("rejects a non-postgres DATABASE_URL", () => {
     expect(() => parseConfig({ DATABASE_URL: "mysql://x" })).toThrow(/postgres:\/\//);
+  });
+});
+
+describe("parseMigrateConfig", () => {
+  it("prefers MIGRATE_DATABASE_URL and reads the runtime role", () => {
+    expect(
+      parseMigrateConfig({
+        MIGRATE_DATABASE_URL: "postgres://owner@h/db",
+        DATABASE_URL: "postgres://runtime@h/db",
+        RUNTIME_DB_ROLE: "validator",
+      }),
+    ).toMatchObject({ databaseUrl: "postgres://owner@h/db", runtimeRole: "validator" });
+  });
+
+  it("falls back to DATABASE_URL and says what to set when neither exists", () => {
+    expect(parseMigrateConfig({ DATABASE_URL: "postgres://o@h/db" }).databaseUrl).toBe(
+      "postgres://o@h/db",
+    );
+    expect(() => parseMigrateConfig({})).toThrow(/Set MIGRATE_DATABASE_URL/);
   });
 });

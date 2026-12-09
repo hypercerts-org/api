@@ -24,7 +24,7 @@ export interface MigrationResult {
 export async function runMigrations(
   pool: Pool,
   log: Logger,
-  dir: string = MIGRATIONS_DIR,
+  { dir = MIGRATIONS_DIR, runtimeRole }: { dir?: string; runtimeRole?: string | undefined } = {},
 ): Promise<MigrationResult> {
   const files = (await readdir(dir)).filter((f) => f.endsWith(".sql")).sort();
   const client = await pool.connect();
@@ -67,6 +67,7 @@ export async function runMigrations(
       result.applied.push(name);
     }
     await ensureTriggers(client, log);
+    if (runtimeRole) await grantRuntimeAccess(client, runtimeRole, log);
   } finally {
     await client.query("SELECT pg_advisory_unlock($1)", [MIGRATION_LOCK_KEY]).catch(() => {});
     client.release();
@@ -115,4 +116,37 @@ async function ensureTriggers(client: PoolClient, log: Logger): Promise<void> {
     );
   }
   log.info("notification triggers ensured");
+}
+
+/**
+ * Gives the worker's role exactly what it uses: read happyview_records, and full rights on
+ * its own two tables. Nothing else (not the migrations table, not HappyView's other
+ * tables). Idempotent; runs on every migrate.
+ */
+async function grantRuntimeAccess(client: PoolClient, role: string, log: Logger): Promise<void> {
+  const exists = await client.query("SELECT 1 FROM pg_roles WHERE rolname = $1", [role]);
+  if (exists.rowCount === 0) {
+    throw new Error(
+      `RUNTIME_DB_ROLE=${JSON.stringify(role)} is not a PostgreSQL role. Create it first (CREATE ROLE ... LOGIN PASSWORD ...) or fix the name.`,
+    );
+  }
+  const r = client.escapeIdentifier(role);
+  try {
+    await client.query("BEGIN");
+    await client.query(`GRANT USAGE ON SCHEMA hc_validation TO ${r}`);
+    await client.query(
+      `GRANT SELECT, INSERT, UPDATE, DELETE ON hc_validation.invalid_records, hc_validation.cursor TO ${r}`,
+    );
+    await client.query(`GRANT SELECT ON happyview_records TO ${r}`);
+    await client.query("COMMIT");
+  } catch (err) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw new Error(
+      `Granting access to ${role} failed and was rolled back: ${(err as Error).message}`,
+      {
+        cause: err,
+      },
+    );
+  }
+  log.info("runtime role granted access", { role });
 }
