@@ -1,5 +1,4 @@
 export const DEFAULT_SERVER_URL = "https://test.api.hypercerts.dev";
-export const LOCAL_SERVER_URL = "http://127.0.0.1:8080";
 
 const PRESENTATION_DESCRIPTION =
   "Explore public Hypercerts XRPC queries. Browse endpoints, inspect parameters, and try requests against your selected server.";
@@ -103,10 +102,7 @@ export function createPresentationSpec(source) {
     version: "local",
     description: PRESENTATION_DESCRIPTION,
   };
-  spec.servers = [
-    { url: DEFAULT_SERVER_URL, description: "API test (default)" },
-    { url: LOCAL_SERVER_URL, description: "Local (127.0.0.1:8080)" },
-  ];
+  spec.servers = [{ url: DEFAULT_SERVER_URL, description: "API test (default)" }];
 
   stripPresentationExtensions(spec);
   return spec;

@@ -13,7 +13,7 @@ pnpm install --frozen-lockfile
 pnpm docs:dev
 ```
 
-Open <http://127.0.0.1:5173>. The explorer defaults to `https://test.api.hypercerts.dev`; Local (`http://127.0.0.1:8080`) and Custom server choices are also available. Requests go directly from your browser to the selected server.
+Open <http://127.0.0.1:5173>. The explorer defaults to `https://test.api.hypercerts.dev`; a Custom server choice is also available. Requests go directly from your browser to the selected server.
 
 To offer named servers, set `VITE_HAPPYVIEW_SERVERS` when starting the dev server or building the site:
 
@@ -21,7 +21,7 @@ To offer named servers, set `VITE_HAPPYVIEW_SERVERS` when starting the dev serve
 VITE_HAPPYVIEW_SERVERS='[{"label":"Staging","url":"https://api.staging.hypercerts.dev"},{"label":"Test","url":"https://test.api.hypercerts.dev"},{"label":"Production","url":"https://api.hypercerts.dev"}]' pnpm docs:dev
 ```
 
-The value must be a nonempty JSON array of labeled, distinct http(s) base URLs without credentials, query, or fragment. The first entry is the default; Local and Custom remain available. These URLs are public in the browser bundle, so do not include secrets. Changing a deployed site's configuration requires a rebuild and redeploy.
+The value must be a nonempty JSON array of labeled, distinct http(s) base URLs without credentials, query, or fragment. The first entry is the default; Custom remains available. These URLs are public in the browser bundle, so do not include secrets. Changing a deployed site's configuration requires a rebuild and redeploy.
 
 ## Refresh the committed API reference
 
