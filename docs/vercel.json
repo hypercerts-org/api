@@ -1,0 +1,12 @@
+{
+  "rewrites": [
+    {
+      "source": "/m/s.js",
+      "destination": "https://analytics.hypercerts.org/js/pa-E79kp17uwwewXFXyRS2-G.js"
+    },
+    {
+      "source": "/m/e",
+      "destination": "https://analytics.hypercerts.org/api/event"
+    }
+  ]
+}

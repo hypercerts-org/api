@@ -49,9 +49,28 @@ function validateHappyviewServers() {
   };
 }
 
+const plausibleInitScript =
+  'window.plausible=window.plausible||function(){(plausible.q=plausible.q||[]).push(arguments)},plausible.init=plausible.init||function(i){plausible.o=i||{}};plausible.init({endpoint:"/m/e"});';
+
+function plausibleAnalytics() {
+  return {
+    name: "plausible-analytics",
+    transformIndexHtml() {
+      const enabled =
+        process.env.VERCEL_ENV === "production" ||
+        Boolean(process.env.PLAUSIBLE_SCRIPT_URL?.trim());
+      if (!enabled) return [];
+      return [
+        { tag: "script", attrs: { async: true, src: "/m/s.js" }, injectTo: "head" },
+        { tag: "script", children: plausibleInitScript, injectTo: "head" },
+      ];
+    },
+  };
+}
+
 export default defineConfig({
   root: projectRoot,
-  plugins: [react(), openApiArtifact(), validateHappyviewServers()],
+  plugins: [react(), openApiArtifact(), validateHappyviewServers(), plausibleAnalytics()],
   publicDir: path.join(projectRoot, "public"),
   build: {
     outDir: "dist",
