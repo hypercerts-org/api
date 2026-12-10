@@ -1,5 +1,17 @@
 # @hypercerts-org/happyview-modules
 
+## 0.9.0
+
+### Minor Changes
+
+- [#122](https://github.com/hypercerts-org/api/pull/122) [`2381f0d`](https://github.com/hypercerts-org/api/commit/2381f0d4e4ff50581af264afd24d727a73934fd6) Thanks [@Kzoeps](https://github.com/Kzoeps)! - Records that fail their Lexicon are now left out of every API response, as if they were never indexed. Lookups of such a record return `RecordNotFound`, and lists, totals and counts skip it. Run the record validator's migrations on HappyView's database before installing: if you set `HYPERCERTS_VALIDATION_DATABASE_URL` (a read-only database URL), the installer checks for `hc_validation.invalid_records` and refuses to install without it; without the URL it only warns. To keep returning invalid records, set the HappyView script variable `HYPERCERTS_HIDE_INVALID_RECORDS` to `false`.
+
+### Patch Changes
+
+- [#107](https://github.com/hypercerts-org/api/pull/107) [`00f4ad5`](https://github.com/hypercerts-org/api/commit/00f4ad5b8a4bb3655e2216bf64b769f90c4b281e) Thanks [@Kzoeps](https://github.com/Kzoeps)! - `listFeatures` now documents the same 8192-character cursor limit as the other list endpoints (it said 32768). Cursors the API returns are far shorter, so paging is unaffected.
+
+- [#107](https://github.com/hypercerts-org/api/pull/107) [`4724dfa`](https://github.com/hypercerts-org/api/commit/4724dfa37984cd83faacb9e572d9a33b4e156cc9) Thanks [@Kzoeps](https://github.com/Kzoeps)! - List endpoints now check paging cursors and repeated parameters the same way everywhere. A cursor that is empty or longer than 8192 characters is rejected with `cursor is malformed`; cursors the API returns are always shorter, so normal paging is unaffected. Repeated filters such as `authors` that arrive in an unexpected shape now fail with `<name> must use repeated query values` on every endpoint; HappyView already rejects those spellings before this check, so requests behave as before.
+
 ## 0.8.0
 
 ### Minor Changes

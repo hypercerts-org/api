@@ -1,5 +1,11 @@
 # @hypercerts-org/api
 
+## 0.6.1
+
+### Patch Changes
+
+- [#107](https://github.com/hypercerts-org/api/pull/107) [`00f4ad5`](https://github.com/hypercerts-org/api/commit/00f4ad5b8a4bb3655e2216bf64b769f90c4b281e) Thanks [@Kzoeps](https://github.com/Kzoeps)! - `listFeatures` now documents the same 8192-character cursor limit as the other list endpoints (it said 32768). Cursors the API returns are far shorter, so paging is unaffected.
+
 ## 0.6.0
 
 ### Minor Changes
