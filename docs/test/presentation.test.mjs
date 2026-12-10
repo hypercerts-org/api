@@ -49,7 +49,6 @@ test("presentation preserves endpoint contracts and explains unresolved schema r
   );
   assert.deepEqual(presentation.servers, [
     { url: "https://test.api.hypercerts.dev", description: "API test (default)" },
-    { url: "http://127.0.0.1:8080", description: "Local (127.0.0.1:8080)" },
   ]);
   assert.equal(Object.hasOwn(presentation, "x-hypercerts-source"), false);
   assert.equal(Object.hasOwn(presentation, "x-hypercerts-unresolved-references"), false);
@@ -117,7 +116,7 @@ test("build-time HappyView server config keeps an ordered default and rejects in
   }
 });
 
-test("base URL validation accepts the default and local servers but rejects unsafe custom URLs", () => {
+test("base URL validation accepts default and loopback URLs but rejects unsafe custom URLs", () => {
   assert.equal(normalizeBaseUrl("https://api.example.test/v1/"), "https://api.example.test/v1");
   assert.equal(normalizeBaseUrl("https://api.example.test/v1////"), "https://api.example.test/v1");
   assert.equal(normalizeBaseUrl("http://127.0.0.1:8080/"), "http://127.0.0.1:8080");

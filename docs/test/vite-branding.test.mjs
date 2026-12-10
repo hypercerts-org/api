@@ -165,5 +165,26 @@ test("Vite serves API-reference social metadata and color-scheme favicon links",
       0,
       "served HTML should not declare a canonical URL before the explorer deployment URL is known",
     );
+    assert.ok(
+      !html.includes("/m/s.js"),
+      "Plausible script should stay omitted outside production deploys",
+    );
   });
+});
+
+test("Vite injects the first-party Plausible snippet only on Vercel production builds", async () => {
+  const previous = process.env.VERCEL_ENV;
+  process.env.VERCEL_ENV = "production";
+  try {
+    await withViteOrigin(async (origin) => {
+      const response = await fetch(origin);
+      assert.equal(response.status, 200);
+      const html = await response.text();
+      assert.match(html, /<script\b[^>]*\bsrc="\/m\/s\.js"[^>]*>/i);
+      assert.ok(html.includes('plausible.init({endpoint:"/m/e"})'));
+    });
+  } finally {
+    if (previous === undefined) delete process.env.VERCEL_ENV;
+    else process.env.VERCEL_ENV = previous;
+  }
 });

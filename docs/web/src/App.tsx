@@ -5,7 +5,6 @@ import generatedSpec from "../../openapi.json";
 import { createClientConfiguration } from "./client-configuration.mjs";
 import {
   createPresentationSpec,
-  LOCAL_SERVER_URL,
   normalizeBaseUrl,
   parseHappyviewServers,
 } from "./presentation.mjs";
@@ -75,8 +74,7 @@ export function App() {
     setServerMode(nextMode);
     setCustomError("");
 
-    if (nextMode === "local") setActiveServer(LOCAL_SERVER_URL);
-    else if (nextMode !== "custom") {
+    if (nextMode !== "custom") {
       const selected = configuredServers.find((server) => server.url === nextMode);
       if (selected) setActiveServer(selected.url);
     }
@@ -114,7 +112,6 @@ export function App() {
                   {index === 0 ? " · default" : ""}
                 </option>
               ))}
-              <option value="local">Local · 127.0.0.1:8080</option>
               <option value="custom">Custom base URL…</option>
             </Select>
           </div>
