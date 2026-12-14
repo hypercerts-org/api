@@ -11,7 +11,7 @@
           "authors": {
             "type": "array",
             "maxLength": 100,
-            "description": "DIDs of repositories that published the awards.",
+            "description": "DIDs of the repositories that published the records, up to 100; a record matches any of them.",
             "items": {
               "type": "string",
               "format": "did"
@@ -74,12 +74,13 @@
           },
           "cursor": {
             "type": "string",
+            "maxLength": 8192,
             "description": "Opaque cursor from the previous page."
           },
           "uris": {
             "type": "array",
             "maxLength": 100,
-            "description": "Award AT-URIs, independent of CID. Use badgeUris for definitions. Results follow list sort order, not input order.",
+            "description": "Select these app.certified.badge.award records by AT-URI with a DID authority, up to 100. Matching uses the URI, not a CID version. Results follow the list's sort order, not input order. Use badgeUris to select awards by their definition.",
             "items": {
               "type": "string",
               "format": "at-uri"
@@ -88,7 +89,7 @@
           "includeTotal": {
             "type": "boolean",
             "default": false,
-            "description": "When true, the output includes totalCount."
+            "description": "When true, include totalCount: the exact number of visible records matching all filters, before cursor and limit, also on an empty page. Omit or set to false to skip counting."
           }
         }
       },

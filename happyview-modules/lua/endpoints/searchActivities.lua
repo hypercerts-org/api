@@ -588,17 +588,24 @@ local function search_rank_for(sort_by, values, search, names)
   return search_rank_sql("lower($" .. #values .. ")", names)
 end
 
+-- Match the listed record itself, independently of any referenced records.
+local function record_uri_values(params, collection)
+  local supplied = query_string_values(params, "uris")
+  if not supplied then return nil end
+  return unique_query_values(supplied, function(uri)
+    local valid, nsid = valid_bounded_record_uri(uri)
+    if not valid or nsid ~= collection then
+      invalid("each uris value must be a full " .. collection .. " AT-URI with a DID authority")
+    end
+  end)
+end
+
 local function activity_filter_values(key, format)
   local supplied = query_string_values(params, key)
   if not supplied then return nil end
   return unique_query_values(supplied, function(item)
     if format == "did" and not valid_did(item) then
       invalid("each " .. key .. " value must be a valid DID; resolve handles to DIDs first")
-    elseif format == "activityUri" then
-      local valid, collection = valid_bounded_record_uri(item)
-      if not valid or collection ~= ACTIVITY then
-        invalid("each uris value must be a full org.hypercerts.claim.activity AT-URI with a DID authority")
-      end
     end
   end)
 end
@@ -716,7 +723,7 @@ local function activity_list_response(search_enabled)
   local has_organization_record = parse_optional_flag(params, "hasOrganizationRecord")
   local contributors = activity_filter_values("contributors", "did")
   local involved_actors = activity_filter_values("involvedActors", "did")
-  local uris = activity_filter_values("uris", "activityUri")
+  local uris = record_uri_values(params, ACTIVITY)
   local search
   if search_enabled then
     search = scalar(params, "search")

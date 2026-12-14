@@ -30,6 +30,8 @@ Start with what one result represents. If each result is one current, visible re
 | `sortDirection` | Accept `asc` or `desc` (default). Apply the direction to both the timestamp and URI. Preserve the endpoint's timestamp fallback.                                                            |
 | `includeTotal`  | Omitted or `false`: skip counting and omit `totalCount`. `true`: return the exact count of matching visible records before cursor and limit, including on an empty page.                    |
 
+Describe a shared parameter in the query Lexicon with the same wording as the other endpoints that have it, adding a sentence only for what differs on that endpoint. Parse `uris` with `record_uri_values`, `includeTotal` with `parse_include_total` and other true/false flags with `parse_query_flag` or `parse_optional_flag`.
+
 For `authors` and `uris`, accept up to 100 repeated, unbracketed values per parameter. Check the bound before deduplication. Match any value within a filter and require all supplied filters. For example, `listBadgeAwards` with both `uris` and `badgeUris` selects only the requested awards that reference one of the requested definitions. Several matching values must never multiply rows or inflate totals.
 
 Keep existing contracts compatible when adding filters. `listEvmLinks` uses `actors` for owners, and `listBadgeResponses` filters by `badgeAward` rather than publisher. For account batches use `getProfiles` and `getOrganizations` by DID. Explain any exception in the query Lexicon and PR. Define separate ordering and counting rules for deduplicated relationships, feeds, ordered collection items and search results.

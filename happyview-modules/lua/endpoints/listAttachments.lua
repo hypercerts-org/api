@@ -490,6 +490,18 @@ local function query_record_page(page)
   return rows, next_cursor, count
 end
 
+-- Match the listed record itself, independently of any referenced records.
+local function record_uri_values(params, collection)
+  local supplied = query_string_values(params, "uris")
+  if not supplied then return nil end
+  return unique_query_values(supplied, function(uri)
+    local valid, nsid = valid_bounded_record_uri(uri)
+    if not valid or nsid ~= collection then
+      invalid("each uris value must be a full " .. collection .. " AT-URI with a DID authority")
+    end
+  end)
+end
+
 local function attachment_filter_values(params, key, validate, description)
   local supplied = query_string_values(params, key)
   if not supplied then return nil end
@@ -549,8 +561,7 @@ local function list_attachments()
     cursor = true,
   })
   local authors = attachment_filter_values(params, "authors", valid_did, "valid DIDs")
-  local uris = attachment_filter_values(params, "uris", valid_attachment_uri,
-    "full org.hypercerts.context.attachment AT-URIs with DID authorities")
+  local uris = record_uri_values(params, ATTACHMENT_COLLECTION)
   local subjects = attachment_filter_values(params, "subjects", function(value)
     return valid_record_uri(value)
   end, "full AT-URIs with DID authorities")

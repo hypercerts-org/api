@@ -64,6 +64,7 @@
         "../../lua/shared/organizationRecordFilter.lua",
         "../../lua/shared/rankedKeyset.lua",
         "../../lua/shared/searchRelevance.lua",
+        "../../lua/shared/recordUriFilter.lua",
         "../../lua/shared/activityList.lua"
       ],
       "config": {
@@ -97,6 +98,7 @@
         "../../lua/shared/organizationRecordFilter.lua",
         "../../lua/shared/rankedKeyset.lua",
         "../../lua/shared/searchRelevance.lua",
+        "../../lua/shared/recordUriFilter.lua",
         "../../lua/shared/activityList.lua"
       ],
       "config": {

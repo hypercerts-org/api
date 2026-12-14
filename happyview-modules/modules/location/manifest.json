@@ -62,7 +62,8 @@
         "../../lua/shared/createdAtSort.lua",
         "../../lua/shared/recordView.lua",
         "../../lua/shared/actorView.lua",
-        "../../lua/shared/location.lua"
+        "../../lua/shared/location.lua",
+        "../../lua/shared/recordUriFilter.lua"
       ],
       "config": {
         "script_type": "lua",

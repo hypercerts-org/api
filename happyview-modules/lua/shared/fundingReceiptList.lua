@@ -10,12 +10,6 @@ local function funding_receipt_filter_values(key, format)
   return unique_query_values(supplied, function(item)
     if format == "did" and not valid_did(item) then
       invalid(key .. " entry " .. string.format("%q", item) .. " must be a valid DID")
-    elseif format == "receiptUri" then
-      local valid, collection = valid_funding_record_uri(item)
-      if not valid or collection ~= RECEIPT then
-        invalid(key .. " entry " .. string.format("%q", item) ..
-          " must be a full org.hypercerts.funding.receipt AT-URI with a DID authority")
-      end
     elseif format == "atUri" then
       local valid = valid_funding_record_uri(item)
       if not valid then
@@ -143,7 +137,7 @@ local function funding_receipts_response()
   })
 
   local authors = funding_receipt_filter_values("authors", "did")
-  local uris = funding_receipt_filter_values("uris", "receiptUri")
+  local uris = record_uri_values(params, RECEIPT)
   local from_values = funding_receipt_filter_values("from", "party")
   local to_values = funding_receipt_filter_values("to", "party")
   local for_uris = funding_receipt_filter_values("forUris", "atUri")

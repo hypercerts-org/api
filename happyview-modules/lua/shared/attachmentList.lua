@@ -57,8 +57,7 @@ local function list_attachments()
     cursor = true,
   })
   local authors = attachment_filter_values(params, "authors", valid_did, "valid DIDs")
-  local uris = attachment_filter_values(params, "uris", valid_attachment_uri,
-    "full org.hypercerts.context.attachment AT-URIs with DID authorities")
+  local uris = record_uri_values(params, ATTACHMENT_COLLECTION)
   local subjects = attachment_filter_values(params, "subjects", function(value)
     return valid_record_uri(value)
   end, "full AT-URIs with DID authorities")

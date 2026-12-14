@@ -604,17 +604,24 @@ local function search_rank_for(sort_by, values, search, names)
   return search_rank_sql("lower($" .. #values .. ")", names)
 end
 
+-- Match the listed record itself, independently of any referenced records.
+local function record_uri_values(params, collection)
+  local supplied = query_string_values(params, "uris")
+  if not supplied then return nil end
+  return unique_query_values(supplied, function(uri)
+    local valid, nsid = valid_bounded_record_uri(uri)
+    if not valid or nsid ~= collection then
+      invalid("each uris value must be a full " .. collection .. " AT-URI with a DID authority")
+    end
+  end)
+end
+
 local function collection_filter_values(key, kind)
   local supplied = query_string_values(params, key)
   if not supplied then return nil end
   return unique_query_values(supplied, function(item)
     if kind == "did" and not valid_did(item) then
       invalid("each authors value must be a valid DID; resolve handles to DIDs first")
-    elseif kind == "collectionUri" then
-      local valid, collection = valid_bounded_record_uri(item)
-      if not valid or collection ~= COLLECTION then
-        invalid("each uris value must be a full org.hypercerts.collection AT-URI with a DID authority")
-      end
     elseif kind == "recordUri" then
       if not valid_bounded_record_uri(item) then
         invalid("each " .. key .. " value must be a full AT-URI with a DID authority")
@@ -762,7 +769,7 @@ local function collection_list_response(search_enabled)
   local authors = collection_filter_values("authors", "did")
   local has_organization_record = parse_optional_flag(params, "hasOrganizationRecord")
   local types = collection_filter_values("types", "type")
-  local uris = collection_filter_values("uris", "collectionUri")
+  local uris = record_uri_values(params, COLLECTION)
   local item_uris = collection_filter_values("itemUris", "recordUri")
   local tag_uris = collection_filter_values("tagUris", "tagUri")
   local search

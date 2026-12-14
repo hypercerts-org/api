@@ -34,6 +34,7 @@
           },
           "cursor": {
             "type": "string",
+            "maxLength": 8192,
             "description": "Opaque next-page cursor bound to sortDirection; keep the other query parameters unchanged between pages."
           }
         }

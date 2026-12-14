@@ -25,6 +25,7 @@
           },
           "cursor": {
             "type": "string",
+            "maxLength": 8192,
             "description": "Opaque item-pagination cursor. Continue with the same collection URI; it is not bound to a collection version."
           }
         }

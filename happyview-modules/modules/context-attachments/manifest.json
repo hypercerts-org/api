@@ -64,6 +64,7 @@
         "../../lua/shared/includeTotal.lua",
         "../../lua/shared/rankedKeyset.lua",
         "../../lua/shared/recordListPage.lua",
+        "../../lua/shared/recordUriFilter.lua",
         "../../lua/shared/attachmentList.lua"
       ],
       "config": {
