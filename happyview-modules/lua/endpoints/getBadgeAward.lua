@@ -164,6 +164,7 @@ local function recipient_did_expression()
 end
 
 local function get_badge_award(uri)
+  -- Keep the fixed collections literal so generic plans can use their partial indexes.
   local recipient_did = recipient_did_expression()
   local sql = "SELECT award.uri, award.did, award.cid, award.indexed_at::text AS indexed_at, " ..
     "award.record::text AS record, badge.uri AS badge_uri, badge.cid AS badge_cid, " ..
@@ -172,17 +173,17 @@ local function get_badge_award(uri)
     "recipient_response.indexed_at::text AS recipient_response_indexed_at, " ..
     "recipient_response.did AS recipient_response_did, recipient_response.record::text AS recipient_response_record " ..
     "FROM " .. visible_records("award") .. " " ..
-    "LEFT JOIN " .. visible_records("badge") .. " ON badge.collection = $3 " ..
+    "LEFT JOIN " .. visible_records("badge") .. " ON badge.collection = '" .. DEFINITION .. "' " ..
     "AND badge.uri = award.record::jsonb->'badge'->>'uri' " ..
     "AND badge.cid = award.record::jsonb->'badge'->>'cid' " ..
     "LEFT JOIN LATERAL (SELECT response.uri, response.cid, response.indexed_at, response.did, response.record " ..
-    "FROM " .. visible_records("response") .. " WHERE response.collection = $4 AND response.did = " .. recipient_did .. " " ..
+    "FROM " .. visible_records("response") .. " WHERE response.collection = '" .. RESPONSE .. "' AND response.did = " .. recipient_did .. " " ..
     "AND response.record::jsonb->'badgeAward'->>'uri' = award.uri " ..
     "AND response.record::jsonb->'badgeAward'->>'cid' = award.cid " ..
     "AND response.record::jsonb->>'response' IN ('accepted', 'rejected') " ..
     "ORDER BY response.indexed_at DESC NULLS LAST, response.uri DESC LIMIT 1) AS recipient_response ON TRUE " ..
-    "WHERE award.collection = $1 AND award.uri = $2 LIMIT 1"
-  local rows = query(sql, { AWARD, uri, DEFINITION, RESPONSE })
+    "WHERE award.collection = '" .. AWARD .. "' AND award.uri = $1 LIMIT 1"
+  local rows = query(sql, { uri })
   if #rows == 0 then error("RecordNotFound: badge award is not indexed", 0) end
 
   local row = rows[1]

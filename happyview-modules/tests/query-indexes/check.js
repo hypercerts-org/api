@@ -91,7 +91,7 @@ async function check(client) {
   }
   apply("drop-query-indexes");
   const remaining = await client.query(
-    "SELECT indexname FROM pg_indexes WHERE tablename = 'happyview_records' AND indexname LIKE 'hc\\_%'",
+    String.raw`SELECT indexname FROM pg_indexes WHERE tablename = 'happyview_records' AND indexname LIKE 'hc\_%'`,
   );
   assert.deepEqual(remaining.rows, []);
 }
