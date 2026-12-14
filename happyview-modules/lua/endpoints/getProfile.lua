@@ -107,7 +107,8 @@ local function valid_handle(value)
   return labels >= 2
 end
 
--- The single-account queries take the same input but use different resolver methods.
+-- Parses the actor parameter as a DID or a lower-cased handle. getActor and
+-- getProfile share this input but resolve handles with different resolver methods.
 local function actor_identifier()
   keys_only(params, { actor = true })
   local actor = scalar(params, "actor")
