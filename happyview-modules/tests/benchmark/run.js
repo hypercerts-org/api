@@ -19,7 +19,7 @@ const baseRoot = process.argv[2]
 async function runCases(baseUrl) {
   const results = {};
   const values = {};
-  async function page(endpoint, field, limit, filters = {}, label = "", expectedTotal) {
+  async function page(endpoint, field, limit, { filters = {}, label = "", expectedTotal } = {}) {
     const name = `${endpoint} ${limit}${label}`;
     process.stdout.write(`Measuring ${name}\n`);
     const url = new URL(`/xrpc/${endpoint}`, baseUrl);
@@ -40,32 +40,32 @@ async function runCases(baseUrl) {
     return value;
   }
 
-  for (const [endpoint, field] of [
+  const endpoints = [
     ["app.certified.actor.listProfiles", "profiles"],
     ["app.certified.actor.listOrganizations", "actors"],
     ["app.certified.badge.listBadgeAwards", "badgeAwards"],
-  ]) {
-    for (const limit of mode === full ? [1, 25, 100] : [25]) {
-      const first = await page(endpoint, field, limit);
-      const next = await page(endpoint, field, limit, { cursor: first.cursor }, " page 2");
-      assert.notEqual(first.cursor, next.cursor);
-    }
-  }
-  await page(
-    "app.certified.actor.listOrganizations",
-    "actors",
-    25,
-    { organizationTypes: "community" },
-    " filtered",
+  ];
+  const limits = mode === full ? [1, 25, 100] : [25];
+  const cases = endpoints.flatMap(([endpoint, field]) =>
+    limits.map((limit) => ({ endpoint, field, limit })),
   );
-  await page(
-    "app.certified.badge.listBadgeAwards",
-    "badgeAwards",
-    1,
-    { includeTotal: "true" },
-    " total",
-    17_000 * scale - 1,
-  );
+  await Array.fromAsync(cases, async ({ endpoint, field, limit }) => {
+    const first = await page(endpoint, field, limit);
+    const next = await page(endpoint, field, limit, {
+      filters: { cursor: first.cursor },
+      label: " page 2",
+    });
+    assert.notEqual(first.cursor, next.cursor);
+  });
+  await page("app.certified.actor.listOrganizations", "actors", 25, {
+    filters: { organizationTypes: "community" },
+    label: " filtered",
+  });
+  await page("app.certified.badge.listBadgeAwards", "badgeAwards", 1, {
+    filters: { includeTotal: "true" },
+    label: " total",
+    expectedTotal: 17_000 * scale - 1,
+  });
   return { results, values };
 }
 

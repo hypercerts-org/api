@@ -12,30 +12,26 @@ export function summarize(times) {
   };
 }
 
-// Time through receipt of the body. Parse and compare outside the timer.
+async function request(url) {
+  const start = performance.now();
+  const response = await fetch(url, { signal: AbortSignal.timeout(30_000), redirect: "error" });
+  const body = await response.bytes();
+  const ms = performance.now() - start;
+  assert.equal(response.status, 200, `${url.pathname}: HTTP ${response.status}`);
+  return { ms, bytes: body.length, value: JSON.parse(new TextDecoder().decode(body)) };
+}
+
+// Array.fromAsync awaits each mapper before starting the next request.
 export async function measure(url, validate, { warmups, samples }) {
+  const { ms: firstMs, bytes, value } = await request(url);
+  validate(value);
   const times = [];
-  let firstMs;
-  let bytes;
-  let expected;
-  for (let i = 0; i < 1 + warmups + samples; i++) {
-    const start = performance.now();
-    const response = await fetch(url, { signal: AbortSignal.timeout(30_000), redirect: "error" });
-    const body = await response.bytes();
-    const ms = performance.now() - start;
-    assert.equal(response.status, 200, `${url.pathname}: HTTP ${response.status}`);
-    const value = JSON.parse(new TextDecoder().decode(body));
-    if (i === 0) {
-      firstMs = ms;
-      expected = value;
-      bytes = body.length;
-      validate(value);
-    } else {
-      assert.deepEqual(value, expected, `Unstable results for ${url.pathname}`);
-    }
-    if (i > warmups) times.push(ms);
-  }
-  return { value: expected, stats: { firstMs, bytes, times, ...summarize(times) } };
+  await Array.fromAsync({ length: warmups + samples }, async (_, i) => {
+    const sample = await request(url);
+    assert.deepEqual(sample.value, value, `Unstable results for ${url.pathname}`);
+    if (i >= warmups) times.push(sample.ms);
+  });
+  return { value, stats: { firstMs, bytes, times, ...summarize(times) } };
 }
 
 export function report({ base, candidate, scale, mode }) {
@@ -54,8 +50,9 @@ export function report({ base, candidate, scale, mode }) {
     const delta = after[metric] - before[metric];
     const percent = (100 * delta) / before[metric];
     const flag = delta > 10 && percent > 20 ? " **review**" : "";
+    const extra = tail ? ` ${before.p95.toFixed(1)} | ${after.p95.toFixed(1)} |` : "";
     rows.push(
-      `| ${name} | ${before.median.toFixed(1)} | ${after.median.toFixed(1)} |${tail ? ` ${before.p95.toFixed(1)} | ${after.p95.toFixed(1)} |` : ""} ${percent.toFixed(1)}%${flag} | ${before.bytes} → ${after.bytes} |`,
+      `| ${name} | ${before.median.toFixed(1)} | ${after.median.toFixed(1)} |${extra} ${percent.toFixed(1)}%${flag} | ${before.bytes} → ${after.bytes} |`,
     );
   }
   return `${rows.join("\n")}\n`;
