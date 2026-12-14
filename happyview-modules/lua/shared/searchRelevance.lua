@@ -1,0 +1,36 @@
+-- sortBy for search endpoints: "createdAt" (default) or "relevance".
+local function parse_search_sort(values)
+  local value = scalar(values, "sortBy")
+  if value == nil or value == "createdAt" then return "createdAt" end
+  if value == "relevance" then return "relevance" end
+  invalid("sortBy must be createdAt or relevance")
+end
+
+-- How well a record matches the search, from 5 (best) to 1, as Certified ranks
+-- results: the name equals the term (5), starts with it (4), has a word that
+-- starts with it (3), or contains it (2); otherwise the record matched on
+-- another field, such as its description (1). `term` is the lowered search
+-- term in SQL; `names` are SQL text expressions, and the best one counts.
+local function search_rank_sql(term, names)
+  local words = "' ' || translate(" .. term .. ", '-_.@/', '     ')"
+  local cases = {}
+  for _, name in ipairs(names) do
+    local value = "lower(COALESCE(" .. name .. ", ''))"
+    cases[#cases + 1] = "CASE WHEN btrim(" .. value .. ") = " .. term .. " THEN 5 " ..
+      "WHEN strpos(btrim(" .. value .. "), " .. term .. ") = 1 THEN 4 " ..
+      "WHEN strpos(' ' || translate(" .. value .. ", '-_.@/', '     '), " .. words .. ") > 0 THEN 3 " ..
+      "WHEN strpos(" .. value .. ", " .. term .. ") > 0 THEN 2 ELSE 1 END"
+  end
+  if #cases == 1 then return cases[1] end
+  return "GREATEST(" .. table.concat(cases, ", ") .. ")"
+end
+
+-- The rank expression for a search: nil for createdAt order, a constant when
+-- there is no term (blank search), otherwise search_rank_sql over `names`.
+local function search_rank_for(sort_by, values, search, names)
+  if sort_by ~= "relevance" then return nil end
+  if search == nil then return "0" end
+  values[#values + 1] = search
+  return search_rank_sql("lower($" .. #values .. ")", names)
+end
+

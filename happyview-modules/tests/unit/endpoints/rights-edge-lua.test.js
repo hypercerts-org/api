@@ -27,6 +27,7 @@ async function endpointSources(name) {
       "lua/shared/createdAtSort.lua",
       "lua/shared/queryFlag.lua",
       "lua/shared/includeTotal.lua",
+      "lua/shared/rankedKeyset.lua",
       "lua/shared/recordListPage.lua",
       "lua/shared/recordUriFilter.lua",
     );

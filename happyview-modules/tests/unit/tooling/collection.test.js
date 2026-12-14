@@ -798,7 +798,7 @@ test("collection Lexicons and module manifest close all four endpoint contracts"
   );
   assert.deepEqual(
     Object.keys(search.defs.main.parameters.properties).sort(),
-    [...expectedFilters, "search"].sort(),
+    [...expectedFilters, "search", "sortBy"].sort(),
   );
   assert.equal(list.defs.main.parameters.properties.includeTotal.type, "boolean");
   assert.equal(list.defs.main.parameters.properties.includeTotal.default, false);

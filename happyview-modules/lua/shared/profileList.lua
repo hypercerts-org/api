@@ -34,8 +34,9 @@ local function query_profiles(filters, limit, cursor, direction, include_total)
     where[#where + 1] = "(strpos(lower(COALESCE(record::jsonb->>'displayName', '')), lower(" .. term
       .. ")) > 0 OR strpos(lower(COALESCE(record::jsonb->>'description', '')), lower(" .. term .. ")) > 0)"
   end
+  local rank_sql = search_rank_for(filters.sortBy, values, search, { "record::jsonb->>'displayName'" })
   local rows, next_cursor, total_count = query_record_page({
-    query = query, failure = "ProfileQueryFailed", sort_key = created_at_sort(),
+    query = query, failure = "ProfileQueryFailed", sort_key = created_at_sort(), rank_sql = rank_sql,
     where = where, values = values, limit = limit, cursor = cursor, direction = direction, include_total = include_total,
   })
   local profiles = {}
@@ -50,6 +51,7 @@ local function profiles_response(search_enabled)
   if search_enabled then
     allowed.actors = true
     allowed.search = true
+    allowed.sortBy = true
   else
     allowed.includeTotal = true
   end
@@ -68,12 +70,14 @@ local function profiles_response(search_enabled)
   local limit = parse_list_limit(params)
 
   local direction = parse_sort_direction(params)
-  local cursor = decode_record_cursor(scalar(params, "cursor"), direction, valid_profile_uri)
+  local sort_by = search_enabled and parse_search_sort(params) or "createdAt"
+  local cursor = decode_keyset_cursor(scalar(params, "cursor"), direction, sort_by == "relevance", valid_profile_uri)
   local filters = {
     actors = actors,
     search = search,
     hasOrganizationRecord = parse_optional_flag(params, "hasOrganizationRecord"),
     excludeUnlisted = parse_query_flag(params, "excludeUnlisted"),
+    sortBy = sort_by,
   }
   local profiles, next_cursor, total_count = query_profiles(filters, limit, cursor, direction, include_total)
   local response = { profiles = toarray(profiles), totalCount = total_count }

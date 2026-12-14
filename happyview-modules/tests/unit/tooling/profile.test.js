@@ -240,6 +240,7 @@ test("profile module installs all four endpoint Lexicons and generated handlers"
     "hasOrganizationRecord",
     "limit",
     "search",
+    "sortBy",
     "sortDirection",
   ]);
   assert.equal(searchParameters.actors.items.format, "did");

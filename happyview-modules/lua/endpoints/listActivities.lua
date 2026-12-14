@@ -395,6 +395,43 @@ local function decode_record_cursor(token, direction, record_uri, valid_t)
     return valid and collection == record_uri
   end)
 end
+
+-- The next-page cursor after `row`. Pages ranked by relevance (see
+-- rankedKeyset.lua) use version 2, which also carries the row's rank.
+local function keyset_cursor_encode(direction, row, ranked, signature)
+  if not ranked then
+    return cursor_encode({ v = 1, d = direction, t = row.sort_timestamp, u = row.uri, f = signature })
+  end
+  return cursor_encode({
+    v = 2, s = "relevance", d = direction, r = tonumber(row.search_rank), t = row.sort_timestamp, u = row.uri,
+  })
+end
+
+-- decode_record_cursor, or for ranked pages a version 2 cursor with its rank.
+-- A cursor from the other kind of page is rejected.
+local function decode_keyset_cursor(token, direction, ranked, record_uri)
+  if not ranked then return decode_record_cursor(token, direction, record_uri) end
+  if token == nil then return nil end
+  local ok, value = pcall(json.decode, decode_hex_cursor_token(token))
+  if not ok or type(value) ~= "table" or value.v ~= 2 or value.s ~= "relevance" or value.d ~= direction
+    or type(value.r) ~= "number" or value.r % 1 ~= 0 or value.r < 0 or value.r > 5
+    or type(value.t) ~= "string" or type(value.u) ~= "string" then
+    invalid("cursor is malformed or belongs to another sortBy or sortDirection")
+  end
+  local keys = { v = true, s = true, d = true, r = true, t = true, u = true }
+  for key in pairs(value) do
+    if not keys[key] then invalid("cursor is malformed") end
+  end
+  local valid_uri
+  if type(record_uri) == "function" then
+    valid_uri = record_uri(value.u)
+  else
+    local valid, collection = valid_record_uri(value.u)
+    valid_uri = valid and collection == record_uri
+  end
+  if not valid_datetime(value.t) or not valid_uri then invalid("cursor is malformed") end
+  return value
+end
 -- luacheck: pop
 
 local function parse_sort_direction(params)
@@ -486,6 +523,71 @@ local function add_organization_record_filter(where, has_organization_record, di
     "AND organization.did = " .. did_column .. ")"
 end
 
+-- An optional rank in front of a list's (timestamp, URI) keyset: rows order by
+-- ranked.search_rank (highest first), then by the usual keyset. rank_sql is an
+-- SQL expression over the list's row, or nil for the plain keyset.
+
+-- Joins the rank as ranked.search_rank after the row and its sort timestamp.
+local function ranked_join(rank_sql)
+  if not rank_sql then return "" end
+  return " CROSS JOIN LATERAL (SELECT " .. rank_sql .. " AS search_rank) AS ranked"
+end
+
+-- Selects the rank for the next-page cursor.
+local function ranked_column(rank_sql)
+  return rank_sql and ", ranked.search_rank AS search_rank" or ""
+end
+
+-- Puts the rank ahead of the keyset in ORDER BY.
+local function ranked_order(rank_sql)
+  return rank_sql and "ranked.search_rank DESC, " or ""
+end
+
+-- Continues after the cursor's rank: lower ranks, or the same rank past the
+-- cursor's keyset. Without a ranked cursor the keyset condition is unchanged.
+local function ranked_cursor_sql(values, cursor, keyset_sql)
+  if cursor == nil or cursor.r == nil then return keyset_sql end
+  values[#values + 1] = cursor.r
+  local rank = "$" .. #values
+  return "(ranked.search_rank < " .. rank .. " OR (ranked.search_rank = " .. rank .. " AND " .. keyset_sql .. "))"
+end
+
+-- sortBy for search endpoints: "createdAt" (default) or "relevance".
+local function parse_search_sort(values)
+  local value = scalar(values, "sortBy")
+  if value == nil or value == "createdAt" then return "createdAt" end
+  if value == "relevance" then return "relevance" end
+  invalid("sortBy must be createdAt or relevance")
+end
+
+-- How well a record matches the search, from 5 (best) to 1, as Certified ranks
+-- results: the name equals the term (5), starts with it (4), has a word that
+-- starts with it (3), or contains it (2); otherwise the record matched on
+-- another field, such as its description (1). `term` is the lowered search
+-- term in SQL; `names` are SQL text expressions, and the best one counts.
+local function search_rank_sql(term, names)
+  local words = "' ' || translate(" .. term .. ", '-_.@/', '     ')"
+  local cases = {}
+  for _, name in ipairs(names) do
+    local value = "lower(COALESCE(" .. name .. ", ''))"
+    cases[#cases + 1] = "CASE WHEN btrim(" .. value .. ") = " .. term .. " THEN 5 " ..
+      "WHEN strpos(btrim(" .. value .. "), " .. term .. ") = 1 THEN 4 " ..
+      "WHEN strpos(' ' || translate(" .. value .. ", '-_.@/', '     '), " .. words .. ") > 0 THEN 3 " ..
+      "WHEN strpos(" .. value .. ", " .. term .. ") > 0 THEN 2 ELSE 1 END"
+  end
+  if #cases == 1 then return cases[1] end
+  return "GREATEST(" .. table.concat(cases, ", ") .. ")"
+end
+
+-- The rank expression for a search: nil for createdAt order, a constant when
+-- there is no term (blank search), otherwise search_rank_sql over `names`.
+local function search_rank_for(sort_by, values, search, names)
+  if sort_by ~= "relevance" then return nil end
+  if search == nil then return "0" end
+  values[#values + 1] = search
+  return search_rank_sql("lower($" .. #values .. ")", names)
+end
+
 local function activity_filter_values(key, format)
   local supplied = query_string_values(params, key)
   if not supplied then return nil end
@@ -518,7 +620,7 @@ local function activity_contributor_match(values, dids)
     "OR substring(" .. information_identifier .. " from '^at://([^/]+)/') IN (" .. set .. ")))"
 end
 
-local function activity_query(authors, has_organization_record, contributors, involved_actors, uris, search, limit, cursor, direction, include_total)
+local function activity_query(authors, has_organization_record, contributors, involved_actors, uris, search, limit, cursor, direction, include_total, sort_by)
   local where, values = { "activity.collection = $1" }, { ACTIVITY }
   if authors then add_in(where, values, "activity.did", authors) end
   add_organization_record_filter(where, has_organization_record, "activity.did")
@@ -537,6 +639,7 @@ local function activity_query(authors, has_organization_record, contributors, in
   end
   if uris then add_in(where, values, "activity.uri", uris) end
   add_record_text_search(where, values, "activity", search)
+  local rank_sql = search_rank_for(sort_by, values, search, { "activity.record::jsonb->>'title'" })
   local filter_sql = table.concat(where, " AND ")
   if cursor then
     values[#values + 1] = cursor.t
@@ -544,8 +647,8 @@ local function activity_query(authors, has_organization_record, contributors, in
     values[#values + 1] = cursor.u
     local uri = "$" .. #values
     local operator = direction == "asc" and ">" or "<"
-    where[#where + 1] = "(sorted.sort_at, activity.uri) " .. operator ..
-      " ((" .. timestamp .. ")::timestamptz, " .. uri .. ")"
+    where[#where + 1] = ranked_cursor_sql(values, cursor, "(sorted.sort_at, activity.uri) " .. operator ..
+      " ((" .. timestamp .. ")::timestamptz, " .. uri .. ")")
   end
 
   values[#values + 1] = limit + 1
@@ -553,9 +656,10 @@ local function activity_query(authors, has_organization_record, contributors, in
   local page_sql = "SELECT " .. (include_total and "sorted.sort_at AS sort_at, " or "") ..
     "activity.uri, activity.did, activity.cid, activity.indexed_at::text AS indexed_at, " ..
     "activity.record::text AS record, to_char(sorted.sort_at AT TIME ZONE 'UTC', " ..
-    "'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS sort_timestamp " ..
-    "FROM " .. visible_records("activity") .. " CROSS JOIN LATERAL (SELECT " .. created_at_sort("activity") .. " AS sort_at) AS sorted " ..
-    "WHERE " .. table.concat(where, " AND ") .. " ORDER BY sorted.sort_at " .. ordering ..
+    "'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS sort_timestamp" .. ranked_column(rank_sql) .. " " ..
+    "FROM " .. visible_records("activity") .. " CROSS JOIN LATERAL (SELECT " .. created_at_sort("activity") .. " AS sort_at) AS sorted" ..
+    ranked_join(rank_sql) .. " " ..
+    "WHERE " .. table.concat(where, " AND ") .. " ORDER BY " .. ranked_order(rank_sql) .. "sorted.sort_at " .. ordering ..
     ", activity.uri " .. ordering .. " LIMIT $" .. #values
   local sql = page_sql
   if include_total then
@@ -584,7 +688,7 @@ local function activity_query(authors, has_organization_record, contributors, in
   local next_cursor
   if more then
     local last = rows[#rows]
-    next_cursor = cursor_encode({ v = 1, d = direction, t = last.sort_timestamp, u = last.uri })
+    next_cursor = keyset_cursor_encode(direction, last, rank_sql ~= nil)
   end
   return views, next_cursor, total_count
 end
@@ -600,7 +704,12 @@ local function activity_list_response(search_enabled)
     limit = true,
     cursor = true,
   }
-  if search_enabled then allowed.search = true else allowed.includeTotal = true end
+  if search_enabled then
+    allowed.search = true
+    allowed.sortBy = true
+  else
+    allowed.includeTotal = true
+  end
   keys_only(params, allowed, "unknown query parameter: ")
 
   local authors = activity_filter_values("authors", "did")
@@ -619,9 +728,11 @@ local function activity_list_response(search_enabled)
   if not search_enabled then include_total = parse_include_total(params) end
   local direction = parse_sort_direction(params)
   local limit = parse_list_limit(params)
-  local cursor = decode_record_cursor(scalar(params, "cursor"), direction, ACTIVITY)
+  local sort_by = search_enabled and parse_search_sort(params) or "createdAt"
+  local cursor = decode_keyset_cursor(scalar(params, "cursor"), direction, sort_by == "relevance", ACTIVITY)
   local activities, next_cursor, total_count = activity_query(
-    authors, has_organization_record, contributors, involved_actors, uris, search, limit, cursor, direction, include_total)
+    authors, has_organization_record, contributors, involved_actors, uris, search, limit, cursor, direction, include_total,
+    sort_by)
   local response = { activities = toarray(activities) }
   if next_cursor then response.cursor = next_cursor end
   if include_total then response.totalCount = total_count end

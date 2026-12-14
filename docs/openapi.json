@@ -693,6 +693,20 @@
             }
           },
           {
+            "name": "sortBy",
+            "in": "query",
+            "required": false,
+            "description": "createdAt orders by creation time, then AT-URI, following sortDirection. relevance puts the best matches first: name equal to the search term, then name starting with it, then a word in the name starting with it, then the name containing it, then a match elsewhere (such as the description). Ties keep the createdAt order. Cursors are bound to sortBy.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "createdAt",
+                "relevance"
+              ],
+              "default": "createdAt"
+            }
+          },
+          {
             "name": "cursor",
             "in": "query",
             "required": false,
@@ -807,6 +821,20 @@
             "schema": {
               "type": "boolean",
               "default": false
+            }
+          },
+          {
+            "name": "sortBy",
+            "in": "query",
+            "required": false,
+            "description": "createdAt orders by creation time, then AT-URI, following sortDirection. relevance puts the best matches first: name equal to the search term, then name starting with it, then a word in the name starting with it, then the name containing it, then a match elsewhere (such as the description). Ties keep the createdAt order. Cursors are bound to sortBy.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "createdAt",
+                "relevance"
+              ],
+              "default": "createdAt"
             }
           },
           {
@@ -1537,6 +1565,20 @@
             "schema": {
               "type": "boolean",
               "default": false
+            }
+          },
+          {
+            "name": "sortBy",
+            "in": "query",
+            "required": false,
+            "description": "createdAt orders by creation time, then AT-URI, following sortDirection. relevance puts the best matches first: name equal to the search term, then name starting with it, then a word in the name starting with it, then the name containing it, then a match elsewhere (such as the description). Ties keep the createdAt order. Cursors are bound to sortBy.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "createdAt",
+                "relevance"
+              ],
+              "default": "createdAt"
             }
           },
           {
@@ -3905,6 +3947,20 @@
             }
           },
           {
+            "name": "sortBy",
+            "in": "query",
+            "required": false,
+            "description": "createdAt orders by creation time, then AT-URI, following sortDirection. relevance puts the best matches first: name equal to the search term, then name starting with it, then a word in the name starting with it, then the name containing it, then a match elsewhere (such as the description). Ties keep the createdAt order. Cursors are bound to sortBy.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "createdAt",
+                "relevance"
+              ],
+              "default": "createdAt"
+            }
+          },
+          {
             "name": "cursor",
             "in": "query",
             "required": false,
@@ -4358,6 +4414,20 @@
               "default": 25,
               "minimum": 1,
               "maximum": 100
+            }
+          },
+          {
+            "name": "sortBy",
+            "in": "query",
+            "required": false,
+            "description": "createdAt orders by creation time, then AT-URI, following sortDirection. relevance puts the best matches first: name equal to the search term, then name starting with it, then a word in the name starting with it, then the name containing it, then a match elsewhere (such as the description). Ties keep the createdAt order. Cursors are bound to sortBy.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "createdAt",
+                "relevance"
+              ],
+              "default": "createdAt"
             }
           },
           {

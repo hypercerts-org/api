@@ -18,6 +18,12 @@
           "tagUris": { "type": "array", "maxLength": 100, "description": "Require every supplied vocabulary-tag AT-URI to occur in record.tags; matching ignores CID and tag records.", "items": { "type": "string", "format": "at-uri" } },
           "sortDirection": { "type": "string", "default": "desc", "enum": ["asc", "desc"], "description": "Direction for (createdAt, uri) ordering; defaults to desc." },
           "limit": { "type": "integer", "default": 25, "minimum": 1, "maximum": 100, "description": "Maximum collections per page; defaults to 25." },
+          "sortBy": {
+            "type": "string",
+            "enum": ["createdAt", "relevance"],
+            "default": "createdAt",
+            "description": "createdAt orders by creation time, then AT-URI, following sortDirection. relevance puts the best matches first: name equal to the search term, then name starting with it, then a word in the name starting with it, then the name containing it, then a match elsewhere (such as the description). Ties keep the createdAt order. Cursors are bound to sortBy."
+          },
           "cursor": { "type": "string", "description": "Opaque cursor from a previous response; use the same sortDirection." }
         }
       },

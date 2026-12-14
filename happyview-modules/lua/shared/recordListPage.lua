@@ -1,6 +1,12 @@
 -- Standard record lists use the same (timestamp, URI) keyset. The caller
 -- supplies its filters, timestamp fallback and error-mapping query function.
+-- page.rank_sql, for searches sorted by relevance, puts a rank ahead of the
+-- keyset (see rankedKeyset.lua); counted pages are never ranked.
 local function record_page_rows(page)
+  if page.include_total and page.rank_sql then
+    error(page.failure .. ": a ranked page cannot be counted", 0)
+  end
+  local rank = page.rank_sql
   local source = visible_records(page.alias)
   local prefix = page.alias and page.alias .. "." or ""
   local filters = table.concat(page.where, " AND ")
@@ -11,11 +17,13 @@ local function record_page_rows(page)
     local timestamp, key = #values + 1, #values + 2
     values[timestamp], values[key] = page.cursor.t, page.cursor.u
     local operator = page.direction == "asc" and ">" or "<"
-    cursor_sql = "(sorted.sort_at, " .. uri .. ") " .. operator .. " (($" .. timestamp .. ")::timestamptz, $" .. key .. ")"
+    cursor_sql = ranked_cursor_sql(values, page.cursor,
+      "(sorted.sort_at, " .. uri .. ") " .. operator .. " (($" .. timestamp .. ")::timestamptz, $" .. key .. ")")
   end
   values[#values + 1] = page.limit + 1
   local ordering = page.direction == "asc" and "ASC" or "DESC"
-  local page_order = " ORDER BY sorted.sort_at " .. ordering .. ", " .. uri .. " " .. ordering .. " LIMIT $" .. #values
+  local page_order = " ORDER BY " .. ranked_order(rank) .. "sorted.sort_at " .. ordering .. ", " .. uri .. " " ..
+    ordering .. " LIMIT $" .. #values
   local timestamp = "to_char(sorted.sort_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS sort_timestamp"
   local sql
   if page.include_total then
@@ -40,8 +48,8 @@ local function record_page_rows(page)
   else
     local columns = prefix .. "uri, " .. prefix .. "did, " .. prefix .. "cid, " ..
       prefix .. "indexed_at::text AS indexed_at, " .. prefix .. "record::text AS record, "
-    sql = "SELECT " .. columns .. timestamp .. " FROM " .. source .. " CROSS JOIN LATERAL (SELECT " ..
-      page.sort_key .. " AS sort_at)" .. (page.alias and " AS sorted" or " sorted") .. " WHERE " .. filters ..
+    sql = "SELECT " .. columns .. timestamp .. ranked_column(rank) .. " FROM " .. source .. " CROSS JOIN LATERAL (SELECT " ..
+      page.sort_key .. " AS sort_at)" .. (page.alias and " AS sorted" or " sorted") .. ranked_join(rank) .. " WHERE " .. filters ..
       (cursor_sql and " AND " .. cursor_sql or "") .. page_order
   end
   local rows = page.query(sql, values)
@@ -61,7 +69,7 @@ local function query_record_page(page)
   if #rows > page.limit then
     rows[#rows] = nil
     local last = rows[#rows]
-    next_cursor = cursor_encode({ v = 1, d = page.direction, t = last.sort_timestamp, u = last.uri, f = page.signature })
+    next_cursor = keyset_cursor_encode(page.direction, last, page.rank_sql ~= nil, page.signature)
   end
   return rows, next_cursor, count
 end

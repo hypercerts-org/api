@@ -61,8 +61,16 @@ local function query_organizations(filters, limit, cursor, direction, include_to
       search_parameter .. ")) > 0 OR strpos(lower(COALESCE(profile.record::jsonb->>'description', '')), lower(" ..
       search_parameter .. ")) > 0)))"
   end
+  -- Search matches the legal name or the account's profile, so rank by the better of its two names.
+  local rank_sql = search_rank_for(filters.sortBy, values, search, {
+    "organization.record::jsonb->>'legalName'",
+    "(SELECT profile.record::jsonb->>'displayName' FROM " .. visible_records("profile") ..
+      " WHERE profile.collection = 'app.certified.actor.profile' AND profile.did = organization.did" ..
+      " AND profile.rkey = 'self' LIMIT 1)",
+  })
   local rows, next_cursor, total_count = query_record_page({
     query = query, failure = "OrganizationQueryFailed", alias = "organization", sort_key = created_at_sort("organization"),
+    rank_sql = rank_sql,
     where = where, values = values, limit = limit, cursor = cursor, direction = direction, include_total = include_total,
   })
   return organization_actors(rows), next_cursor, total_count
@@ -80,6 +88,7 @@ local function organizations_response(search_enabled)
   if search_enabled then
     allowed.actors = true
     allowed.search = true
+    allowed.sortBy = true
   else
     allowed.includeTotal = true
   end
@@ -101,7 +110,8 @@ local function organizations_response(search_enabled)
   local limit = parse_list_limit(params)
 
   local direction = parse_sort_direction(params)
-  local cursor = decode_record_cursor(scalar(params, "cursor"), direction, valid_organization_uri)
+  local sort_by = search_enabled and parse_search_sort(params) or "createdAt"
+  local cursor = decode_keyset_cursor(scalar(params, "cursor"), direction, sort_by == "relevance", valid_organization_uri)
   local exclude_unlisted = parse_query_flag(params, "excludeUnlisted")
   if exclude_unlisted and visibility == "unlisted" then
     invalid("excludeUnlisted cannot be combined with visibility=unlisted")
@@ -112,6 +122,7 @@ local function organizations_response(search_enabled)
     visibility = visibility,
     excludeUnlisted = exclude_unlisted,
     search = search,
+    sortBy = sort_by,
   }
   local actors_result, next_cursor, total_count = query_organizations(filters, limit, cursor, direction, include_total)
   local response = { actors = toarray(actors_result), totalCount = total_count }

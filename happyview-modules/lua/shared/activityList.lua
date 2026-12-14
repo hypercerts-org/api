@@ -30,7 +30,7 @@ local function activity_contributor_match(values, dids)
     "OR substring(" .. information_identifier .. " from '^at://([^/]+)/') IN (" .. set .. ")))"
 end
 
-local function activity_query(authors, has_organization_record, contributors, involved_actors, uris, search, limit, cursor, direction, include_total)
+local function activity_query(authors, has_organization_record, contributors, involved_actors, uris, search, limit, cursor, direction, include_total, sort_by)
   local where, values = { "activity.collection = $1" }, { ACTIVITY }
   if authors then add_in(where, values, "activity.did", authors) end
   add_organization_record_filter(where, has_organization_record, "activity.did")
@@ -49,6 +49,7 @@ local function activity_query(authors, has_organization_record, contributors, in
   end
   if uris then add_in(where, values, "activity.uri", uris) end
   add_record_text_search(where, values, "activity", search)
+  local rank_sql = search_rank_for(sort_by, values, search, { "activity.record::jsonb->>'title'" })
   local filter_sql = table.concat(where, " AND ")
   if cursor then
     values[#values + 1] = cursor.t
@@ -56,8 +57,8 @@ local function activity_query(authors, has_organization_record, contributors, in
     values[#values + 1] = cursor.u
     local uri = "$" .. #values
     local operator = direction == "asc" and ">" or "<"
-    where[#where + 1] = "(sorted.sort_at, activity.uri) " .. operator ..
-      " ((" .. timestamp .. ")::timestamptz, " .. uri .. ")"
+    where[#where + 1] = ranked_cursor_sql(values, cursor, "(sorted.sort_at, activity.uri) " .. operator ..
+      " ((" .. timestamp .. ")::timestamptz, " .. uri .. ")")
   end
 
   values[#values + 1] = limit + 1
@@ -65,9 +66,10 @@ local function activity_query(authors, has_organization_record, contributors, in
   local page_sql = "SELECT " .. (include_total and "sorted.sort_at AS sort_at, " or "") ..
     "activity.uri, activity.did, activity.cid, activity.indexed_at::text AS indexed_at, " ..
     "activity.record::text AS record, to_char(sorted.sort_at AT TIME ZONE 'UTC', " ..
-    "'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS sort_timestamp " ..
-    "FROM " .. visible_records("activity") .. " CROSS JOIN LATERAL (SELECT " .. created_at_sort("activity") .. " AS sort_at) AS sorted " ..
-    "WHERE " .. table.concat(where, " AND ") .. " ORDER BY sorted.sort_at " .. ordering ..
+    "'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS sort_timestamp" .. ranked_column(rank_sql) .. " " ..
+    "FROM " .. visible_records("activity") .. " CROSS JOIN LATERAL (SELECT " .. created_at_sort("activity") .. " AS sort_at) AS sorted" ..
+    ranked_join(rank_sql) .. " " ..
+    "WHERE " .. table.concat(where, " AND ") .. " ORDER BY " .. ranked_order(rank_sql) .. "sorted.sort_at " .. ordering ..
     ", activity.uri " .. ordering .. " LIMIT $" .. #values
   local sql = page_sql
   if include_total then
@@ -96,7 +98,7 @@ local function activity_query(authors, has_organization_record, contributors, in
   local next_cursor
   if more then
     local last = rows[#rows]
-    next_cursor = cursor_encode({ v = 1, d = direction, t = last.sort_timestamp, u = last.uri })
+    next_cursor = keyset_cursor_encode(direction, last, rank_sql ~= nil)
   end
   return views, next_cursor, total_count
 end
@@ -112,7 +114,12 @@ local function activity_list_response(search_enabled)
     limit = true,
     cursor = true,
   }
-  if search_enabled then allowed.search = true else allowed.includeTotal = true end
+  if search_enabled then
+    allowed.search = true
+    allowed.sortBy = true
+  else
+    allowed.includeTotal = true
+  end
   keys_only(params, allowed, "unknown query parameter: ")
 
   local authors = activity_filter_values("authors", "did")
@@ -131,9 +138,11 @@ local function activity_list_response(search_enabled)
   if not search_enabled then include_total = parse_include_total(params) end
   local direction = parse_sort_direction(params)
   local limit = parse_list_limit(params)
-  local cursor = decode_record_cursor(scalar(params, "cursor"), direction, ACTIVITY)
+  local sort_by = search_enabled and parse_search_sort(params) or "createdAt"
+  local cursor = decode_keyset_cursor(scalar(params, "cursor"), direction, sort_by == "relevance", ACTIVITY)
   local activities, next_cursor, total_count = activity_query(
-    authors, has_organization_record, contributors, involved_actors, uris, search, limit, cursor, direction, include_total)
+    authors, has_organization_record, contributors, involved_actors, uris, search, limit, cursor, direction, include_total,
+    sort_by)
   local response = { activities = toarray(activities) }
   if next_cursor then response.cursor = next_cursor end
   if include_total then response.totalCount = total_count end

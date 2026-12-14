@@ -83,6 +83,7 @@
         "../../lua/shared/listWhere.lua",
         "../../lua/shared/queryFlag.lua",
         "../../lua/shared/includeTotal.lua",
+        "../../lua/shared/rankedKeyset.lua",
         "../../lua/shared/recordListPage.lua",
         "../../lua/shared/acknowledgementList.lua"
       ],

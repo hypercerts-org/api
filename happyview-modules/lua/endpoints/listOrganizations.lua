@@ -193,6 +193,43 @@ local function decode_record_cursor(token, direction, record_uri, valid_t)
     return valid and collection == record_uri
   end)
 end
+
+-- The next-page cursor after `row`. Pages ranked by relevance (see
+-- rankedKeyset.lua) use version 2, which also carries the row's rank.
+local function keyset_cursor_encode(direction, row, ranked, signature)
+  if not ranked then
+    return cursor_encode({ v = 1, d = direction, t = row.sort_timestamp, u = row.uri, f = signature })
+  end
+  return cursor_encode({
+    v = 2, s = "relevance", d = direction, r = tonumber(row.search_rank), t = row.sort_timestamp, u = row.uri,
+  })
+end
+
+-- decode_record_cursor, or for ranked pages a version 2 cursor with its rank.
+-- A cursor from the other kind of page is rejected.
+local function decode_keyset_cursor(token, direction, ranked, record_uri)
+  if not ranked then return decode_record_cursor(token, direction, record_uri) end
+  if token == nil then return nil end
+  local ok, value = pcall(json.decode, decode_hex_cursor_token(token))
+  if not ok or type(value) ~= "table" or value.v ~= 2 or value.s ~= "relevance" or value.d ~= direction
+    or type(value.r) ~= "number" or value.r % 1 ~= 0 or value.r < 0 or value.r > 5
+    or type(value.t) ~= "string" or type(value.u) ~= "string" then
+    invalid("cursor is malformed or belongs to another sortBy or sortDirection")
+  end
+  local keys = { v = true, s = true, d = true, r = true, t = true, u = true }
+  for key in pairs(value) do
+    if not keys[key] then invalid("cursor is malformed") end
+  end
+  local valid_uri
+  if type(record_uri) == "function" then
+    valid_uri = record_uri(value.u)
+  else
+    local valid, collection = valid_record_uri(value.u)
+    valid_uri = valid and collection == record_uri
+  end
+  if not valid_datetime(value.t) or not valid_uri then invalid("cursor is malformed") end
+  return value
+end
 -- luacheck: pop
 
 local function parse_sort_direction(params)
@@ -385,9 +422,44 @@ local function parse_include_total(values)
   return parse_query_flag(values, "includeTotal")
 end
 
+-- An optional rank in front of a list's (timestamp, URI) keyset: rows order by
+-- ranked.search_rank (highest first), then by the usual keyset. rank_sql is an
+-- SQL expression over the list's row, or nil for the plain keyset.
+
+-- Joins the rank as ranked.search_rank after the row and its sort timestamp.
+local function ranked_join(rank_sql)
+  if not rank_sql then return "" end
+  return " CROSS JOIN LATERAL (SELECT " .. rank_sql .. " AS search_rank) AS ranked"
+end
+
+-- Selects the rank for the next-page cursor.
+local function ranked_column(rank_sql)
+  return rank_sql and ", ranked.search_rank AS search_rank" or ""
+end
+
+-- Puts the rank ahead of the keyset in ORDER BY.
+local function ranked_order(rank_sql)
+  return rank_sql and "ranked.search_rank DESC, " or ""
+end
+
+-- Continues after the cursor's rank: lower ranks, or the same rank past the
+-- cursor's keyset. Without a ranked cursor the keyset condition is unchanged.
+local function ranked_cursor_sql(values, cursor, keyset_sql)
+  if cursor == nil or cursor.r == nil then return keyset_sql end
+  values[#values + 1] = cursor.r
+  local rank = "$" .. #values
+  return "(ranked.search_rank < " .. rank .. " OR (ranked.search_rank = " .. rank .. " AND " .. keyset_sql .. "))"
+end
+
 -- Standard record lists use the same (timestamp, URI) keyset. The caller
 -- supplies its filters, timestamp fallback and error-mapping query function.
+-- page.rank_sql, for searches sorted by relevance, puts a rank ahead of the
+-- keyset (see rankedKeyset.lua); counted pages are never ranked.
 local function record_page_rows(page)
+  if page.include_total and page.rank_sql then
+    error(page.failure .. ": a ranked page cannot be counted", 0)
+  end
+  local rank = page.rank_sql
   local source = visible_records(page.alias)
   local prefix = page.alias and page.alias .. "." or ""
   local filters = table.concat(page.where, " AND ")
@@ -398,11 +470,13 @@ local function record_page_rows(page)
     local timestamp, key = #values + 1, #values + 2
     values[timestamp], values[key] = page.cursor.t, page.cursor.u
     local operator = page.direction == "asc" and ">" or "<"
-    cursor_sql = "(sorted.sort_at, " .. uri .. ") " .. operator .. " (($" .. timestamp .. ")::timestamptz, $" .. key .. ")"
+    cursor_sql = ranked_cursor_sql(values, page.cursor,
+      "(sorted.sort_at, " .. uri .. ") " .. operator .. " (($" .. timestamp .. ")::timestamptz, $" .. key .. ")")
   end
   values[#values + 1] = page.limit + 1
   local ordering = page.direction == "asc" and "ASC" or "DESC"
-  local page_order = " ORDER BY sorted.sort_at " .. ordering .. ", " .. uri .. " " .. ordering .. " LIMIT $" .. #values
+  local page_order = " ORDER BY " .. ranked_order(rank) .. "sorted.sort_at " .. ordering .. ", " .. uri .. " " ..
+    ordering .. " LIMIT $" .. #values
   local timestamp = "to_char(sorted.sort_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS sort_timestamp"
   local sql
   if page.include_total then
@@ -427,8 +501,8 @@ local function record_page_rows(page)
   else
     local columns = prefix .. "uri, " .. prefix .. "did, " .. prefix .. "cid, " ..
       prefix .. "indexed_at::text AS indexed_at, " .. prefix .. "record::text AS record, "
-    sql = "SELECT " .. columns .. timestamp .. " FROM " .. source .. " CROSS JOIN LATERAL (SELECT " ..
-      page.sort_key .. " AS sort_at)" .. (page.alias and " AS sorted" or " sorted") .. " WHERE " .. filters ..
+    sql = "SELECT " .. columns .. timestamp .. ranked_column(rank) .. " FROM " .. source .. " CROSS JOIN LATERAL (SELECT " ..
+      page.sort_key .. " AS sort_at)" .. (page.alias and " AS sorted" or " sorted") .. ranked_join(rank) .. " WHERE " .. filters ..
       (cursor_sql and " AND " .. cursor_sql or "") .. page_order
   end
   local rows = page.query(sql, values)
@@ -448,9 +522,45 @@ local function query_record_page(page)
   if #rows > page.limit then
     rows[#rows] = nil
     local last = rows[#rows]
-    next_cursor = cursor_encode({ v = 1, d = page.direction, t = last.sort_timestamp, u = last.uri, f = page.signature })
+    next_cursor = keyset_cursor_encode(page.direction, last, page.rank_sql ~= nil, page.signature)
   end
   return rows, next_cursor, count
+end
+
+-- sortBy for search endpoints: "createdAt" (default) or "relevance".
+local function parse_search_sort(values)
+  local value = scalar(values, "sortBy")
+  if value == nil or value == "createdAt" then return "createdAt" end
+  if value == "relevance" then return "relevance" end
+  invalid("sortBy must be createdAt or relevance")
+end
+
+-- How well a record matches the search, from 5 (best) to 1, as Certified ranks
+-- results: the name equals the term (5), starts with it (4), has a word that
+-- starts with it (3), or contains it (2); otherwise the record matched on
+-- another field, such as its description (1). `term` is the lowered search
+-- term in SQL; `names` are SQL text expressions, and the best one counts.
+local function search_rank_sql(term, names)
+  local words = "' ' || translate(" .. term .. ", '-_.@/', '     ')"
+  local cases = {}
+  for _, name in ipairs(names) do
+    local value = "lower(COALESCE(" .. name .. ", ''))"
+    cases[#cases + 1] = "CASE WHEN btrim(" .. value .. ") = " .. term .. " THEN 5 " ..
+      "WHEN strpos(btrim(" .. value .. "), " .. term .. ") = 1 THEN 4 " ..
+      "WHEN strpos(' ' || translate(" .. value .. ", '-_.@/', '     '), " .. words .. ") > 0 THEN 3 " ..
+      "WHEN strpos(" .. value .. ", " .. term .. ") > 0 THEN 2 ELSE 1 END"
+  end
+  if #cases == 1 then return cases[1] end
+  return "GREATEST(" .. table.concat(cases, ", ") .. ")"
+end
+
+-- The rank expression for a search: nil for createdAt order, a constant when
+-- there is no term (blank search), otherwise search_rank_sql over `names`.
+local function search_rank_for(sort_by, values, search, names)
+  if sort_by ~= "relevance" then return nil end
+  if search == nil then return "0" end
+  values[#values + 1] = search
+  return search_rank_sql("lower($" .. #values .. ")", names)
 end
 
 -- Hydrates page rows through the shared actor lookup, keeping this API's error
@@ -516,8 +626,16 @@ local function query_organizations(filters, limit, cursor, direction, include_to
       search_parameter .. ")) > 0 OR strpos(lower(COALESCE(profile.record::jsonb->>'description', '')), lower(" ..
       search_parameter .. ")) > 0)))"
   end
+  -- Search matches the legal name or the account's profile, so rank by the better of its two names.
+  local rank_sql = search_rank_for(filters.sortBy, values, search, {
+    "organization.record::jsonb->>'legalName'",
+    "(SELECT profile.record::jsonb->>'displayName' FROM " .. visible_records("profile") ..
+      " WHERE profile.collection = 'app.certified.actor.profile' AND profile.did = organization.did" ..
+      " AND profile.rkey = 'self' LIMIT 1)",
+  })
   local rows, next_cursor, total_count = query_record_page({
     query = query, failure = "OrganizationQueryFailed", alias = "organization", sort_key = created_at_sort("organization"),
+    rank_sql = rank_sql,
     where = where, values = values, limit = limit, cursor = cursor, direction = direction, include_total = include_total,
   })
   return organization_actors(rows), next_cursor, total_count
@@ -535,6 +653,7 @@ local function organizations_response(search_enabled)
   if search_enabled then
     allowed.actors = true
     allowed.search = true
+    allowed.sortBy = true
   else
     allowed.includeTotal = true
   end
@@ -556,7 +675,8 @@ local function organizations_response(search_enabled)
   local limit = parse_list_limit(params)
 
   local direction = parse_sort_direction(params)
-  local cursor = decode_record_cursor(scalar(params, "cursor"), direction, valid_organization_uri)
+  local sort_by = search_enabled and parse_search_sort(params) or "createdAt"
+  local cursor = decode_keyset_cursor(scalar(params, "cursor"), direction, sort_by == "relevance", valid_organization_uri)
   local exclude_unlisted = parse_query_flag(params, "excludeUnlisted")
   if exclude_unlisted and visibility == "unlisted" then
     invalid("excludeUnlisted cannot be combined with visibility=unlisted")
@@ -567,6 +687,7 @@ local function organizations_response(search_enabled)
     visibility = visibility,
     excludeUnlisted = exclude_unlisted,
     search = search,
+    sortBy = sort_by,
   }
   local actors_result, next_cursor, total_count = query_organizations(filters, limit, cursor, direction, include_total)
   local response = { actors = toarray(actors_result), totalCount = total_count }

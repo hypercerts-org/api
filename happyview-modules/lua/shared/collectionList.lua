@@ -72,25 +72,26 @@ local function collection_list_apply_cursor(where, values, cursor, direction)
     values[#values + 1] = cursor.u
     local uri = "$" .. #values
     local operator = direction == "asc" and ">" or "<"
-    where[#where + 1] = "(sorted.sort_at, collection.uri) " .. operator ..
-      " ((" .. timestamp .. ")::timestamptz, " .. uri .. ")"
+    where[#where + 1] = ranked_cursor_sql(values, cursor, "(sorted.sort_at, collection.uri) " .. operator ..
+      " ((" .. timestamp .. ")::timestamptz, " .. uri .. ")")
   end
 end
 
-local function collection_list_sql(where, values, limit, direction, include_sort_at)
+local function collection_list_sql(where, values, limit, direction, include_sort_at, rank_sql)
   values[#values + 1] = limit + 1
   local ordering = direction == "asc" and "ASC" or "DESC"
   local sort_key = created_at_sort("collection")
   return "SELECT " .. (include_sort_at and "sorted.sort_at AS sort_at, " or "") ..
     "collection.uri, collection.did, collection.cid, collection.indexed_at::text AS indexed_at, " ..
     "collection.record::text AS record, to_char(sorted.sort_at AT TIME ZONE 'UTC', " ..
-    "'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS sort_timestamp " ..
-    "FROM " .. visible_records("collection") .. " CROSS JOIN LATERAL (SELECT " .. sort_key .. " AS sort_at) AS sorted " ..
-    "WHERE " .. table.concat(where, " AND ") .. " ORDER BY sorted.sort_at " .. ordering ..
+    "'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS sort_timestamp" .. ranked_column(rank_sql) .. " " ..
+    "FROM " .. visible_records("collection") .. " CROSS JOIN LATERAL (SELECT " .. sort_key .. " AS sort_at) AS sorted" ..
+    ranked_join(rank_sql) .. " " ..
+    "WHERE " .. table.concat(where, " AND ") .. " ORDER BY " .. ranked_order(rank_sql) .. "sorted.sort_at " .. ordering ..
     ", collection.uri " .. ordering .. " LIMIT $" .. #values
 end
 
-local function collection_list_page(rows, limit, direction, include_total)
+local function collection_list_page(rows, limit, direction, include_total, ranked)
   local total_count
   if include_total then
     total_count = rows[1] and tonumber(rows[1].total_count)
@@ -110,16 +111,17 @@ local function collection_list_page(rows, limit, direction, include_total)
   local next_cursor
   if more then
     local last = rows[#rows]
-    next_cursor = cursor_encode({ v = 1, d = direction, t = last.sort_timestamp, u = last.uri })
+    next_cursor = keyset_cursor_encode(direction, last, ranked)
   end
   return views, next_cursor, total_count
 end
 
 local function collection_list_query(filters, search, limit, cursor, direction, include_total)
   local where, values = collection_list_filters(filters, search)
+  local rank_sql = search_rank_for(filters.sortBy, values, search, { "collection.record::jsonb->>'title'" })
   local filter_sql = table.concat(where, " AND ")
   collection_list_apply_cursor(where, values, cursor, direction)
-  local page_sql = collection_list_sql(where, values, limit, direction, include_total)
+  local page_sql = collection_list_sql(where, values, limit, direction, include_total, rank_sql)
   local sql = page_sql
   if include_total then
     local ordering = direction == "asc" and "ASC" or "DESC"
@@ -128,7 +130,7 @@ local function collection_list_query(filters, search, limit, cursor, direction, 
       "SELECT page.uri, page.did, page.cid, page.indexed_at, page.record, page.sort_timestamp, total.total_count " ..
       "FROM total LEFT JOIN page ON TRUE ORDER BY page.sort_at " .. ordering .. ", page.uri " .. ordering
   end
-  return collection_list_page(collection_query(sql, values), limit, direction, include_total)
+  return collection_list_page(collection_query(sql, values), limit, direction, include_total, rank_sql ~= nil)
 end
 
 local function collection_list_response(search_enabled)
@@ -143,7 +145,12 @@ local function collection_list_response(search_enabled)
     limit = true,
     cursor = true,
   }
-  if search_enabled then allowed.search = true else allowed.includeTotal = true end
+  if search_enabled then
+    allowed.search = true
+    allowed.sortBy = true
+  else
+    allowed.includeTotal = true
+  end
   keys_only(params, allowed, "unknown query parameter: ")
 
   local authors = collection_filter_values("authors", "did")
@@ -163,7 +170,8 @@ local function collection_list_response(search_enabled)
   if not search_enabled then include_total = parse_include_total(params) end
   local direction = parse_sort_direction(params)
   local limit = parse_list_limit(params)
-  local cursor = decode_record_cursor(scalar(params, "cursor"), direction, COLLECTION)
+  local sort_by = search_enabled and parse_search_sort(params) or "createdAt"
+  local cursor = decode_keyset_cursor(scalar(params, "cursor"), direction, sort_by == "relevance", COLLECTION)
   local collections, next_cursor, total_count = collection_list_query({
     authors = authors,
     hasOrganizationRecord = has_organization_record,
@@ -171,6 +179,7 @@ local function collection_list_response(search_enabled)
     uris = uris,
     itemUris = item_uris,
     tagUris = tag_uris,
+    sortBy = sort_by,
   }, search, limit, cursor, direction, include_total)
   local response = { collections = toarray(collections) }
   if next_cursor then response.cursor = next_cursor end

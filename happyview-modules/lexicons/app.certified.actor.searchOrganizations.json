@@ -47,6 +47,12 @@
             "default": false,
             "description": "When true, leave out organizations whose visibility is unlisted. Organizations with another or no visibility stay. Cannot be combined with visibility=unlisted."
           },
+          "sortBy": {
+            "type": "string",
+            "enum": ["createdAt", "relevance"],
+            "default": "createdAt",
+            "description": "createdAt orders by creation time, then AT-URI, following sortDirection. relevance puts the best matches first: name equal to the search term, then name starting with it, then a word in the name starting with it, then the name containing it, then a match elsewhere (such as the description). Ties keep the createdAt order. Cursors are bound to sortBy."
+          },
           "cursor": {
             "type": "string",
             "description": "Opaque cursor bound to sortDirection; keep other parameters unchanged between pages."

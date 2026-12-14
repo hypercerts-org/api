@@ -54,6 +54,8 @@
         "../../lua/shared/includeTotal.lua",
         "../../lua/shared/recordTextSearch.lua",
         "../../lua/shared/organizationRecordFilter.lua",
+        "../../lua/shared/rankedKeyset.lua",
+        "../../lua/shared/searchRelevance.lua",
         "../../lua/shared/collectionList.lua"
       ],
       "config": {
@@ -96,6 +98,8 @@
         "../../lua/shared/includeTotal.lua",
         "../../lua/shared/recordTextSearch.lua",
         "../../lua/shared/organizationRecordFilter.lua",
+        "../../lua/shared/rankedKeyset.lua",
+        "../../lua/shared/searchRelevance.lua",
         "../../lua/shared/collectionList.lua"
       ],
       "config": {
