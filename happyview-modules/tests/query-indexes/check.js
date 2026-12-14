@@ -70,14 +70,15 @@ async function check(client) {
     query.before = await measure(client, query);
     assert.ok(query.before.rows[0]?.uri, query.name);
   }
-  function apply(file) {
-    execFileSync(
-      "psql",
-      ["-Xq", "-v", "ON_ERROR_STOP=1", "-h", directory, "-U", "postgres", "-d", "postgres"],
-      { input: read(`../../sql/${file}.sql`), env: { PATH: process.env.PATH } },
-    );
-  }
-  apply("query-indexes");
+  // psql runs each statement on its own, as the validator's migrate does for this file.
+  execFileSync(
+    "psql",
+    ["-Xq", "-v", "ON_ERROR_STOP=1", "-h", directory, "-U", "postgres", "-d", "postgres"],
+    {
+      input: read("../../../packages/record-validator/migrations/002_api_query_indexes.sql"),
+      env: { PATH: process.env.PATH },
+    },
+  );
   for (const query of queries) {
     const after = await measure(client, query);
     assert.deepEqual(after.rows, query.before.rows, query.name);
@@ -89,11 +90,6 @@ async function check(client) {
     }
     process.stdout.write(`${query.name}: ${query.before.ms} -> ${after.ms} ms\n`);
   }
-  apply("drop-query-indexes");
-  const remaining = await client.query(
-    String.raw`SELECT indexname FROM pg_indexes WHERE tablename = 'happyview_records' AND indexname LIKE 'hc\_%'`,
-  );
-  assert.deepEqual(remaining.rows, []);
 }
 
 const directory = mkdtempSync(join(tmpdir(), "hc-plans-"));

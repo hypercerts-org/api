@@ -1,0 +1,65 @@
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import {
+  concurrentIndexName,
+  isNoTransaction,
+  MIGRATIONS_DIR,
+  NO_TRANSACTION_MARKER,
+  splitStatements,
+} from "../../src/migrations.js";
+
+describe("no-transaction migrations", () => {
+  it("are marked by their first line only", () => {
+    expect(isNoTransaction(`${NO_TRANSACTION_MARKER}\nSELECT 1;\n`)).toBe(true);
+    expect(isNoTransaction(`  ${NO_TRANSACTION_MARKER}  \r\nSELECT 1;\n`)).toBe(true);
+    expect(isNoTransaction(`-- a comment\n${NO_TRANSACTION_MARKER}\nSELECT 1;\n`)).toBe(false);
+    expect(isNoTransaction("CREATE TABLE t (x int);\n")).toBe(false);
+  });
+
+  it("split into statements at line-ending semicolons, without comment lines", () => {
+    const sql = [
+      NO_TRANSACTION_MARKER,
+      "-- builds one index; then analyzes",
+      "CREATE INDEX CONCURRENTLY IF NOT EXISTS a",
+      "    ON t ((x))",
+      "    WHERE kind = 'a';",
+      "",
+      "ANALYZE t;  ",
+      "SELECT 1",
+    ].join("\r\n");
+    expect(splitStatements(sql)).toEqual([
+      "CREATE INDEX CONCURRENTLY IF NOT EXISTS a\r\n    ON t ((x))\r\n    WHERE kind = 'a'",
+      "ANALYZE t",
+      "SELECT 1",
+    ]);
+  });
+
+  it("reject a semicolon that does not end a line", () => {
+    expect(() => splitStatements("SELECT ';' AS x;\n")).toThrow(/semicolon/);
+    expect(() => splitStatements("SELECT 1; SELECT 2;\n")).toThrow(/semicolon/);
+  });
+
+  it("name the index a concurrent, repeatable build creates", () => {
+    expect(concurrentIndexName("CREATE INDEX CONCURRENTLY IF NOT EXISTS hc_a\n ON t (x)")).toBe(
+      "hc_a",
+    );
+    expect(concurrentIndexName("create unique index concurrently if not exists s.b on t (x)")).toBe(
+      "s.b",
+    );
+    expect(concurrentIndexName("CREATE INDEX CONCURRENTLY hc_a ON t (x)")).toBeUndefined();
+    expect(concurrentIndexName("ANALYZE t")).toBeUndefined();
+  });
+
+  it("include the API query indexes, each built concurrently and repeatably", async () => {
+    const sql = await readFile(path.join(MIGRATIONS_DIR, "002_api_query_indexes.sql"), "utf8");
+    expect(isNoTransaction(sql)).toBe(true);
+    const statements = splitStatements(sql);
+    const indexes = statements.map(concurrentIndexName).filter(Boolean);
+    expect(indexes).toHaveLength(11);
+    expect(new Set(indexes).size).toBe(11);
+    expect(statements.filter((statement) => !concurrentIndexName(statement))).toEqual([
+      "ANALYZE happyview_records",
+    ]);
+  });
+});

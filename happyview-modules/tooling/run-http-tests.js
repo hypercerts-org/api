@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { accessSync, constants, statSync } from "node:fs";
-import { appendFile, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { appendFile, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -467,11 +467,6 @@ async function installAndSeedApi(context) {
   });
   bootstrapAdmin(context.psqlPath, pgEnv, context.adminToken);
   applyValidationSchema(context, postgresPort);
-  psql(
-    context.psqlPath,
-    pgEnv,
-    await readFile(path.join(apiRoot, "sql/query-indexes.sql"), "utf8"),
-  );
 
   const localEnv = localProxyEnvironment(process.env);
   const installerEnv = {

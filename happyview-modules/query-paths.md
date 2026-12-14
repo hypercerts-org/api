@@ -1,10 +1,10 @@
 # PostgreSQL query paths
 
-The API owns indexes that depend on the meaning of a record. HappyView owns the generic record and reference tables. Run the optional SQL here separately from `install:api` and the validator's transactional migrations. The handlers work without it.
+The API's queries run against HappyView's `happyview_records` table. HappyView creates the generic indexes on it. The API adds indexes that depend on what a record means, such as the subject of a badge award. The record validator's `migrate` builds them, so every installation gets them automatically.
 
 ## What the indexes cover
 
-`query-indexes.sql` adds 11 partial equality indexes to `happyview_records`:
+Migration `002_api_query_indexes.sql` in [`packages/record-validator/migrations`](../packages/record-validator/migrations) adds 11 partial equality indexes to `happyview_records`:
 
 - `listBadgeAwards`: subject as a string DID, typed DID or record URI, plus the badge definition URI. Both DID predicates need an index for PostgreSQL to combine them with a bitmap OR.
 - `listBadgeResponses`, `getBadgeAward` and `listBadgeAwards`: the award URI on a response. The lateral join still matches the CID and recipient, filters response status and selects the latest row. For recipients with few responses PostgreSQL may prefer the existing author index.
@@ -12,14 +12,13 @@ The API owns indexes that depend on the meaning of a record. HappyView owns the 
 
 Only the fixed collection names are SQL literals. Request values remain bound. This lets PostgreSQL prove the partial index predicates even when it reuses a generic plan. Hash indexes are for equality only. They do not sort results, eliminate the cost of large match sets, or make exact counts constant time.
 
-## Rollout
+## How the indexes are built
 
-Use the table owner's connection with the HappyView schema first in `search_path`. Start on a test database. Run from this directory. The scripts use `CREATE/DROP INDEX CONCURRENTLY`: use autocommit, no transaction wrapper, and run only one build at a time. Each build scans the shared table and adds write and storage costs.
+`migrate` runs on every deploy of the record validator, which the API already requires. A fresh installation builds the indexes on an empty table in moments.
 
-1. Check the existing indexes and stored JSON below. HappyView stores JSON as text. All rows in the three collections must cast to `jsonb`, including rows hidden by the validator. A non-castable record would fail index creation or a later write. The likely cause is a string containing `\u0000`, which is valid JSON but rejected by `jsonb`. On the live stream HappyView logs the failed write and skips only that record. A backfill writes records in multi-row batches, so one such record drops its whole batch, including records from other collections, with only a warning in the log. Resolve any such ingestion issues first, and watch backfill logs for failed batch upserts after rollout.
-2. Run `psql -X -v ON_ERROR_STOP=1 -f query-indexes.sql`. The last statement refreshes planner statistics.
-3. Check all 11 definitions below against the script and confirm `indisvalid` and `indisready`. `IF NOT EXISTS` does not repair a failed build or replace a different definition. For an interrupted build, drop just the invalid index by name with `DROP INDEX CONCURRENTLY`, then rerun the script.
-4. Compare the actual query plans and API timings on the target dataset. Include a large issuer, a popular badge, a miss and repeated filters. Check ingestion throughput before promoting. To roll back these indexes, run `psql -X -v ON_ERROR_STOP=1 -f drop-query-indexes.sql`.
+On an existing database, the deploy that first includes migration 002 builds all 11 indexes before it finishes. The migration runs outside a transaction and uses `CREATE INDEX CONCURRENTLY`, so HappyView keeps writing while the indexes build, but that deploy's migrate step takes longer: each build scans the shared table. If a build fails or is interrupted, migrate fails and the next run drops the invalid index and builds it again.
+
+Every record in the three collections must cast to `jsonb`, including records hidden by the validator. HappyView stores records as text. A string containing `\u0000` is valid JSON but `jsonb` rejects it, so such a record makes the index build fail. Once the indexes exist, it also makes later writes of such records fail. On the live stream HappyView logs the failed write and skips only that record. A backfill writes records in multi-row batches, so one such record drops its whole batch, including records from other collections, with only a warning in the log. Before deploying to a large existing database, check for such records, and watch backfill logs for failed batch upserts afterwards:
 
 ```sql
 SELECT collection, count(*) FROM happyview_records
@@ -27,12 +26,9 @@ WHERE collection IN ('app.certified.badge.award', 'app.certified.badge.response'
                      'org.hypercerts.funding.receipt')
   AND NOT pg_input_is_valid(record, 'jsonb')
 GROUP BY collection;
-
-SELECT indexrelid::regclass, indisvalid, indisready, pg_get_indexdef(indexrelid)
-FROM pg_index
-WHERE indrelid = 'happyview_records'::regclass
-ORDER BY 1;
 ```
+
+After the deploy, compare query plans and API timings on the real data. Include a large issuer, a popular badge, a miss and repeated filters, and check ingestion throughput. To change or remove an index, add a new migration.
 
 ### Reproduce the plan check
 
@@ -42,7 +38,7 @@ From the repository root, with the workspace installed, Lua 5.4 and PostgreSQL 1
 node happyview-modules/tests/query-indexes/check.js
 ```
 
-This creates and removes a private Unix-socket cluster. It captures the primary SQL and binds from the generated Lua handlers, prepares generic plans and compares rows and `EXPLAIN ANALYZE` before and after the concurrent builds. It also checks rollback. Times are illustrative, not HTTP latencies or pass criteria. The dataset has 12,000 rows per indexed collection, distributed across 4,000 subjects. If all responses belong to one DID, a higher estimated lateral join cost can instead lead PostgreSQL to pick a parallel scan for `badgeUris`. Check plans on real distributions rather than forcing index scans.
+This creates and removes a private Unix-socket cluster. It captures the primary SQL and binds from the generated Lua handlers, prepares generic plans and compares rows and `EXPLAIN ANALYZE` before and after building the indexes from migration 002. Times are illustrative, not HTTP latencies or pass criteria. The dataset has 12,000 rows per indexed collection, distributed across 4,000 subjects. If all responses belong to one DID, a higher estimated lateral join cost can instead lead PostgreSQL to pick a parallel scan for `badgeUris`. Check plans on real distributions rather than forcing index scans.
 
 ## Audit of the 67 manifest queries
 

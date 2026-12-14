@@ -2,4 +2,4 @@
 "@hypercerts-org/happyview-modules": patch
 ---
 
-Add optional PostgreSQL indexes for badge subjects, definitions, responses and funding receipt filters. Operators can run `happyview-modules/sql/query-indexes.sql` with `psql` in autocommit mode. The installer does not change the database. The query parameters, results and cursor format are unchanged.
+Badge subject, definition and response lookups and funding receipt filters can now use PostgreSQL indexes. The record validator's `migrate` builds them on its next deploy, concurrently, so HappyView keeps writing; on a large existing database that deploy's migrate step takes longer. The query parameters, results and cursor format are unchanged.

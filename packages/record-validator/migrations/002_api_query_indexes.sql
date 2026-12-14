@@ -1,8 +1,11 @@
--- Run with psql -X -v ON_ERROR_STOP=1 in autocommit mode, as the table owner.
+-- migrate:no-transaction
+-- Indexes for the Hypercerts API's badge and receipt queries on HappyView's
+-- table. Built concurrently, outside a transaction, so HappyView keeps writing
+-- while they build. Every statement must be safe to repeat: a failed run is
+-- retried by the next migrate. See happyview-modules/query-paths.md.
 -- These lookups use equality (including IN), not range scans. Hash keys stay
 -- fixed-size even for oversized fields in records that fail Lexicon validation.
 -- PostgreSQL rechecks equality on the heap; collisions cannot change results.
--- See README.md for verification and interrupted concurrent builds.
 
 -- listBadgeAwards: both arms of the DID OR need an index. Do not equate
 -- a record URI's authority with a DID subject.

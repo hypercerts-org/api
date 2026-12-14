@@ -19,7 +19,7 @@ The list-endpoint golden (`happyview-modules/tests/unit/list-golden/`) pins the 
 
 ## Query plans
 
-For new queries and changes to filtering, joins, ordering or pagination, update the [query audit](happyview-modules/sql/README.md). Provide an index-backed path for selective lookups. A bounded page should not require work proportional to the whole collection without a documented reason. Check `EXPLAIN (ANALYZE, BUFFERS)` on realistic data, including common and rare values, misses, later pages and optional totals. Check generic prepared plans too: a bound collection name can make a partial index ineligible. Keep request data bound. Small-table sequential scans are fine; look at rows visited and buffers, not just the scan name.
+For new queries and changes to filtering, joins, ordering or pagination, update the [query audit](happyview-modules/query-paths.md). Provide an index-backed path for selective lookups, added as a new migration in `packages/record-validator/migrations`. A bounded page should not require work proportional to the whole collection without a documented reason. Check `EXPLAIN (ANALYZE, BUFFERS)` on realistic data, including common and rare values, misses, later pages and optional totals. Check generic prepared plans too: a bound collection name can make a partial index ineligible. Keep request data bound. Small-table sequential scans are fine; look at rows visited and buffers, not just the scan name.
 
 ## API reference snapshots
 
