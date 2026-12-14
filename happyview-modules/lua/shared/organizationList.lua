@@ -1,5 +1,3 @@
-local ORGANIZATION_LIST_PROFILE = "app.certified.actor.profile"
-
 -- Hydrates page rows through the shared actor lookup, keeping this API's error
 -- mapping. Rows are unique per DID, so the result keeps row order.
 local function organization_actors(rows)
@@ -51,10 +49,10 @@ local function query_organizations(filters, limit, cursor, direction, include_to
     where[#where + 1] = "(organization.record::jsonb->>'visibility') IS DISTINCT FROM 'unlisted'"
   end
   local search = filters.search
+  local profile_collection = collection_literal(PROFILE)
   if search then
     values[#values + 1] = search
     local search_parameter = "$" .. #values
-    local profile_collection = collection_literal(PROFILE)
     where[#where + 1] = "(strpos(lower(COALESCE(organization.record::jsonb->>'legalName', '')), lower(" ..
       search_parameter .. ")) > 0 OR EXISTS (SELECT 1 FROM " .. visible_records("profile") .. " " ..
       "WHERE profile.collection = " .. profile_collection .. " AND profile.did = organization.did " ..
@@ -66,7 +64,7 @@ local function query_organizations(filters, limit, cursor, direction, include_to
   local rank_sql = search_rank_for(filters.sortBy, values, search, {
     "organization.record::jsonb->>'legalName'",
     "(SELECT profile.record::jsonb->>'displayName' FROM " .. visible_records("profile") ..
-      " WHERE profile.collection = " .. collection_literal(ORGANIZATION_LIST_PROFILE) .. " AND profile.did = organization.did" ..
+      " WHERE profile.collection = " .. profile_collection .. " AND profile.did = organization.did" ..
       " AND profile.rkey = 'self' LIMIT 1)",
   })
   local rows, next_cursor, total_count = query_record_page({
