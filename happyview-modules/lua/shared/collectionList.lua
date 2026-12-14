@@ -60,72 +60,19 @@ local function collection_list_filters(filters, search)
   return where, values
 end
 
-local function collection_list_apply_cursor(where, values, cursor, direction)
-  if cursor then
-    values[#values + 1] = cursor.t
-    local timestamp = "$" .. #values
-    values[#values + 1] = cursor.u
-    local uri = "$" .. #values
-    local operator = direction == "asc" and ">" or "<"
-    where[#where + 1] = ranked_cursor_sql(values, cursor, "(sorted.sort_at, collection.uri) " .. operator ..
-      " ((" .. timestamp .. ")::timestamptz, " .. uri .. ")")
-  end
-end
-
-local function collection_list_sql(where, values, limit, direction, include_sort_at, rank_sql)
-  values[#values + 1] = limit + 1
-  local ordering = direction == "asc" and "ASC" or "DESC"
-  local sort_key = created_at_sort("collection")
-  return "SELECT " .. (include_sort_at and "sorted.sort_at AS sort_at, " or "") ..
-    "collection.uri, collection.did, collection.cid, collection.indexed_at::text AS indexed_at, " ..
-    "collection.record::text AS record, to_char(sorted.sort_at AT TIME ZONE 'UTC', " ..
-    "'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS sort_timestamp" .. ranked_column(rank_sql) .. " " ..
-    "FROM " .. visible_records("collection") .. " CROSS JOIN LATERAL (SELECT " .. sort_key .. " AS sort_at) AS sorted" ..
-    ranked_join(rank_sql) .. " " ..
-    "WHERE " .. table.concat(where, " AND ") .. " ORDER BY " .. ranked_order(rank_sql) .. "sorted.sort_at " .. ordering ..
-    ", collection.uri " .. ordering .. " LIMIT $" .. #values
-end
-
-local function collection_list_page(rows, limit, direction, include_total, ranked)
-  local total_count
-  if include_total then
-    total_count = rows[1] and tonumber(rows[1].total_count)
-    if not total_count or total_count < 0 or total_count > 9007199254740991 or total_count % 1 ~= 0 then
-      error("CollectionQueryFailed: collection count unavailable", 0)
-    end
-    if rows[1].uri == nil then rows = {} end
-  end
-  local more = #rows > limit
-  if more then rows[#rows] = nil end
-
+local function collection_list_query(filters, search, limit, cursor, direction, include_total)
+  local where, values = collection_list_filters(filters, search)
+  local rank_sql = search_rank_for(filters.sortBy, values, search, { "collection.record::jsonb->>'title'" })
+  local rows, next_cursor, total_count = query_record_page({
+    query = collection_query, failure = "CollectionQueryFailed", record_name = "collection", alias = "collection",
+    sort_key = created_at_sort("collection"), rank_sql = rank_sql, where = where, values = values, limit = limit,
+    cursor = cursor, direction = direction, include_total = include_total,
+  })
   local views = {}
   for _, row in ipairs(rows) do views[#views + 1] = collection_view(row) end
   -- A malformed sidecar reference must not discard a collection page or its cursor.
   collection_hydrate(views, true)
-
-  local next_cursor
-  if more then
-    local last = rows[#rows]
-    next_cursor = keyset_cursor_encode(direction, last, ranked)
-  end
   return views, next_cursor, total_count
-end
-
-local function collection_list_query(filters, search, limit, cursor, direction, include_total)
-  local where, values = collection_list_filters(filters, search)
-  local rank_sql = search_rank_for(filters.sortBy, values, search, { "collection.record::jsonb->>'title'" })
-  local filter_sql = table.concat(where, " AND ")
-  collection_list_apply_cursor(where, values, cursor, direction)
-  local page_sql = collection_list_sql(where, values, limit, direction, include_total, rank_sql)
-  local sql = page_sql
-  if include_total then
-    local ordering = direction == "asc" and "ASC" or "DESC"
-    sql = "WITH total AS (SELECT COUNT(*) AS total_count FROM " .. visible_records("collection") .. " WHERE " .. filter_sql .. "), " ..
-      "page AS (" .. page_sql .. ") " ..
-      "SELECT page.uri, page.did, page.cid, page.indexed_at, page.record, page.sort_timestamp, total.total_count " ..
-      "FROM total LEFT JOIN page ON TRUE ORDER BY page.sort_at " .. ordering .. ", page.uri " .. ordering
-  end
-  return collection_list_page(collection_query(sql, values), limit, direction, include_total, rank_sql ~= nil)
 end
 
 local function collection_list_response(search_enabled)

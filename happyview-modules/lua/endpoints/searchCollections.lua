@@ -21,6 +21,18 @@ local function visible_records(alias, joiner)
   return "(SELECT r.* FROM happyview_records AS r WHERE NOT EXISTS (SELECT 1 FROM hc_validation.invalid_records AS i WHERE i.uri = r.uri AND i.cid = r.cid AND i.collection = r.collection)) AS " .. name
 end
 
+-- HappyView stores records as text, so every record::jsonb is a separate parse.
+-- This wraps `source` rows matching `filters` in a subquery that parses each
+-- record once: `record` is the jsonb document, `raw_record` the stored text for
+-- responses (jsonb::text would reformat it). OFFSET 0 keeps PostgreSQL from
+-- inlining the cast into every expression that reads `record`. Keep the filters
+-- inside, on the stored row, so index conditions still apply; read sort keys,
+-- ranks and later conditions from `alias.record`.
+local function parsed_records(source, filters, alias)
+  return "(SELECT uri, did, cid, collection, indexed_at, created_at, record AS raw_record, record::jsonb AS record FROM " ..
+    source .. " WHERE " .. filters .. " OFFSET 0) AS " .. alias
+end
+
 -- A handler's fixed collection name as an SQL string literal. PostgreSQL can
 -- only use a partial index (`WHERE collection = '...'`) when the query shows
 -- the name: behind a bound parameter, a reused generic plan cannot prove the
@@ -588,6 +600,79 @@ local function ranked_cursor_sql(values, cursor, keyset_sql)
   return "(ranked.search_rank < " .. rank .. " OR (ranked.search_rank = " .. rank .. " AND " .. keyset_sql .. "))"
 end
 
+-- Standard record lists use the same (timestamp, URI) keyset. The caller
+-- supplies its filters, timestamp fallback and error-mapping query function.
+-- page.rank_sql, for searches sorted by relevance, puts a rank ahead of the
+-- keyset (see rankedKeyset.lua); counted pages are never ranked.
+-- page.record_name names the records in a count error ("record" by default).
+local function record_page_rows(page)
+  if page.include_total and page.rank_sql then
+    error(page.failure .. ": a ranked page cannot be counted", 0)
+  end
+  local rank = page.rank_sql
+  local alias = page.alias or "candidate"
+  -- Filters read the stored row; the sort key and rank read the parsed record.
+  local candidates = parsed_records(visible_records(page.alias), table.concat(page.where, " AND "), alias)
+  local values = page.values
+  local uri = page.include_total and "uri" or alias .. ".uri"
+  local cursor_sql
+  if page.cursor then
+    local timestamp, key = #values + 1, #values + 2
+    values[timestamp], values[key] = page.cursor.t, page.cursor.u
+    local operator = page.direction == "asc" and ">" or "<"
+    cursor_sql = ranked_cursor_sql(values, page.cursor,
+      "(sorted.sort_at, " .. uri .. ") " .. operator .. " (($" .. timestamp .. ")::timestamptz, $" .. key .. ")")
+  end
+  values[#values + 1] = page.limit + 1
+  local ordering = page.direction == "asc" and "ASC" or "DESC"
+  local page_order = " ORDER BY " .. ranked_order(rank) .. "sorted.sort_at " .. ordering .. ", " .. uri .. " " ..
+    ordering .. " LIMIT $" .. #values
+  local timestamp = "to_char(sorted.sort_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS sort_timestamp"
+  local sql
+  if page.include_total then
+    -- Share only keys between count and page, fetching records after LIMIT.
+    -- Bound each URI lookup even when a generic plan overestimates the page.
+    -- The left join preserves the count even past the last record.
+    local eligibility = page.count_if and ", " .. page.count_if .. " AS eligible" or ""
+    local count_filter = page.count_if and " FILTER (WHERE eligible)" or ""
+    sql = "WITH matching AS (SELECT uri, " .. page.sort_key .. " AS sort_at" .. eligibility ..
+      " FROM " .. candidates .. "), " ..
+      "total AS (SELECT COUNT(*)" .. count_filter .. " AS total_count FROM matching), " ..
+      "page AS (SELECT * FROM matching AS sorted" .. (cursor_sql and " WHERE " .. cursor_sql or "") .. page_order .. ") " ..
+      "SELECT item.uri, item.did, item.cid, item.indexed_at::text AS indexed_at, item.record::text AS record, " ..
+      timestamp .. ", total.total_count FROM total LEFT JOIN (page AS sorted " ..
+      "CROSS JOIN LATERAL (SELECT uri, did, cid, indexed_at, record FROM " .. visible_records() ..
+      " WHERE uri = sorted.uri LIMIT 1) AS item) ON TRUE " ..
+      "ORDER BY sorted.sort_at " .. ordering .. ", sorted.uri " .. ordering
+  else
+    -- A top-N sort keeps only the page's rows, so carry the stored text along.
+    sql = "SELECT " .. uri .. ", " .. alias .. ".did, " .. alias .. ".cid, " .. alias .. ".indexed_at::text AS indexed_at, " ..
+      alias .. ".raw_record AS record, " .. timestamp .. ranked_column(rank) .. " FROM " .. candidates ..
+      " CROSS JOIN LATERAL (SELECT " .. page.sort_key .. " AS sort_at) AS sorted" ..
+      ranked_join(rank) .. (cursor_sql and " WHERE " .. cursor_sql or "") .. page_order
+  end
+  local rows = page.query(sql, values)
+  if not page.include_total then return rows end
+  local count = rows[1] and tonumber(rows[1].total_count)
+  if not count or count < 0 or count > 9007199254740991 or count % 1 ~= 0 then
+    error(page.failure .. ": " .. (page.record_name or "record") .. " count unavailable", 0)
+  end
+  if rows[1].uri == nil then rows = {} end
+  return rows, count
+end
+
+-- Only project and hydrate rows after removing the lookahead.
+local function query_record_page(page)
+  local rows, count = record_page_rows(page)
+  local next_cursor
+  if #rows > page.limit then
+    rows[#rows] = nil
+    local last = rows[#rows]
+    next_cursor = keyset_cursor_encode(page.direction, last, page.rank_sql ~= nil, page.signature)
+  end
+  return rows, next_cursor, count
+end
+
 -- sortBy for search endpoints: "createdAt" (default) or "relevance".
 local function parse_search_sort(values)
   local value = scalar(values, "sortBy")
@@ -698,72 +783,19 @@ local function collection_list_filters(filters, search)
   return where, values
 end
 
-local function collection_list_apply_cursor(where, values, cursor, direction)
-  if cursor then
-    values[#values + 1] = cursor.t
-    local timestamp = "$" .. #values
-    values[#values + 1] = cursor.u
-    local uri = "$" .. #values
-    local operator = direction == "asc" and ">" or "<"
-    where[#where + 1] = ranked_cursor_sql(values, cursor, "(sorted.sort_at, collection.uri) " .. operator ..
-      " ((" .. timestamp .. ")::timestamptz, " .. uri .. ")")
-  end
-end
-
-local function collection_list_sql(where, values, limit, direction, include_sort_at, rank_sql)
-  values[#values + 1] = limit + 1
-  local ordering = direction == "asc" and "ASC" or "DESC"
-  local sort_key = created_at_sort("collection")
-  return "SELECT " .. (include_sort_at and "sorted.sort_at AS sort_at, " or "") ..
-    "collection.uri, collection.did, collection.cid, collection.indexed_at::text AS indexed_at, " ..
-    "collection.record::text AS record, to_char(sorted.sort_at AT TIME ZONE 'UTC', " ..
-    "'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS sort_timestamp" .. ranked_column(rank_sql) .. " " ..
-    "FROM " .. visible_records("collection") .. " CROSS JOIN LATERAL (SELECT " .. sort_key .. " AS sort_at) AS sorted" ..
-    ranked_join(rank_sql) .. " " ..
-    "WHERE " .. table.concat(where, " AND ") .. " ORDER BY " .. ranked_order(rank_sql) .. "sorted.sort_at " .. ordering ..
-    ", collection.uri " .. ordering .. " LIMIT $" .. #values
-end
-
-local function collection_list_page(rows, limit, direction, include_total, ranked)
-  local total_count
-  if include_total then
-    total_count = rows[1] and tonumber(rows[1].total_count)
-    if not total_count or total_count < 0 or total_count > 9007199254740991 or total_count % 1 ~= 0 then
-      error("CollectionQueryFailed: collection count unavailable", 0)
-    end
-    if rows[1].uri == nil then rows = {} end
-  end
-  local more = #rows > limit
-  if more then rows[#rows] = nil end
-
+local function collection_list_query(filters, search, limit, cursor, direction, include_total)
+  local where, values = collection_list_filters(filters, search)
+  local rank_sql = search_rank_for(filters.sortBy, values, search, { "collection.record::jsonb->>'title'" })
+  local rows, next_cursor, total_count = query_record_page({
+    query = collection_query, failure = "CollectionQueryFailed", record_name = "collection", alias = "collection",
+    sort_key = created_at_sort("collection"), rank_sql = rank_sql, where = where, values = values, limit = limit,
+    cursor = cursor, direction = direction, include_total = include_total,
+  })
   local views = {}
   for _, row in ipairs(rows) do views[#views + 1] = collection_view(row) end
   -- A malformed sidecar reference must not discard a collection page or its cursor.
   collection_hydrate(views, true)
-
-  local next_cursor
-  if more then
-    local last = rows[#rows]
-    next_cursor = keyset_cursor_encode(direction, last, ranked)
-  end
   return views, next_cursor, total_count
-end
-
-local function collection_list_query(filters, search, limit, cursor, direction, include_total)
-  local where, values = collection_list_filters(filters, search)
-  local rank_sql = search_rank_for(filters.sortBy, values, search, { "collection.record::jsonb->>'title'" })
-  local filter_sql = table.concat(where, " AND ")
-  collection_list_apply_cursor(where, values, cursor, direction)
-  local page_sql = collection_list_sql(where, values, limit, direction, include_total, rank_sql)
-  local sql = page_sql
-  if include_total then
-    local ordering = direction == "asc" and "ASC" or "DESC"
-    sql = "WITH total AS (SELECT COUNT(*) AS total_count FROM " .. visible_records("collection") .. " WHERE " .. filter_sql .. "), " ..
-      "page AS (" .. page_sql .. ") " ..
-      "SELECT page.uri, page.did, page.cid, page.indexed_at, page.record, page.sort_timestamp, total.total_count " ..
-      "FROM total LEFT JOIN page ON TRUE ORDER BY page.sort_at " .. ordering .. ", page.uri " .. ordering
-  end
-  return collection_list_page(collection_query(sql, values), limit, direction, include_total, rank_sql ~= nil)
 end
 
 local function collection_list_response(search_enabled)

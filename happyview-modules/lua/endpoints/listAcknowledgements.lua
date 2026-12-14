@@ -21,6 +21,18 @@ local function visible_records(alias, joiner)
   return "(SELECT r.* FROM happyview_records AS r WHERE NOT EXISTS (SELECT 1 FROM hc_validation.invalid_records AS i WHERE i.uri = r.uri AND i.cid = r.cid AND i.collection = r.collection)) AS " .. name
 end
 
+-- HappyView stores records as text, so every record::jsonb is a separate parse.
+-- This wraps `source` rows matching `filters` in a subquery that parses each
+-- record once: `record` is the jsonb document, `raw_record` the stored text for
+-- responses (jsonb::text would reformat it). OFFSET 0 keeps PostgreSQL from
+-- inlining the cast into every expression that reads `record`. Keep the filters
+-- inside, on the stored row, so index conditions still apply; read sort keys,
+-- ranks and later conditions from `alias.record`.
+local function parsed_records(source, filters, alias)
+  return "(SELECT uri, did, cid, collection, indexed_at, created_at, record AS raw_record, record::jsonb AS record FROM " ..
+    source .. " WHERE " .. filters .. " OFFSET 0) AS " .. alias
+end
+
 -- A handler's fixed collection name as an SQL string literal. PostgreSQL can
 -- only use a partial index (`WHERE collection = '...'`) when the query shows
 -- the name: behind a bound parameter, a reused generic plan cannot prove the
@@ -428,16 +440,17 @@ end
 -- supplies its filters, timestamp fallback and error-mapping query function.
 -- page.rank_sql, for searches sorted by relevance, puts a rank ahead of the
 -- keyset (see rankedKeyset.lua); counted pages are never ranked.
+-- page.record_name names the records in a count error ("record" by default).
 local function record_page_rows(page)
   if page.include_total and page.rank_sql then
     error(page.failure .. ": a ranked page cannot be counted", 0)
   end
   local rank = page.rank_sql
-  local source = visible_records(page.alias)
-  local prefix = page.alias and page.alias .. "." or ""
-  local filters = table.concat(page.where, " AND ")
+  local alias = page.alias or "candidate"
+  -- Filters read the stored row; the sort key and rank read the parsed record.
+  local candidates = parsed_records(visible_records(page.alias), table.concat(page.where, " AND "), alias)
   local values = page.values
-  local uri = page.include_total and "uri" or prefix .. "uri"
+  local uri = page.include_total and "uri" or alias .. ".uri"
   local cursor_sql
   if page.cursor then
     local timestamp, key = #values + 1, #values + 2
@@ -458,10 +471,6 @@ local function record_page_rows(page)
     -- The left join preserves the count even past the last record.
     local eligibility = page.count_if and ", " .. page.count_if .. " AS eligible" or ""
     local count_filter = page.count_if and " FILTER (WHERE eligible)" or ""
-    -- Parse record once per match for the timestamp and eligibility checks.
-    -- OFFSET 0 prevents PostgreSQL from inlining the cast at every use.
-    local candidates = "(SELECT uri, indexed_at, created_at, record::jsonb AS record FROM " ..
-      source .. " WHERE " .. filters .. " OFFSET 0) AS " .. (page.alias or "candidate")
     sql = "WITH matching AS (SELECT uri, " .. page.sort_key .. " AS sort_at" .. eligibility ..
       " FROM " .. candidates .. "), " ..
       "total AS (SELECT COUNT(*)" .. count_filter .. " AS total_count FROM matching), " ..
@@ -472,17 +481,17 @@ local function record_page_rows(page)
       " WHERE uri = sorted.uri LIMIT 1) AS item) ON TRUE " ..
       "ORDER BY sorted.sort_at " .. ordering .. ", sorted.uri " .. ordering
   else
-    local columns = prefix .. "uri, " .. prefix .. "did, " .. prefix .. "cid, " ..
-      prefix .. "indexed_at::text AS indexed_at, " .. prefix .. "record::text AS record, "
-    sql = "SELECT " .. columns .. timestamp .. ranked_column(rank) .. " FROM " .. source .. " CROSS JOIN LATERAL (SELECT " ..
-      page.sort_key .. " AS sort_at)" .. (page.alias and " AS sorted" or " sorted") .. ranked_join(rank) .. " WHERE " .. filters ..
-      (cursor_sql and " AND " .. cursor_sql or "") .. page_order
+    -- A top-N sort keeps only the page's rows, so carry the stored text along.
+    sql = "SELECT " .. uri .. ", " .. alias .. ".did, " .. alias .. ".cid, " .. alias .. ".indexed_at::text AS indexed_at, " ..
+      alias .. ".raw_record AS record, " .. timestamp .. ranked_column(rank) .. " FROM " .. candidates ..
+      " CROSS JOIN LATERAL (SELECT " .. page.sort_key .. " AS sort_at) AS sorted" ..
+      ranked_join(rank) .. (cursor_sql and " WHERE " .. cursor_sql or "") .. page_order
   end
   local rows = page.query(sql, values)
   if not page.include_total then return rows end
   local count = rows[1] and tonumber(rows[1].total_count)
   if not count or count < 0 or count > 9007199254740991 or count % 1 ~= 0 then
-    error(page.failure .. ": record count unavailable", 0)
+    error(page.failure .. ": " .. (page.record_name or "record") .. " count unavailable", 0)
   end
   if rows[1].uri == nil then rows = {} end
   return rows, count

@@ -83,6 +83,7 @@
       "sourcePath": "../../lua/src/getLikes.lua",
       "sharedSourcePaths": [
         "../../lua/shared/recordVisibility.lua",
+        "../../lua/shared/parsedRecords.lua",
         "../../lua/shared/collectionLiteral.lua",
         "../../lua/shared/didValidation.lua",
         "../../lua/shared/query.lua",
@@ -109,6 +110,7 @@
       "sourcePath": "../../lua/src/getReposts.lua",
       "sharedSourcePaths": [
         "../../lua/shared/recordVisibility.lua",
+        "../../lua/shared/parsedRecords.lua",
         "../../lua/shared/collectionLiteral.lua",
         "../../lua/shared/didValidation.lua",
         "../../lua/shared/query.lua",
@@ -135,6 +137,7 @@
       "sourcePath": "../../lua/src/getActorLikes.lua",
       "sharedSourcePaths": [
         "../../lua/shared/recordVisibility.lua",
+        "../../lua/shared/parsedRecords.lua",
         "../../lua/shared/collectionLiteral.lua",
         "../../lua/shared/didValidation.lua",
         "../../lua/shared/query.lua",
@@ -161,6 +164,7 @@
       "sourcePath": "../../lua/src/getActorReposts.lua",
       "sharedSourcePaths": [
         "../../lua/shared/recordVisibility.lua",
+        "../../lua/shared/parsedRecords.lua",
         "../../lua/shared/collectionLiteral.lua",
         "../../lua/shared/didValidation.lua",
         "../../lua/shared/query.lua",

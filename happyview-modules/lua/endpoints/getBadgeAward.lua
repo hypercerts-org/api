@@ -21,6 +21,18 @@ local function visible_records(alias, joiner)
   return "(SELECT r.* FROM happyview_records AS r WHERE NOT EXISTS (SELECT 1 FROM hc_validation.invalid_records AS i WHERE i.uri = r.uri AND i.cid = r.cid AND i.collection = r.collection)) AS " .. name
 end
 
+-- HappyView stores records as text, so every record::jsonb is a separate parse.
+-- This wraps `source` rows matching `filters` in a subquery that parses each
+-- record once: `record` is the jsonb document, `raw_record` the stored text for
+-- responses (jsonb::text would reformat it). OFFSET 0 keeps PostgreSQL from
+-- inlining the cast into every expression that reads `record`. Keep the filters
+-- inside, on the stored row, so index conditions still apply; read sort keys,
+-- ranks and later conditions from `alias.record`.
+local function parsed_records(source, filters, alias)
+  return "(SELECT uri, did, cid, collection, indexed_at, created_at, record AS raw_record, record::jsonb AS record FROM " ..
+    source .. " WHERE " .. filters .. " OFFSET 0) AS " .. alias
+end
+
 -- A handler's fixed collection name as an SQL string literal. PostgreSQL can
 -- only use a partial index (`WHERE collection = '...'`) when the query shows
 -- the name: behind a bound parameter, a reused generic plan cannot prove the
@@ -155,13 +167,17 @@ end
 
 -- Joins the recipient's latest accepted or rejected response to this exact
 -- award version as `recipient_response`, or NULL when they have not answered.
+-- The award URI condition stays on the stored row for hc_response_award_uri;
+-- the other conditions read the response parsed once.
 local function badge_award_recipient_response_join()
-  return "LEFT JOIN LATERAL (SELECT response.uri, response.cid, response.indexed_at, response.did, response.record " ..
-    "FROM " .. visible_records("response") .. " WHERE response.collection = " .. collection_literal(BADGE_AWARD_RESPONSE) .. " " ..
+  local responses = parsed_records(visible_records("response"),
+    "response.collection = " .. collection_literal(BADGE_AWARD_RESPONSE) .. " " ..
     "AND response.did = " .. badge_award_recipient_did() .. " " ..
-    "AND response.record::jsonb->'badgeAward'->>'uri' = award.uri " ..
-    "AND response.record::jsonb->'badgeAward'->>'cid' = award.cid " ..
-    "AND response.record::jsonb->>'response' IN ('accepted', 'rejected') " ..
+    "AND response.record::jsonb->'badgeAward'->>'uri' = award.uri", "response")
+  return "LEFT JOIN LATERAL (SELECT response.uri, response.cid, response.indexed_at, response.did, " ..
+    "response.raw_record AS record FROM " .. responses .. " " ..
+    "WHERE response.record->'badgeAward'->>'cid' = award.cid " ..
+    "AND response.record->>'response' IN ('accepted', 'rejected') " ..
     "ORDER BY response.indexed_at DESC NULLS LAST, response.uri DESC LIMIT 1) AS recipient_response ON TRUE"
 end
 

@@ -43,27 +43,10 @@ local function query_badge_definitions(authors, badge_types, uris, search, limit
       "OR strpos(lower(COALESCE(record::jsonb->>'description', '')), lower(" .. term .. ")) > 0)"
   end
   local rank_sql = search_rank_for(sort_by, values, search, { "record::jsonb->>'title'" })
-  if cursor then
-    values[#values + 1] = cursor.t
-    local timestamp = "$" .. #values
-    values[#values + 1] = cursor.u
-    local uri = "$" .. #values
-    local operator = direction == "asc" and ">" or "<"
-    where[#where + 1] = ranked_cursor_sql(values, cursor,
-      "(sorted.sort_at, uri) " .. operator .. " ((" .. timestamp .. ")::timestamptz, " .. uri .. ")")
-  end
-  values[#values + 1] = limit + 1
-  local ordering = direction == "asc" and "ASC" or "DESC"
-  local sort_expression = created_at_sort()
-  local sql = "SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record, " ..
-    "to_char(sorted.sort_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS sort_timestamp" ..
-    ranked_column(rank_sql) .. " FROM " .. visible_records() .. " CROSS JOIN LATERAL (SELECT " .. sort_expression ..
-    " AS sort_at) sorted" .. ranked_join(rank_sql) .. " WHERE " ..
-    table.concat(where, " AND ") .. " ORDER BY " .. ranked_order(rank_sql) .. "sorted.sort_at " .. ordering .. ", uri " .. ordering ..
-    " LIMIT $" .. #values
-  local rows = query(sql, values)
-  local more = #rows > limit
-  if more then rows[#rows] = nil end
+  local rows, next_cursor = query_record_page({
+    query = query, failure = "BadgeDefinitionQueryFailed", sort_key = created_at_sort(), rank_sql = rank_sql,
+    where = where, values = values, limit = limit, cursor = cursor, direction = direction,
+  })
   local views, authors_to_hydrate = {}, {}
   for _, row in ipairs(rows) do
     local view = record_view(row)
@@ -80,11 +63,6 @@ local function query_badge_definitions(authors, badge_types, uris, search, limit
     if author.organization ~= NULL then
       author.organization.indexedAt = author.organization.indexedAt or NULL
     end
-  end
-  local next_cursor
-  if more then
-    local last = rows[#rows]
-    next_cursor = keyset_cursor_encode(direction, last, rank_sql ~= nil)
   end
   return views, next_cursor
 end

@@ -21,6 +21,18 @@ local function visible_records(alias, joiner)
   return "(SELECT r.* FROM happyview_records AS r WHERE NOT EXISTS (SELECT 1 FROM hc_validation.invalid_records AS i WHERE i.uri = r.uri AND i.cid = r.cid AND i.collection = r.collection)) AS " .. name
 end
 
+-- HappyView stores records as text, so every record::jsonb is a separate parse.
+-- This wraps `source` rows matching `filters` in a subquery that parses each
+-- record once: `record` is the jsonb document, `raw_record` the stored text for
+-- responses (jsonb::text would reformat it). OFFSET 0 keeps PostgreSQL from
+-- inlining the cast into every expression that reads `record`. Keep the filters
+-- inside, on the stored row, so index conditions still apply; read sort keys,
+-- ranks and later conditions from `alias.record`.
+local function parsed_records(source, filters, alias)
+  return "(SELECT uri, did, cid, collection, indexed_at, created_at, record AS raw_record, record::jsonb AS record FROM " ..
+    source .. " WHERE " .. filters .. " OFFSET 0) AS " .. alias
+end
+
 -- A handler's fixed collection name as an SQL string literal. PostgreSQL can
 -- only use a partial index (`WHERE collection = '...'`) when the query shows
 -- the name: behind a bound parameter, a reused generic plan cannot prove the
@@ -393,13 +405,17 @@ end
 
 -- Joins the recipient's latest accepted or rejected response to this exact
 -- award version as `recipient_response`, or NULL when they have not answered.
+-- The award URI condition stays on the stored row for hc_response_award_uri;
+-- the other conditions read the response parsed once.
 local function badge_award_recipient_response_join()
-  return "LEFT JOIN LATERAL (SELECT response.uri, response.cid, response.indexed_at, response.did, response.record " ..
-    "FROM " .. visible_records("response") .. " WHERE response.collection = " .. collection_literal(BADGE_AWARD_RESPONSE) .. " " ..
+  local responses = parsed_records(visible_records("response"),
+    "response.collection = " .. collection_literal(BADGE_AWARD_RESPONSE) .. " " ..
     "AND response.did = " .. badge_award_recipient_did() .. " " ..
-    "AND response.record::jsonb->'badgeAward'->>'uri' = award.uri " ..
-    "AND response.record::jsonb->'badgeAward'->>'cid' = award.cid " ..
-    "AND response.record::jsonb->>'response' IN ('accepted', 'rejected') " ..
+    "AND response.record::jsonb->'badgeAward'->>'uri' = award.uri", "response")
+  return "LEFT JOIN LATERAL (SELECT response.uri, response.cid, response.indexed_at, response.did, " ..
+    "response.raw_record AS record FROM " .. responses .. " " ..
+    "WHERE response.record->'badgeAward'->>'cid' = award.cid " ..
+    "AND response.record->>'response' IN ('accepted', 'rejected') " ..
     "ORDER BY response.indexed_at DESC NULLS LAST, response.uri DESC LIMIT 1) AS recipient_response ON TRUE"
 end
 
@@ -472,6 +488,79 @@ local function ranked_cursor_sql(values, cursor, keyset_sql)
   values[#values + 1] = cursor.r
   local rank = "$" .. #values
   return "(ranked.search_rank < " .. rank .. " OR (ranked.search_rank = " .. rank .. " AND " .. keyset_sql .. "))"
+end
+
+-- Standard record lists use the same (timestamp, URI) keyset. The caller
+-- supplies its filters, timestamp fallback and error-mapping query function.
+-- page.rank_sql, for searches sorted by relevance, puts a rank ahead of the
+-- keyset (see rankedKeyset.lua); counted pages are never ranked.
+-- page.record_name names the records in a count error ("record" by default).
+local function record_page_rows(page)
+  if page.include_total and page.rank_sql then
+    error(page.failure .. ": a ranked page cannot be counted", 0)
+  end
+  local rank = page.rank_sql
+  local alias = page.alias or "candidate"
+  -- Filters read the stored row; the sort key and rank read the parsed record.
+  local candidates = parsed_records(visible_records(page.alias), table.concat(page.where, " AND "), alias)
+  local values = page.values
+  local uri = page.include_total and "uri" or alias .. ".uri"
+  local cursor_sql
+  if page.cursor then
+    local timestamp, key = #values + 1, #values + 2
+    values[timestamp], values[key] = page.cursor.t, page.cursor.u
+    local operator = page.direction == "asc" and ">" or "<"
+    cursor_sql = ranked_cursor_sql(values, page.cursor,
+      "(sorted.sort_at, " .. uri .. ") " .. operator .. " (($" .. timestamp .. ")::timestamptz, $" .. key .. ")")
+  end
+  values[#values + 1] = page.limit + 1
+  local ordering = page.direction == "asc" and "ASC" or "DESC"
+  local page_order = " ORDER BY " .. ranked_order(rank) .. "sorted.sort_at " .. ordering .. ", " .. uri .. " " ..
+    ordering .. " LIMIT $" .. #values
+  local timestamp = "to_char(sorted.sort_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS sort_timestamp"
+  local sql
+  if page.include_total then
+    -- Share only keys between count and page, fetching records after LIMIT.
+    -- Bound each URI lookup even when a generic plan overestimates the page.
+    -- The left join preserves the count even past the last record.
+    local eligibility = page.count_if and ", " .. page.count_if .. " AS eligible" or ""
+    local count_filter = page.count_if and " FILTER (WHERE eligible)" or ""
+    sql = "WITH matching AS (SELECT uri, " .. page.sort_key .. " AS sort_at" .. eligibility ..
+      " FROM " .. candidates .. "), " ..
+      "total AS (SELECT COUNT(*)" .. count_filter .. " AS total_count FROM matching), " ..
+      "page AS (SELECT * FROM matching AS sorted" .. (cursor_sql and " WHERE " .. cursor_sql or "") .. page_order .. ") " ..
+      "SELECT item.uri, item.did, item.cid, item.indexed_at::text AS indexed_at, item.record::text AS record, " ..
+      timestamp .. ", total.total_count FROM total LEFT JOIN (page AS sorted " ..
+      "CROSS JOIN LATERAL (SELECT uri, did, cid, indexed_at, record FROM " .. visible_records() ..
+      " WHERE uri = sorted.uri LIMIT 1) AS item) ON TRUE " ..
+      "ORDER BY sorted.sort_at " .. ordering .. ", sorted.uri " .. ordering
+  else
+    -- A top-N sort keeps only the page's rows, so carry the stored text along.
+    sql = "SELECT " .. uri .. ", " .. alias .. ".did, " .. alias .. ".cid, " .. alias .. ".indexed_at::text AS indexed_at, " ..
+      alias .. ".raw_record AS record, " .. timestamp .. ranked_column(rank) .. " FROM " .. candidates ..
+      " CROSS JOIN LATERAL (SELECT " .. page.sort_key .. " AS sort_at) AS sorted" ..
+      ranked_join(rank) .. (cursor_sql and " WHERE " .. cursor_sql or "") .. page_order
+  end
+  local rows = page.query(sql, values)
+  if not page.include_total then return rows end
+  local count = rows[1] and tonumber(rows[1].total_count)
+  if not count or count < 0 or count > 9007199254740991 or count % 1 ~= 0 then
+    error(page.failure .. ": " .. (page.record_name or "record") .. " count unavailable", 0)
+  end
+  if rows[1].uri == nil then rows = {} end
+  return rows, count
+end
+
+-- Only project and hydrate rows after removing the lookahead.
+local function query_record_page(page)
+  local rows, count = record_page_rows(page)
+  local next_cursor
+  if #rows > page.limit then
+    rows[#rows] = nil
+    local last = rows[#rows]
+    next_cursor = keyset_cursor_encode(page.direction, last, page.rank_sql ~= nil, page.signature)
+  end
+  return rows, next_cursor, count
 end
 
 -- sortBy for search endpoints: "createdAt" (default) or "relevance".
@@ -555,27 +644,10 @@ local function query_badge_definitions(authors, badge_types, uris, search, limit
       "OR strpos(lower(COALESCE(record::jsonb->>'description', '')), lower(" .. term .. ")) > 0)"
   end
   local rank_sql = search_rank_for(sort_by, values, search, { "record::jsonb->>'title'" })
-  if cursor then
-    values[#values + 1] = cursor.t
-    local timestamp = "$" .. #values
-    values[#values + 1] = cursor.u
-    local uri = "$" .. #values
-    local operator = direction == "asc" and ">" or "<"
-    where[#where + 1] = ranked_cursor_sql(values, cursor,
-      "(sorted.sort_at, uri) " .. operator .. " ((" .. timestamp .. ")::timestamptz, " .. uri .. ")")
-  end
-  values[#values + 1] = limit + 1
-  local ordering = direction == "asc" and "ASC" or "DESC"
-  local sort_expression = created_at_sort()
-  local sql = "SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record, " ..
-    "to_char(sorted.sort_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS sort_timestamp" ..
-    ranked_column(rank_sql) .. " FROM " .. visible_records() .. " CROSS JOIN LATERAL (SELECT " .. sort_expression ..
-    " AS sort_at) sorted" .. ranked_join(rank_sql) .. " WHERE " ..
-    table.concat(where, " AND ") .. " ORDER BY " .. ranked_order(rank_sql) .. "sorted.sort_at " .. ordering .. ", uri " .. ordering ..
-    " LIMIT $" .. #values
-  local rows = query(sql, values)
-  local more = #rows > limit
-  if more then rows[#rows] = nil end
+  local rows, next_cursor = query_record_page({
+    query = query, failure = "BadgeDefinitionQueryFailed", sort_key = created_at_sort(), rank_sql = rank_sql,
+    where = where, values = values, limit = limit, cursor = cursor, direction = direction,
+  })
   local views, authors_to_hydrate = {}, {}
   for _, row in ipairs(rows) do
     local view = record_view(row)
@@ -592,11 +664,6 @@ local function query_badge_definitions(authors, badge_types, uris, search, limit
     if author.organization ~= NULL then
       author.organization.indexedAt = author.organization.indexedAt or NULL
     end
-  end
-  local next_cursor
-  if more then
-    local last = rows[#rows]
-    next_cursor = keyset_cursor_encode(direction, last, rank_sql ~= nil)
   end
   return views, next_cursor
 end

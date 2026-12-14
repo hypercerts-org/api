@@ -52,6 +52,7 @@
       "sourcePath": "../../lua/src/listContributorInformation.lua",
       "sharedSourcePaths": [
         "../../lua/shared/recordVisibility.lua",
+        "../../lua/shared/parsedRecords.lua",
         "../../lua/shared/collectionLiteral.lua",
         "../../lua/shared/query.lua",
         "../../lua/shared/queryArray.lua",

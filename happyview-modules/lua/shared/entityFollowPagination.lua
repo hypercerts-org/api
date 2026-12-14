@@ -8,15 +8,10 @@ local function entity_follow_query_page(mode, identity, limit, cursor, direction
   end
 
   local subject_uri = "record::jsonb->'subject'->>'uri'"
-  local source = visible_records()
-  local record, subject_column, eligibility = "record::text", "", ""
+  local source = parsed_records(visible_records(), table.concat(filters, " AND "), "candidates")
+  local subject_column, eligibility = "", ""
   if subject_filter then
-    -- Parse each actor-scoped record once for ranking and subject validation.
-    -- Keep the original text for the response and filter only representatives.
-    source = "(SELECT uri, did, cid, indexed_at, created_at, record AS raw_record, record::jsonb AS record FROM " ..
-      source .. " WHERE " .. table.concat(filters, " AND ") .. " OFFSET 0) AS candidates"
-    filters = { "TRUE" }
-    record = "raw_record"
+    -- Filter only representatives on their parsed subject.
     subject_column = subject_uri .. " AS subject_uri, "
     eligibility = " AND " .. subject_filter(values)
   end
@@ -32,10 +27,10 @@ local function entity_follow_query_page(mode, identity, limit, cursor, direction
 
   values[#values + 1] = limit + 1
   local ordering = direction == "asc" and "ASC" or "DESC"
-  local ranked_follows = "ranked_follows AS (SELECT uri, did, cid, indexed_at::text AS indexed_at, " .. record ..
-    " AS record, " .. subject_column .. "sorted.sort_at, ROW_NUMBER() OVER (PARTITION BY did, " .. subject_uri ..
+  local ranked_follows = "ranked_follows AS (SELECT uri, did, cid, indexed_at::text AS indexed_at, raw_record AS record, " ..
+    subject_column .. "sorted.sort_at, ROW_NUMBER() OVER (PARTITION BY did, " .. subject_uri ..
     " ORDER BY sorted.sort_at ASC, uri ASC) AS relationship_rank FROM " .. source ..
-    " CROSS JOIN LATERAL (SELECT " .. created_at_sort() .. " AS sort_at) sorted WHERE " .. table.concat(filters, " AND ") .. ")"
+    " CROSS JOIN LATERAL (SELECT " .. created_at_sort() .. " AS sort_at) sorted)"
   local representatives = "representatives AS (SELECT uri, did, cid, indexed_at, record, sort_at FROM ranked_follows WHERE relationship_rank = 1" .. eligibility .. ")"
   local page = "page AS (SELECT uri, did, cid, indexed_at, record, sort_at FROM representatives" .. cursor_filter .. " ORDER BY sort_at " .. ordering .. ", uri " .. ordering .. " LIMIT $" .. #values .. ")"
   local sql

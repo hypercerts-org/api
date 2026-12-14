@@ -91,6 +91,7 @@ local function source(path)
 end
 local handler = table.concat({
   source("lua/shared/recordVisibility.lua"),
+  source("lua/shared/parsedRecords.lua"),
   source("lua/shared/collectionLiteral.lua"),
   source("lua/shared/didValidation.lua"),
   source("lua/shared/query.lua"),

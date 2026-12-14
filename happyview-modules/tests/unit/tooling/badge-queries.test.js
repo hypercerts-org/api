@@ -209,7 +209,7 @@ end
 assert(has(calls[1].values, '100% GOLD'))
 assert(has(calls[1].values, '${issuer}') and has(calls[1].values, 'certification'))
 assert(has(calls[1].values, 2), 'the query fetches one lookahead row')
-assert(sql:find('ORDER BY sorted.sort_at ASC, uri ASC', 1, true))
+assert(sql:find('ORDER BY sorted.sort_at ASC, candidate.uri ASC', 1, true))
 assert(calls[2].sql:find("collection = '${profileCollection}'", 1, true) and calls[3].sql:find("collection = '${organizationCollection}'", 1, true))
 `,
   });
@@ -286,8 +286,8 @@ assert(sql:find("response.did = CASE WHEN jsonb_typeof(award.record::jsonb->'sub
 assert(sql:find("WHEN jsonb_typeof(award.record::jsonb->'subject') = 'object' AND award.record::jsonb->'subject'->>'$type' = 'app.certified.defs#did' AND jsonb_typeof(award.record::jsonb->'subject'->'did') = 'string' THEN award.record::jsonb->'subject'->>'did'", 1, true))
 assert(sql:find("split_part(award.record::jsonb->'subject'->>'uri', '/', 3)", 1, true))
 assert(sql:find("response.record::jsonb->'badgeAward'->>'uri' = award.uri", 1, true))
-assert(sql:find("response.record::jsonb->'badgeAward'->>'cid' = award.cid", 1, true))
-local responseFilter = sql:find("response.record::jsonb->>'response' IN ('accepted', 'rejected')", 1, true)
+assert(sql:find("response.record->'badgeAward'->>'cid' = award.cid", 1, true))
+local responseFilter = sql:find("response.record->>'response' IN ('accepted', 'rejected')", 1, true)
 local responseOrder = sql:find('ORDER BY response.indexed_at DESC NULLS LAST, response.uri DESC', 1, true)
 assert(responseFilter and responseOrder and responseFilter < responseOrder,
   'filter unknown open values before selecting the latest recognized response')
@@ -345,7 +345,7 @@ local sql = calls[1].sql
 assert(sql:find("WHEN jsonb_typeof(award.record::jsonb->'subject') = 'object' AND award.record::jsonb->'subject'->>'$type' = 'app.certified.defs#did' AND jsonb_typeof(award.record::jsonb->'subject'->'did') = 'string' THEN award.record::jsonb->'subject'->>'did'", 1, true))
 assert(sql:find("response.did = CASE WHEN", 1, true))
 assert(sql:find("response.record::jsonb->'badgeAward'->>'uri' = award.uri", 1, true))
-assert(sql:find("response.record::jsonb->'badgeAward'->>'cid' = award.cid", 1, true))
+assert(sql:find("response.record->'badgeAward'->>'cid' = award.cid", 1, true))
 `,
   });
 });
@@ -483,19 +483,19 @@ assert(sql:find("award.record::jsonb->'subject'->>'uri' IN", 1, true))
 local subject_did = sql:find("award.record::jsonb->'subject'->>'did' IN", 1, true)
 local subject_or = sql:find(" OR ", subject_did, true)
 local subject_uri = sql:find("award.record::jsonb->'subject'->>'uri' IN", subject_or, true)
-local other_filter = sql:find(") AND badge.record::jsonb->>'badgeType' IN", subject_uri, true)
+local other_filter = sql:find(" WHERE badge.record::jsonb->>'badgeType' IN", subject_uri, true)
 assert(subject_did and subject_or and subject_uri and other_filter
   and subject_did < subject_or and subject_or < subject_uri and subject_uri < other_filter,
   'DID and URI subject alternatives are ORed before the other ANDed filters')
 assert(sql:find("response.did = CASE WHEN jsonb_typeof(award.record::jsonb->'subject') = 'string'", 1, true))
 assert(sql:find("response.record::jsonb->'badgeAward'->>'uri' = award.uri", 1, true))
-assert(sql:find("response.record::jsonb->'badgeAward'->>'cid' = award.cid", 1, true))
+assert(sql:find("response.record->'badgeAward'->>'cid' = award.cid", 1, true))
 assert(sql:find("COALESCE(recipient_response.record::jsonb->>'response', 'unanswered') IN", 1, true))
-local responseFilter = sql:find("response.record::jsonb->>'response' IN ('accepted', 'rejected')", 1, true)
+local responseFilter = sql:find("response.record->>'response' IN ('accepted', 'rejected')", 1, true)
 local responseOrder = sql:find('ORDER BY response.indexed_at DESC NULLS LAST, response.uri DESC', 1, true)
 assert(responseFilter and responseOrder and responseFilter < responseOrder,
   'filter unknown open values before applying response status filters')
-assert(sql:find('ORDER BY sorted.sort_at ASC, award.uri ASC', 1, true))
+assert(sql:find('ORDER BY award.sort_at ASC, award.uri ASC', 1, true))
 assert(calls[1].values[#calls[1].values] == 4, 'the query fetches one lookahead award')
 local function has(values, expected)
   for _, value in ipairs(values) do if value == expected then return true end end
@@ -528,7 +528,7 @@ end
 assert(#result.badgeAwards == 1)
 assert(result.badgeAwards[1].badge == NULL_VALUE)
 assert(result.badgeAwards[1].responseStatus == 'unanswered' and result.badgeAwards[1].recipientResponse == NULL_VALUE)
-assert(calls[1].sql:find("response.record::jsonb->>'response' IN ('accepted', 'rejected')", 1, true))
+assert(calls[1].sql:find("response.record->>'response' IN ('accepted', 'rejected')", 1, true))
 assert(calls[1].sql:find("COALESCE(recipient_response.record::jsonb->>'response', 'unanswered') IN", 1, true),
   'unanswered filtering includes awards with no recognized response')
 `,
@@ -572,11 +572,11 @@ test("listBadgeAwards counts matched awards before cursor and limit only when in
 assert(#result.badgeAwards == 1 and result.cursor ~= nil)
 assert(result.totalCount == 7 and type(result.totalCount) == 'number')
 local sql = calls[1].sql
-local matched = assert(sql:find('WITH matched AS (SELECT sorted.sort_at, award.uri', 1, true))
-local total = assert(sql:find('total AS (SELECT COUNT(*) AS total_count FROM matched)', 1, true))
-local page = assert(sql:find('page AS (SELECT * FROM matched WHERE (sort_at, uri) < ', 1, true))
+local matched = assert(sql:find('WITH matching AS (SELECT award.uri, sorted.sort_at', 1, true))
+local total = assert(sql:find('total AS (SELECT COUNT(*) AS total_count FROM matching)', 1, true))
+local page = assert(sql:find('page AS (SELECT * FROM matching WHERE (sort_at, uri) < ', 1, true))
 assert(matched < total and total < page)
-assert(sql:find('FROM total LEFT JOIN page ON TRUE', 1, true))
+assert(sql:find('FROM total LEFT JOIN (page AS sorted', 1, true))
 local matched_sql = sql:sub(matched, total)
 assert(matched_sql:find('award.did IN', 1, true) and matched_sql:find("award.record::jsonb->'badge'->>'uri' IN", 1, true),
   'filters belong to the shared matched set')
@@ -600,7 +600,7 @@ assert(result.totalCount == 3, 'a past-the-end page still carries the total')
       params: includeTotal ? { authors: [issuer], includeTotal } : { authors: [issuer] },
       assertions: `
 assert(result.totalCount == nil)
-assert(not calls[1].sql:find('COUNT(*)', 1, true) and not calls[1].sql:find('WITH matched', 1, true))
+assert(not calls[1].sql:find('COUNT(*)', 1, true) and not calls[1].sql:find('total AS', 1, true))
 `,
     });
   }
@@ -1014,12 +1014,12 @@ local sql = calls[1].sql
 assert(sql:find("jsonb_typeof(record::jsonb->'createdAt') = 'string'", 1, true))
 assert(sql:find("pg_input_is_valid(record::jsonb->>'createdAt', 'timestamptz')", 1, true))
 assert(sql:find('COALESCE(indexed_at::timestamptz, created_at::timestamptz)', 1, true))
-assert(sql:find('ORDER BY sorted.sort_at DESC, uri DESC', 1, true))
+assert(sql:find('ORDER BY sorted.sort_at DESC, candidate.uri DESC', 1, true))
 params.cursor = result.cursor
 local next_page = handle()
 assert(#next_page.badgeDefinitions == 0)
 local cursor_sql = calls[4].sql
-assert(cursor_sql:find('(sorted.sort_at, uri) <', 1, true))
+assert(cursor_sql:find('(sorted.sort_at, candidate.uri) <', 1, true))
 assert(calls[4].values[2] == '${fallbackTimestamp}' and calls[4].values[3] == '${first.uri}')
 `,
   });
@@ -1060,12 +1060,12 @@ local sql = calls[1].sql
 assert(sql:find("jsonb_typeof(award.record::jsonb->'createdAt') = 'string'", 1, true))
 assert(sql:find("pg_input_is_valid(award.record::jsonb->>'createdAt', 'timestamptz')", 1, true))
 assert(sql:find('COALESCE(award.indexed_at::timestamptz, award.created_at::timestamptz)', 1, true))
-assert(sql:find('ORDER BY sorted.sort_at DESC, award.uri DESC', 1, true))
+assert(sql:find('ORDER BY award.sort_at DESC, award.uri DESC', 1, true))
 params.cursor = result.cursor
 local next_page = handle()
 assert(#next_page.badgeAwards == 0)
 local cursor_sql = calls[4].sql
-assert(cursor_sql:find('(sorted.sort_at, award.uri) <', 1, true))
+assert(cursor_sql:find('(sort_at, uri) <', 1, true))
 assert(calls[4].values[1] == '${fallbackTimestamp}' and calls[4].values[2] == '${first.uri}')
 `,
   });

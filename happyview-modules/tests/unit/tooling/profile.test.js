@@ -589,7 +589,7 @@ assert(sql:find("record::jsonb->>'createdAt' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T([01
 assert(sql:find("record::jsonb->>'createdAt' !~ '-00:00$'", 1, true))
 assert(sql:find("pg_input_is_valid(record::jsonb->>'createdAt', 'timestamptz')", 1, true))
 assert(sql:find('COALESCE(indexed_at::timestamptz, created_at::timestamptz)', 1, true))
-assert(sql:find('ORDER BY sorted.sort_at ASC, uri ASC', 1, true))
+assert(sql:find('ORDER BY sorted.sort_at ASC, candidate.uri ASC', 1, true))
 assert(result.cursor ~= nil)
 local tokenJson = result.cursor:gsub('..', function(pair) return string.char(tonumber(pair, 16)) end)
 local token = json.decode(tokenJson)
@@ -641,7 +641,7 @@ local sql = calls[1].sql
 assert(sql:find('did IN ($1, $2)', 1, true))
 assert(sql:find('AND', 1, true) and sql:find('strpos', 1, true))
 assert(not sql:find('100%%_forest', 1, true), 'search text must stay a bound literal, not SQL pattern syntax')
-assert(sql:find('ORDER BY sorted.sort_at ASC, uri ASC', 1, true))
+assert(sql:find('ORDER BY sorted.sort_at ASC, candidate.uri ASC', 1, true))
 assert(result.cursor ~= nil)
 local tokenJson = result.cursor:gsub('..', function(pair) return string.char(tonumber(pair, 16)) end)
 local token = json.decode(tokenJson)
@@ -679,8 +679,8 @@ test("listProfiles and searchProfiles apply the same direction-bound keyset curs
 assert(#result.profiles == 1 and result.profiles[1].uri == '${row.uri}')
 assert(result.profiles[1].record.displayName == 'Forest group')
 assert(result.cursor == nil)
-assert(calls[1].sql:find('(sorted.sort_at, uri) >', 1, true))
-assert(calls[1].sql:find('ORDER BY sorted.sort_at ASC, uri ASC', 1, true))
+assert(calls[1].sql:find('(sorted.sort_at, candidate.uri) >', 1, true))
+assert(calls[1].sql:find('ORDER BY sorted.sort_at ASC, candidate.uri ASC', 1, true))
 assert(calls[1].values[${cursorIndex}] == '2025-01-02T00:00:00.000000Z')
 assert(calls[1].values[${cursorIndex + 1}] == '${before}')
 assert(calls[1].values[${cursorIndex + 2}] == 2)
@@ -701,7 +701,7 @@ test("listProfiles and blank searchProfiles share defaults, views, and terminal 
       assertions: `
 assert(#result.profiles == 0 and result.cursor == nil)
 assert(calls[1].sql:find("collection = '${collection}'", 1, true) and calls[1].values[1] == 26)
-assert(calls[1].sql:find('ORDER BY sorted.sort_at DESC, uri DESC', 1, true))
+assert(calls[1].sql:find('ORDER BY sorted.sort_at DESC, candidate.uri DESC', 1, true))
 assert(not calls[1].sql:find('strpos', 1, true))
 `,
     });

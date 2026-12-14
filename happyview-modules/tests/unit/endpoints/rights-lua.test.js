@@ -113,6 +113,7 @@ async function listRightsSources() {
     read("lua/shared/queryFlag.lua"),
     read("lua/shared/includeTotal.lua"),
     read("lua/shared/rankedKeyset.lua"),
+    read("lua/shared/parsedRecords.lua"),
     read("lua/shared/recordListPage.lua"),
     read("lua/shared/recordUriFilter.lua"),
     read("lua/src/listRights.lua"),

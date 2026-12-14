@@ -48,6 +48,7 @@
       "sourcePath": "../../lua/src/listReceipts.lua",
       "sharedSourcePaths": [
         "../../lua/shared/recordVisibility.lua",
+        "../../lua/shared/parsedRecords.lua",
         "../../lua/shared/collectionLiteral.lua",
         "../../lua/shared/didValidation.lua",
         "../../lua/shared/query.lua",
@@ -65,6 +66,8 @@
         "../../lua/shared/createdAtSort.lua",
         "../../lua/shared/queryFlag.lua",
         "../../lua/shared/includeTotal.lua",
+        "../../lua/shared/rankedKeyset.lua",
+        "../../lua/shared/recordListPage.lua",
         "../../lua/shared/recordUriFilter.lua",
         "../../lua/shared/fundingReceiptList.lua"
       ],
