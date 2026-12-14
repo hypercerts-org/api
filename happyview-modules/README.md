@@ -14,6 +14,12 @@ Only `getActor` enriches its view with a handle, with one lookup. After reading 
 
 The primary location matches the strong reference's AT-URI, not its pinned CID. It can return a different version than the one named by the CID, or null when no primary location is indexed. Images, blobs, and additional location references stay as stored. Database errors are not empty projections. Existing organization and embedded author responses are unchanged.
 
+## Select records by URI
+
+All 18 non-actor standard record lists accept up to 100 repeated `uris` parameters. Each value must be a full AT-URI with a DID authority and the collection listed by the endpoint. For example, `app.certified.badge.listBadgeAwards?uris=at://did:web:example.org/app.certified.badge.award/a&uris=at://did:web:example.org/app.certified.badge.award/b&limit=2` selects two awards. `badgeUris` filters those awards by definition; `listBadgeResponses` uses `uris` for responses and `badgeAward` for the referenced award.
+
+The list returns each visible match once, in its normal sort order. Missing records are omitted. URI matching selects the current indexed record regardless of CID. Keep the same filters when following a cursor. For larger batches, split by collection and encoded URL length, then map results by URI to restore input order. For accounts, use `getProfiles` and `getOrganizations` by DID.
+
 ## Record list totals
 
 All 20 standard record lists accept `includeTotal=true` for an exact `totalCount` before cursor and limit, including on empty pages. Omit it or use `false` to skip counting. Use `limit=1` when you only need the total, for example `org.hypercerts.context.listMeasurements?authors=did:web:example.org&limit=1&includeTotal=true`. Counts can change between requests as records are indexed. Search, graph, recent follows and ordered collection items have separate contracts.

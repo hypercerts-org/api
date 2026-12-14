@@ -32,6 +32,8 @@ end
 
 local function evaluation_list_filters(authors, evaluators, subjects)
   local where, values = { "evaluation.collection = $1" }, { EVALUATION }
+  local uris = record_uri_values(params, EVALUATION)
+  if uris then add_in(where, values, "evaluation.uri", uris) end
   if authors then add_in(where, values, "evaluation.did", authors) end
   if evaluators then
     if #evaluators == 0 then
@@ -96,6 +98,7 @@ end
 
 local function list_evaluations()
   keys_only(params, {
+    uris = true,
     authors = true,
     evaluators = true,
     subjects = true,

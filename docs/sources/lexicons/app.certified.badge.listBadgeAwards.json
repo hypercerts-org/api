@@ -76,6 +76,15 @@
             "type": "string",
             "description": "Opaque cursor from the previous page."
           },
+          "uris": {
+            "type": "array",
+            "maxLength": 100,
+            "description": "Award AT-URIs, independent of CID. Use badgeUris for definitions. Results follow list sort order, not input order.",
+            "items": {
+              "type": "string",
+              "format": "at-uri"
+            }
+          },
           "includeTotal": {
             "type": "boolean",
             "default": false,

@@ -126,6 +126,44 @@ test("every cursor-taking manifest query has a cursor fixture", assertEndpointCo
 
 test("fixtures reach real handler paths for every endpoint", assertFixturesReachHandlerPaths);
 
+test("record URI filters bind distinct values and reject malformed batches before querying", () => {
+  for (const endpoint of endpoints.filter(
+    ({ id, properties }) => id.includes(".list") && properties.uris,
+  )) {
+    const cases = records.filter((row) => row.endpoint === endpoint.id);
+    const one = cases.find((row) => row.case === "filter:uris:one").calls;
+    for (const name of [
+      "filter:uris:one-scalar",
+      "filter:uris:duplicate",
+      "array:uris:100-duplicates",
+    ]) {
+      assert.deepEqual(
+        cases.find((row) => row.case === name).calls,
+        one,
+        `${endpoint.id}: ${name}`,
+      );
+    }
+    const uri = one[0].binds.find((value) => String(value).startsWith("at://"));
+    assert.ok(uri);
+    assert.ok(!one[0].sql.includes(uri), `${endpoint.id}: URI should be bound`);
+    const invalid = runCases(endpoint.source, [
+      {
+        name: "wrong collection",
+        params: { uris: [uri, "at://did:web:a.invalid/org.example.wrong/r"] },
+      },
+      { name: "handle authority", params: { uris: uri.replace(/did:[^/]+/, "handle.example") } },
+      { name: "query", params: { uris: `${uri}?cid=other` } },
+      { name: "fragment", params: { uris: `${uri}#other` } },
+      { name: "empty string", params: { uris: "" } },
+      { name: "too many", params: { uris: Array(101).fill(uri) } },
+    ]);
+    for (const { name, calls, outcome } of invalid) {
+      assert.match(outcome.error, /^InvalidRequest:/, `${endpoint.id}: ${name}`);
+      assert.equal(Object.keys(calls).length, 0);
+    }
+  }
+});
+
 test("opt-in totals preserve page-only behavior when disabled", () => {
   const cases = (endpoint, name) =>
     records.find((record) => record.endpoint === endpoint && record.case === name);

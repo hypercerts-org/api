@@ -367,6 +367,19 @@ export function buildChecks(get) {
     check(`${nsid.split(".").at(-1)}: totalCount only when includeTotal=true`, async () => {
       const plain = await getOk(nsid, { limit: 5 });
       expect(!("totalCount" in plain), "totalCount present without includeTotal");
+      if (!nsid.startsWith("app.certified.actor.") && plain[key].length) {
+        const uris = plain[key].map((record) => record.uri);
+        const batch = await getOk(nsid, {
+          uris: [...uris].reverse().concat(uris[0]),
+          includeTotal: "true",
+          limit: uris.length,
+        });
+        expect(batch.totalCount === uris.length, "URI batch should count each record once");
+        expect(
+          batch[key].map((record) => record.uri).join() === uris.join(),
+          "URI batch did not preserve list order",
+        );
+      }
       const off = await getOk(nsid, { limit: 5, includeTotal: "false" });
       expect(!("totalCount" in off), "totalCount present with includeTotal=false");
       const on = await getOk(nsid, { limit: 1, includeTotal: "true" });

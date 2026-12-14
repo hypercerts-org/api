@@ -41,6 +41,14 @@ The batch relationship checks `app.certified.graph.getFollows` and `app.certifie
 
 `app.certified.graph.getFollowerCounts` takes no `actor`: append 1–100 account DIDs and full DID-authority entity AT-URIs under the same unbracketed `subjects` key, in any mix. A value starting with `did:` is counted as an account; any other value must be an entity AT-URI. The response has one `{subject, followerCount}` entry per input occurrence in the same order, including duplicates. The same 16,384-byte request-target limit applies, and a zero count means no indexed followers were found at query time.
 
+### Fetch current records by AT-URI
+
+The 18 standard record lists other than profiles and organizations accept `uris`. Group records by collection. Repeat the unbracketed key up to 100 times, using full `at://<did>/<collection>/<record-key>` values. A malformed URI or a URI for another collection rejects the request. Skip the call for an empty selection: omitting `uris` removes the restriction.
+
+Each list returns the current indexed version of each visible match once, in list order. Other filters narrow the selection. Missing records have no placeholder. To preserve caller order and duplicates, index results by `uri` and map the original input through that index. Compare `cid` separately if the referenced version matters.
+
+Set `limit` to the batch size or follow `cursor` with the same filters. Split batches before the encoded URL exceeds the transport's limit, even if there are fewer than 100 values. `includeTotal=true` counts the filtered selection before pagination.
+
 ### Batch actor views by DID
 
 `app.certified.actor.getActors` takes 1–100 DIDs as repeated, unbracketed `actors` parameters (for example, `actors=did%3Aweb%3Aa.example&actors=did%3Aweb%3Ab.example`). It returns `{ actors }` in that order, including duplicates and DIDs without indexed sidecars. Use `getActor` with one `actor` parameter for a single `{ actor }` response. `getActors` never looks up handles, so its views omit `handle`; `getActor` makes one best-effort lookup.

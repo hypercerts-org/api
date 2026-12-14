@@ -29,14 +29,18 @@ function queries(source, cases) {
   });
 }
 
+async function execute(statements) {
+  const results = await Array.fromAsync(statements, ({ sql, binds }) => db.query(sql, binds));
+  return results.flatMap(({ rows }) => rows);
+}
+
 async function medians(pair) {
   const times = [[], []];
   // Alternate execution order on the same warmed database.
   await Array.fromAsync({ length: 10 }, async (_, round) => {
     await Array.fromAsync(round % 2 ? [1, 0] : [0, 1], async (side) => {
-      const { sql, binds } = pair[side];
       const start = performance.now();
-      await db.query(sql, binds);
+      await execute(pair[side]);
       times[side].push(performance.now() - start);
     });
   });
@@ -46,30 +50,34 @@ async function medians(pair) {
   });
 }
 
+async function measure(label, pair, check) {
+  const [left, right] = await Array.fromAsync(pair, execute);
+  check(right, left);
+  const [a, b] = await medians(pair);
+  process.stdout.write(
+    `${label}: ${left.length} → ${right.length} rows, ${a.toFixed(2)} → ${b.toFixed(2)} ms (${((b / a - 1) * 100).toFixed(1)}%)\n`,
+  );
+  if (values.explain) {
+    // A series of single-record lookups has one SQL shape; show the first.
+    await Array.fromAsync(pair, async ([{ sql, binds }], side) => {
+      process.stdout.write(`${side ? "Working tree" : "Base"} plan:\n`);
+      const { rows } = await db.query(`EXPLAIN (ANALYZE, BUFFERS, TIMING OFF) ${sql}`, binds);
+      process.stdout.write(`${rows.map((row) => row["QUERY PLAN"]).join("\n")}\n`);
+    });
+  }
+}
+
 async function compare(endpoint, cases) {
   const file = `happyview-modules/lua/endpoints/${endpoint}.lua`;
   const baseline = cases.map(({ name, params, baseParams }) => ({
     name,
     params: baseParams ?? params,
+    rows: (baseParams ?? params).includeTotal ? [{ total_count: 0 }] : [],
   }));
   const before = queries(runQuiet("git", ["show", `${base}:${file}`]), baseline);
   const after = queries(readFileSync(file, "utf8"), cases);
   await Array.fromAsync(cases, async ({ name, check = assert.deepEqual }, index) => {
-    const pair = [before[index], after[index]];
-    const execute = ({ sql, binds }) => db.query(sql, binds);
-    const [left, right] = await Array.fromAsync(pair, execute);
-    check(right.rows, left.rows);
-    const [a, b] = await medians(pair);
-    process.stdout.write(
-      `${endpoint} ${name}: ${left.rows.length} → ${right.rows.length} rows, ${a.toFixed(2)} → ${b.toFixed(2)} ms (${((b / a - 1) * 100).toFixed(1)}%)\n`,
-    );
-    if (values.explain) {
-      await Array.fromAsync(pair, async ({ sql, binds }, side) => {
-        process.stdout.write(`${side ? "Working tree" : "Base"} plan:\n`);
-        const { rows } = await db.query(`EXPLAIN (ANALYZE, BUFFERS, TIMING OFF) ${sql}`, binds);
-        process.stdout.write(`${rows.map((row) => row["QUERY PLAN"]).join("\n")}\n`);
-      });
-    }
+    return measure(`${endpoint} ${name}`, [[before[index]], [after[index]]], check);
   });
 }
 
@@ -185,6 +193,7 @@ const orgCursor = hexCursor({
 const publisher = "did:web:actor20.invalid";
 const subject = `at://${publisher}/org.hypercerts.claim.activity/selected`;
 const recordFilters = {
+  listBadgeAwards: { authors: [publisher] },
   listBadgeDefinitions: { badgeTypes: ["selected"] },
   listBadgeResponses: { badgeAward: `at://${publisher}/app.certified.badge.award/selected` },
   listLocations: { locationTypes: ["point"] },
@@ -201,15 +210,62 @@ const recordFilters = {
   listWorkscopeTags: { authors: [publisher] },
 };
 
+// Compare the previous one-get-per-record workflow with one list call.
+// The seed has a timestamp tie, so descending URI order is the list order.
+async function compareUris(endpoint, collection) {
+  const single =
+    endpoint === "listRights" ? "getRights" : endpoint.replace(/^list/, "get").replace(/s$/, "");
+  const source = runQuiet("git", ["show", `${base}:happyview-modules/lua/endpoints/${single}.lua`]);
+  const list = readFileSync(`happyview-modules/lua/endpoints/${endpoint}.lua`, "utf8");
+  const fixtureUri = (i) => {
+    const did = i % 10 === 0 ? publisher : `did:web:author${i}.invalid`;
+    return `at://${did}/${collection}/r${i}`;
+  };
+  const uris = Array.from({ length: 100 }, (_, i) => fixtureUri(i + 1));
+  const misses = [fixtureUri(500), fixtureUri(501)];
+  const cases = [1, 10, 50, 100].map((limit) => ({
+    name: `uris=${limit}`,
+    params: { limit, uris: uris.slice(0, limit) },
+  }));
+  cases.push({ name: "hidden + missing", params: { limit: 2, uris: misses } });
+  const singles = runCases(
+    source,
+    [...uris, ...misses].map((uri) => ({
+      name: uri,
+      params: { uri },
+    })),
+  ).map(({ name, calls, outcome }) => {
+    // An empty fake database should produce exactly one get lookup.
+    assert.match(outcome.error, /^RecordNotFound:/);
+    assert.equal(calls.length, 1);
+    return [name, calls[0]];
+  });
+  const byUri = new Map(singles);
+  const batches = queries(list, cases);
+  await Array.fromAsync(cases, ({ name, params }, index) => {
+    const before = params.uris.map((uri) => byUri.get(uri));
+    return measure(`${endpoint} ${name}`, [before, [batches[index]]], (after, rows) => {
+      assert.equal(rows.length, params.uris === misses ? 0 : params.limit);
+      const ordered = rows.toSorted((a, b) => (a.uri < b.uri ? 1 : -1));
+      assert.deepEqual(
+        after.map(({ sort_timestamp, ...row }) => row),
+        ordered,
+      );
+    });
+  });
+}
+
 try {
   await db.exec(readFileSync(new URL("./search.sql", import.meta.url), "utf8"));
   // The validator's migrate runs this outside a transaction, one statement at a time.
-  const trigrams = new URL(
-    "../../../packages/record-validator/migrations/003_search_trigrams.sql",
-    import.meta.url,
-  );
-  for (const statement of readFileSync(trigrams, "utf8").split(/;[ \t]*$/m)) {
-    if (statement.trim()) await db.exec(statement); // NOSONAR: statements run in order
+  for (const file of ["002_api_query_indexes.sql", "003_search_trigrams.sql"]) {
+    const migration = new URL(
+      `../../../packages/record-validator/migrations/${file}`,
+      import.meta.url,
+    );
+    for (const statement of readFileSync(migration, "utf8").split(/;[ \t]*$/m)) {
+      if (statement.trim()) await db.exec(statement); // NOSONAR: statements run in order
+    }
   }
   process.stdout.write(`PGlite SQL medians, 10 samples: ${base.slice(0, 8)} → working tree\n`);
   await compare("searchActivities", searches);
@@ -236,6 +292,46 @@ try {
       countedPage("total", actorPage.params, total),
       countedPage("filtered", { ...filters, limit: 5, sortDirection: "asc" }, 49),
     ]);
+  }
+  const award = (i) => `at://${publisher}/app.certified.badge.award/r${i}`;
+  const later = {
+    authors: [publisher],
+    limit: 5,
+    includeTotal: true,
+    responses: ["unanswered"],
+    cursor: hexCursor({ v: 1, d: "desc", t: "2025-01-01T00:00:00.000000Z", u: award(300) }),
+  };
+  await compare("listBadgeAwards", [
+    {
+      name: "later with uris + total",
+      baseParams: later,
+      rows: [{ total_count: 0 }],
+      check(after, before) {
+        assert.equal(Number(after[0].total_count), 49);
+        assert.deepEqual(after, before);
+      },
+      params: {
+        ...later,
+        uris: [...Array.from({ length: 50 }, (_, i) => award((i + 1) * 10)), award(10), award(600)],
+      },
+    },
+  ]);
+  for (const [endpoint, collection] of Object.entries({
+    listBadgeAwards: "app.certified.badge.award",
+    listBadgeDefinitions: "app.certified.badge.definition",
+    listBadgeResponses: "app.certified.badge.response",
+    listEvmLinks: "app.certified.link.evm",
+    listAcknowledgements: "org.hypercerts.context.acknowledgement",
+    listMeasurements: "org.hypercerts.context.measurement",
+    listEvaluations: "org.hypercerts.context.evaluation",
+    listFeatures: "org.hypercerts.entity.feature",
+    listContributions: "org.hypercerts.claim.contribution",
+    listContributorInformation: "org.hypercerts.claim.contributorInformation",
+    listRights: "org.hypercerts.claim.rights",
+    listVocabTags: "org.hypercerts.vocab.tag",
+    listWorkscopeTags: "org.hypercerts.workscope.tag",
+  })) {
+    await compareUris(endpoint, collection);
   }
 } finally {
   await db.close();

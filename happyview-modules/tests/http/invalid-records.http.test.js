@@ -59,6 +59,11 @@ test("a failure recorded for another version of the record hides nothing", async
     uris(listed.evaluations),
     uris([records.evaluationValid, records.evaluationStale]),
   );
+  const selected = await ok("org.hypercerts.context.listEvaluations", {
+    uris: [records.evaluationInvalid.uri, records.evaluationStale.uri],
+    includeTotal: true,
+  });
+  assert.deepEqual(selected, { evaluations: [found.evaluation], totalCount: 1 });
 });
 
 for (const [list, key, hidden, visible] of [

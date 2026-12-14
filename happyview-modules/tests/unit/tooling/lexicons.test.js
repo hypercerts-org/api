@@ -404,6 +404,7 @@ test("contribution query Lexicons expose exact lookup and publisher-based paging
     "includeTotal",
     "limit",
     "sortDirection",
+    "uris",
   ]);
   assert.equal(listParams.authors.maxLength, 100);
   assert.equal(listParams.authors.items.format, "did");

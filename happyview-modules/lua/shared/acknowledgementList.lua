@@ -33,6 +33,8 @@ end
 
 local function acknowledgement_list_query(authors, subjects, limit, cursor, direction)
   local where, values = { "acknowledgement.collection = $1" }, { ACKNOWLEDGEMENT }
+  local uris = record_uri_values(params, ACKNOWLEDGEMENT)
+  if uris then add_in(where, values, "acknowledgement.uri", uris) end
   if authors then add_in(where, values, "acknowledgement.did", authors) end
   if subjects then add_in(where, values, "acknowledgement.record::jsonb->'subject'->>'uri'", subjects) end
 
@@ -45,6 +47,7 @@ end
 
 local function list_acknowledgements()
   keys_only(params, {
+    uris = true,
     authors = true,
     subjects = true,
     sortDirection = true,

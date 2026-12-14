@@ -13,6 +13,12 @@
             "format": "at-uri",
             "description": "Badge-award AT-URI to match against response records."
           },
+          "uris": {
+            "type": "array",
+            "maxLength": 100,
+            "description": "Filter by exact app.certified.badge.response AT-URI. Repeat for multiple records; results follow list sort order, not input order.",
+            "items": { "type": "string", "format": "at-uri" }
+          },
           "includeTotal": {
             "type": "boolean",
             "default": false,

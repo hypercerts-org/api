@@ -122,6 +122,18 @@ local function valid_bounded_record_uri(value)
 end
 -- luacheck: pop
 
+-- Match the listed record itself, independently of any referenced records.
+local function record_uri_values(params, collection)
+  local supplied = query_string_values(params, "uris")
+  if not supplied then return nil end
+  return unique_query_values(supplied, function(uri)
+    local valid, nsid = valid_bounded_record_uri(uri)
+    if not valid or nsid ~= collection then
+      invalid("each uris value must be a full " .. collection .. " AT-URI with a DID authority")
+    end
+  end)
+end
+
 local function valid_datetime(value)
   if type(value) ~= "string" then return false end
   local year, month, day, hour, minute, second, suffix = value:match(
@@ -511,6 +523,8 @@ end
 
 local function evaluation_list_filters(authors, evaluators, subjects)
   local where, values = { "evaluation.collection = $1" }, { EVALUATION }
+  local uris = record_uri_values(params, EVALUATION)
+  if uris then add_in(where, values, "evaluation.uri", uris) end
   if authors then add_in(where, values, "evaluation.did", authors) end
   if evaluators then
     if #evaluators == 0 then
@@ -575,6 +589,7 @@ end
 
 local function list_evaluations()
   keys_only(params, {
+    uris = true,
     authors = true,
     evaluators = true,
     subjects = true,

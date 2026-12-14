@@ -32,6 +32,8 @@ end
 
 local function query_contributor_information(authors, limit, cursor, direction)
   local where, values = { "contributor.collection = $1" }, { CONTRIBUTOR_INFORMATION_COLLECTION }
+  local uris = record_uri_values(params, CONTRIBUTOR_INFORMATION_COLLECTION)
+  if uris then add_in(where, values, "contributor.uri", uris) end
   if authors then add_in(where, values, "contributor.did", authors) end
 
   local rows, next_cursor, total_count = query_record_page({
@@ -56,6 +58,7 @@ end
 
 function handle()
   keys_only(params, {
+    uris = true,
     authors = true,
     sortDirection = true,
     limit = true,

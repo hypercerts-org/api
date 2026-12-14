@@ -287,6 +287,29 @@ test("listBadgeAwards returns the full feed with exact-version and actor-sidecar
   assert.equal(partnerAward.recipientResponse.uri, canonicalRecords.responseBareStringDid.uri);
 });
 
+test("award URIs select the same views as getBadgeAward and intersect with definition and status filters", async () => {
+  const { body: single } = await requestBadgeEndpoint(endpoints.getBadgeAward, { uri: awardUri });
+  const { response, body } = await requestBadgeEndpoint(endpoints.listBadgeAwards, {
+    uris: [awardUri, canonicalRecords.awardB.uri, awardUri],
+    badgeUris: [definitionUri],
+    responses: ["accepted"],
+    includeTotal: true,
+  });
+  assert.equal(response.status, 200);
+  assert.deepEqual(body, { badgeAwards: [single.badgeAward], totalCount: 1 });
+  const other = await requestBadgeEndpoint(endpoints.listBadgeAwards, {
+    uris: awardUri,
+    badgeUris: [partnerDefinitionUri],
+  });
+  assert.deepEqual(other.body, { badgeAwards: [] });
+  await assertRuntimeError(
+    endpoints.listBadgeAwards,
+    { uris: [awardUri, definitionUri] },
+    "InvalidRequest",
+  );
+  await assertRuntimeError(endpoints.listBadgeResponses, { uris: awardUri }, "InvalidRequest");
+});
+
 test("listBadgeAwards combines discriminating filters and traverses ties in both directions", async () => {
   const filters = { authors: [badgeQueryDids.publisher], badgeUris: [definitionUri] };
   const awards = ["awardA", "awardB", "awardC", "awardD"].map((name) => canonicalRecords[name].uri);

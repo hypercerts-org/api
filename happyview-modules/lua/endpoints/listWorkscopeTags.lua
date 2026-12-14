@@ -122,6 +122,18 @@ local function valid_bounded_record_uri(value)
 end
 -- luacheck: pop
 
+-- Match the listed record itself, independently of any referenced records.
+local function record_uri_values(params, collection)
+  local supplied = query_string_values(params, "uris")
+  if not supplied then return nil end
+  return unique_query_values(supplied, function(uri)
+    local valid, nsid = valid_bounded_record_uri(uri)
+    if not valid or nsid ~= collection then
+      invalid("each uris value must be a full " .. collection .. " AT-URI with a DID authority")
+    end
+  end)
+end
+
 local function valid_datetime(value)
   if type(value) ~= "string" then return false end
   local year, month, day, hour, minute, second, suffix = value:match(
@@ -401,13 +413,15 @@ local function workscope_tag_filter_values(key)
 end
 
 local function workscope_tag_list()
-  keys_only(params, { authors = true, sortDirection = true, limit = true, includeTotal = true, cursor = true })
+  keys_only(params, { uris = true, authors = true, sortDirection = true, limit = true, includeTotal = true, cursor = true })
   local authors = workscope_tag_filter_values("authors")
   local direction = parse_sort_direction(params)
   local limit = parse_list_limit(params)
   local cursor = decode_record_cursor(scalar(params, "cursor"), direction, WORKSCOPE_TAG)
 
   local where, values = { "workscope_tag.collection = $1" }, { WORKSCOPE_TAG }
+  local uris = record_uri_values(params, WORKSCOPE_TAG)
+  if uris then add_in(where, values, "workscope_tag.uri", uris) end
   if authors then add_in(where, values, "workscope_tag.did", authors) end
   local created_at = "workscope_tag.record::jsonb->>'createdAt'"
   local valid_zoned_created_at = created_at .. " ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$' AND " ..

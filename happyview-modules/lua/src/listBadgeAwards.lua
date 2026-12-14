@@ -145,6 +145,8 @@ local function list_badge_awards(authors, badge_uris, badge_types, subjects, res
   include_total)
   -- Keep the fixed collection literal so generic plans can use its partial indexes.
   local where, values = { "award.collection = '" .. AWARD .. "'" }, {}
+  local uris = record_uri_values(params, AWARD)
+  if uris then add_in(where, values, "award.uri", uris) end
   add_filter(where, values, "award.did", authors)
   if badge_uris then
     local uri_expression = "award.record::jsonb->'badge'->>'uri'"
@@ -259,6 +261,7 @@ end
 
 local function handle_list_badge_awards()
   keys_only(params, {
+    uris = true,
     authors = true, badgeUris = true, badgeTypes = true, subjects = true, responses = true,
     sortDirection = true, limit = true, cursor = true, includeTotal = true,
   })

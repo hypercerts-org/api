@@ -14,6 +14,12 @@
             "description": "Publisher repository DIDs; values use OR.",
             "items": { "type": "string", "format": "did" }
           },
+          "uris": {
+            "type": "array",
+            "maxLength": 100,
+            "description": "Filter by exact org.hypercerts.claim.contributorInformation AT-URI. Repeat for multiple records; results follow list sort order, not input order.",
+            "items": { "type": "string", "format": "at-uri" }
+          },
           "includeTotal": {
             "type": "boolean",
             "default": false,

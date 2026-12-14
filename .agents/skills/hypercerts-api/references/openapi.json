@@ -1017,6 +1017,22 @@
             }
           },
           {
+            "name": "uris",
+            "in": "query",
+            "required": false,
+            "description": "Award AT-URIs, independent of CID. Use badgeUris for definitions. Results follow list sort order, not input order.",
+            "schema": {
+              "type": "array",
+              "maxItems": 100,
+              "items": {
+                "type": "string",
+                "format": "at-uri"
+              }
+            },
+            "style": "form",
+            "explode": true
+          },
+          {
             "name": "includeTotal",
             "in": "query",
             "required": false,
@@ -1087,6 +1103,22 @@
               "items": {
                 "type": "string",
                 "maxLength": 100
+              }
+            },
+            "style": "form",
+            "explode": true
+          },
+          {
+            "name": "uris",
+            "in": "query",
+            "required": false,
+            "description": "Filter by exact app.certified.badge.definition AT-URI. Repeat for multiple records; results follow list sort order, not input order.",
+            "schema": {
+              "type": "array",
+              "maxItems": 100,
+              "items": {
+                "type": "string",
+                "format": "at-uri"
               }
             },
             "style": "form",
@@ -1176,6 +1208,22 @@
               "type": "string",
               "format": "at-uri"
             }
+          },
+          {
+            "name": "uris",
+            "in": "query",
+            "required": false,
+            "description": "Filter by exact app.certified.badge.response AT-URI. Repeat for multiple records; results follow list sort order, not input order.",
+            "schema": {
+              "type": "array",
+              "maxItems": 100,
+              "items": {
+                "type": "string",
+                "format": "at-uri"
+              }
+            },
+            "style": "form",
+            "explode": true
           },
           {
             "name": "includeTotal",
@@ -2538,6 +2586,22 @@
             "explode": true
           },
           {
+            "name": "uris",
+            "in": "query",
+            "required": false,
+            "description": "Filter by exact app.certified.link.evm AT-URI. Repeat for multiple records; results follow list sort order, not input order.",
+            "schema": {
+              "type": "array",
+              "maxItems": 100,
+              "items": {
+                "type": "string",
+                "format": "at-uri"
+              }
+            },
+            "style": "form",
+            "explode": true
+          },
+          {
             "name": "includeTotal",
             "in": "query",
             "required": false,
@@ -3136,6 +3200,22 @@
             "explode": true
           },
           {
+            "name": "uris",
+            "in": "query",
+            "required": false,
+            "description": "Filter by exact org.hypercerts.claim.contribution AT-URI. Repeat for multiple records; results follow list sort order, not input order.",
+            "schema": {
+              "type": "array",
+              "maxItems": 100,
+              "items": {
+                "type": "string",
+                "format": "at-uri"
+              }
+            },
+            "style": "form",
+            "explode": true
+          },
+          {
             "name": "includeTotal",
             "in": "query",
             "required": false,
@@ -3231,6 +3311,22 @@
             "explode": true
           },
           {
+            "name": "uris",
+            "in": "query",
+            "required": false,
+            "description": "Filter by exact org.hypercerts.claim.contributorInformation AT-URI. Repeat for multiple records; results follow list sort order, not input order.",
+            "schema": {
+              "type": "array",
+              "maxItems": 100,
+              "items": {
+                "type": "string",
+                "format": "at-uri"
+              }
+            },
+            "style": "form",
+            "explode": true
+          },
+          {
             "name": "includeTotal",
             "in": "query",
             "required": false,
@@ -3320,6 +3416,22 @@
               "items": {
                 "type": "string",
                 "format": "did"
+              }
+            },
+            "style": "form",
+            "explode": true
+          },
+          {
+            "name": "uris",
+            "in": "query",
+            "required": false,
+            "description": "Filter by exact org.hypercerts.claim.rights AT-URI. Repeat for multiple records; results follow list sort order, not input order.",
+            "schema": {
+              "type": "array",
+              "maxItems": 100,
+              "items": {
+                "type": "string",
+                "format": "at-uri"
               }
             },
             "style": "form",
@@ -4256,6 +4368,22 @@
             "explode": true
           },
           {
+            "name": "uris",
+            "in": "query",
+            "required": false,
+            "description": "Filter by exact org.hypercerts.context.acknowledgement AT-URI. Repeat for multiple records; results follow list sort order, not input order.",
+            "schema": {
+              "type": "array",
+              "maxItems": 100,
+              "items": {
+                "type": "string",
+                "format": "at-uri"
+              }
+            },
+            "style": "form",
+            "explode": true
+          },
+          {
             "name": "includeTotal",
             "in": "query",
             "required": false,
@@ -4525,6 +4653,22 @@
             "explode": true
           },
           {
+            "name": "uris",
+            "in": "query",
+            "required": false,
+            "description": "Filter by exact org.hypercerts.context.evaluation AT-URI. Repeat for multiple records; results follow list sort order, not input order.",
+            "schema": {
+              "type": "array",
+              "maxItems": 100,
+              "items": {
+                "type": "string",
+                "format": "at-uri"
+              }
+            },
+            "style": "form",
+            "explode": true
+          },
+          {
             "name": "includeTotal",
             "in": "query",
             "required": false,
@@ -4620,6 +4764,22 @@
             "in": "query",
             "required": false,
             "description": "Subject AT-URIs matched against record.subjects[].uri, ignoring CID.",
+            "schema": {
+              "type": "array",
+              "maxItems": 100,
+              "items": {
+                "type": "string",
+                "format": "at-uri"
+              }
+            },
+            "style": "form",
+            "explode": true
+          },
+          {
+            "name": "uris",
+            "in": "query",
+            "required": false,
+            "description": "Filter by exact org.hypercerts.context.measurement AT-URI. Repeat for multiple records; results follow list sort order, not input order.",
             "schema": {
               "type": "array",
               "maxItems": 100,
@@ -4788,6 +4948,22 @@
                 "type": "string",
                 "description": "Exact case-sensitive feature type.",
                 "maxLength": 64
+              }
+            },
+            "style": "form",
+            "explode": true
+          },
+          {
+            "name": "uris",
+            "in": "query",
+            "required": false,
+            "description": "Filter by exact org.hypercerts.entity.feature AT-URI. Repeat for multiple records; results follow list sort order, not input order.",
+            "schema": {
+              "type": "array",
+              "maxItems": 100,
+              "items": {
+                "type": "string",
+                "format": "at-uri"
               }
             },
             "style": "form",
@@ -5154,6 +5330,22 @@
             "explode": true
           },
           {
+            "name": "uris",
+            "in": "query",
+            "required": false,
+            "description": "Filter by exact org.hypercerts.vocab.tag AT-URI. Repeat for multiple records; results follow list sort order, not input order.",
+            "schema": {
+              "type": "array",
+              "maxItems": 100,
+              "items": {
+                "type": "string",
+                "format": "at-uri"
+              }
+            },
+            "style": "form",
+            "explode": true
+          },
+          {
             "name": "includeTotal",
             "in": "query",
             "required": false,
@@ -5291,6 +5483,22 @@
               "items": {
                 "type": "string",
                 "format": "did"
+              }
+            },
+            "style": "form",
+            "explode": true
+          },
+          {
+            "name": "uris",
+            "in": "query",
+            "required": false,
+            "description": "Filter by exact org.hypercerts.workscope.tag AT-URI. Repeat for multiple records; results follow list sort order, not input order.",
+            "schema": {
+              "type": "array",
+              "maxItems": 100,
+              "items": {
+                "type": "string",
+                "format": "at-uri"
               }
             },
             "style": "form",

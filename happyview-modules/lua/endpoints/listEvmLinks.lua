@@ -122,6 +122,37 @@ local function valid_bounded_record_uri(value)
 end
 -- luacheck: pop
 
+-- Match the listed record itself, independently of any referenced records.
+local function record_uri_values(params, collection)
+  local supplied = query_string_values(params, "uris")
+  if not supplied then return nil end
+  return unique_query_values(supplied, function(uri)
+    local valid, nsid = valid_bounded_record_uri(uri)
+    if not valid or nsid ~= collection then
+      invalid("each uris value must be a full " .. collection .. " AT-URI with a DID authority")
+    end
+  end)
+end
+
+-- Appends each item to binds and returns its "$n" placeholders, in order.
+local function bind_values(binds, items)
+  local placeholders = {}
+  for _, item in ipairs(items) do
+    binds[#binds + 1] = item
+    placeholders[#placeholders + 1] = "$" .. #binds
+  end
+  return placeholders
+end
+
+-- Adds `column IN ($n, ...)` to where, binding items; an empty list matches nothing.
+local function add_in(where, binds, column, items)
+  if #items == 0 then
+    where[#where + 1] = "FALSE"
+    return
+  end
+  where[#where + 1] = column .. " IN (" .. table.concat(bind_values(binds, items), ", ") .. ")"
+end
+
 local function valid_datetime(value)
   if type(value) ~= "string" then return false end
   local year, month, day, hour, minute, second, suffix = value:match(
@@ -422,6 +453,8 @@ end
 
 local function list_evm_links(actors, addresses, limit, cursor, direction)
   local where, values = { "link.collection = $1" }, { EVMLINK }
+  local uris = record_uri_values(params, EVMLINK)
+  if uris then add_in(where, values, "link.uri", uris) end
   add_filter(where, values, "link.did", actors)
   add_filter(where, values, "lower(link.record::jsonb->>'address')", addresses)
 
@@ -446,6 +479,7 @@ end
 
 function handle()
   keys_only(params, {
+    uris = true,
     actors = true,
     addresses = true,
     sortDirection = true,

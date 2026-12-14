@@ -122,6 +122,18 @@ local function valid_bounded_record_uri(value)
 end
 -- luacheck: pop
 
+-- Match the listed record itself, independently of any referenced records.
+local function record_uri_values(params, collection)
+  local supplied = query_string_values(params, "uris")
+  if not supplied then return nil end
+  return unique_query_values(supplied, function(uri)
+    local valid, nsid = valid_bounded_record_uri(uri)
+    if not valid or nsid ~= collection then
+      invalid("each uris value must be a full " .. collection .. " AT-URI with a DID authority")
+    end
+  end)
+end
+
 local function valid_datetime(value)
   if type(value) ~= "string" then return false end
   local year, month, day, hour, minute, second, suffix = value:match(
@@ -410,6 +422,8 @@ end
 
 local function query_contributions(authors, limit, cursor, direction)
   local where, values = { "contribution.collection = $1" }, { CONTRIBUTION }
+  local uris = record_uri_values(params, CONTRIBUTION)
+  if uris then add_in(where, values, "contribution.uri", uris) end
   if authors then add_in(where, values, "contribution.did", authors) end
   local rows, next_cursor, total_count = query_record_page({
     query = contribution_query, failure = "ContributionQueryFailed",
@@ -423,7 +437,7 @@ local function query_contributions(authors, limit, cursor, direction)
 end
 
 function handle()
-  keys_only(params, { authors = true, sortDirection = true, limit = true, includeTotal = true, cursor = true })
+  keys_only(params, { uris = true, authors = true, sortDirection = true, limit = true, includeTotal = true, cursor = true })
   local authors = contribution_authors()
   local limit = parse_list_limit(params)
   local direction = parse_sort_direction(params)

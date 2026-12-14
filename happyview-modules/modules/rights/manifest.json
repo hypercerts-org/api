@@ -50,6 +50,7 @@
         "../../lua/shared/query.lua",
         "../../lua/shared/queryArray.lua",
         "../../lua/shared/recordIdentifier.lua",
+        "../../lua/shared/recordUriFilter.lua",
         "../../lua/shared/recordView.lua",
         "../../lua/shared/actorView.lua",
         "../../lua/shared/datetimeValidation.lua",

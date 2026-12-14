@@ -79,6 +79,80 @@ local function valid_bounded_record_uri(value)
 end
 -- luacheck: pop
 
+-- Reads a repeated query parameter (?key=a&key=b) as a list of strings, or nil when absent.
+-- A single value counts as a list of one. Rejects non-string entries, keyed or sparse
+-- tables and more than 100 values. Item rules stay with the caller so each endpoint keeps
+-- its own error messages; see unique_query_values.
+local function query_string_values(params, key)
+  local value = params[key]
+  if value == nil then return nil end
+  if type(value) == "string" then return { value } end
+  if type(value) ~= "table" then
+    invalid(key .. " must be a string or repeated string parameter")
+  end
+  local count = 0
+  for index in pairs(value) do
+    if type(index) ~= "number" or index < 1 or index % 1 ~= 0 then
+      invalid(key .. " must use repeated query values")
+    end
+    count = count + 1
+  end
+  if count ~= #value then invalid(key .. " must use repeated query values") end
+  local values = {}
+  for index = 1, count do
+    if type(value[index]) ~= "string" then invalid(key .. " entries must be strings") end
+    values[index] = value[index]
+  end
+  if #values > 100 then invalid(key .. " accepts at most 100 values") end
+  return values
+end
+
+-- Runs check(item, index) on every value in order, then returns the distinct results in
+-- first-seen order. check raises its own error for a bad item and may return a normalized
+-- replacement; returning nothing keeps the item.
+local function unique_query_values(values, check)
+  local unique, seen = {}, {}
+  for index, item in ipairs(values) do
+    local value = check and check(item, index) or item
+    if not seen[value] then
+      seen[value] = true
+      unique[#unique + 1] = value
+    end
+  end
+  return unique
+end
+
+-- Match the listed record itself, independently of any referenced records.
+local function record_uri_values(params, collection)
+  local supplied = query_string_values(params, "uris")
+  if not supplied then return nil end
+  return unique_query_values(supplied, function(uri)
+    local valid, nsid = valid_bounded_record_uri(uri)
+    if not valid or nsid ~= collection then
+      invalid("each uris value must be a full " .. collection .. " AT-URI with a DID authority")
+    end
+  end)
+end
+
+-- Appends each item to binds and returns its "$n" placeholders, in order.
+local function bind_values(binds, items)
+  local placeholders = {}
+  for _, item in ipairs(items) do
+    binds[#binds + 1] = item
+    placeholders[#placeholders + 1] = "$" .. #binds
+  end
+  return placeholders
+end
+
+-- Adds `column IN ($n, ...)` to where, binding items; an empty list matches nothing.
+local function add_in(where, binds, column, items)
+  if #items == 0 then
+    where[#where + 1] = "FALSE"
+    return
+  end
+  where[#where + 1] = column .. " IN (" .. table.concat(bind_values(binds, items), ", ") .. ")"
+end
+
 local function valid_datetime(value)
   if type(value) ~= "string" then return false end
   local year, month, day, hour, minute, second, suffix = value:match(
@@ -383,17 +457,25 @@ local function add_authors_filter(where, values, authors)
   where[#where + 1] = "did IN (" .. table.concat(placeholders, ",") .. ")"
 end
 
-local function filter_signature(authors)
-  return table.concat(authors or {}, ",")
+local function filter_signature(authors, uris)
+  local signature = table.concat(authors or {}, ",")
+  if not uris then return signature end
+  -- Keep old cursors intact and avoid echoing up to 100 URIs in the URL.
+  -- FNV-1a detects accidental filter changes; it is not an authorization check.
+  table.sort(uris)
+  local keys = table.concat(uris, ",")
+  local hash = 0xcbf29ce484222325
+  for i = 1, #keys do hash = (hash ~ keys:byte(i)) * 0x100000001b3 end
+  return signature .. "|" .. string.format("%016x", hash)
 end
 
-local function decode_vocab_tag_cursor(token, direction, authors)
+local function decode_vocab_tag_cursor(token, direction, signature)
   if not token then return nil end
   if #token % 2 ~= 0 or token:find("[^0-9a-f]") then invalid("cursor is malformed") end
   local decoded = token:gsub("..", function(pair) return string.char(tonumber(pair, 16)) end)
   local ok, value = pcall(json.decode, decoded)
   if not ok or type(value) ~= "table" or value.v ~= 1 or value.d ~= direction
-    or type(value.f) ~= "string" or value.f ~= filter_signature(authors)
+    or type(value.f) ~= "string" or value.f ~= signature
     or type(value.t) ~= "string" or type(value.u) ~= "string" then
     invalid("cursor is malformed or belongs to different query parameters")
   end
@@ -407,18 +489,19 @@ local function decode_vocab_tag_cursor(token, direction, authors)
   return value
 end
 
-local function list_vocab_tags(authors, limit, cursor, direction, include_total)
+local function list_vocab_tags(authors, uris, limit, cursor, direction, include_total, signature)
   if db.backend() ~= "postgres" then
     error("VocabTagQueryFailed: vocabulary tag API requires PostgreSQL", 0)
   end
 
   local where, values = { "collection = $1" }, { COLLECTION }
+  if uris then add_in(where, values, "uri", uris) end
   add_authors_filter(where, values, authors)
   local rows, next_cursor, total_count = query_record_page({
     query = query, failure = "VocabTagQueryFailed",
     sort_key = created_at_sort(), where = where, values = values,
     limit = limit, cursor = cursor, direction = direction, include_total = include_total,
-    signature = filter_signature(authors),
+    signature = signature,
   })
 
   local views, authors_to_hydrate = {}, {}
@@ -435,13 +518,15 @@ local function list_vocab_tags(authors, limit, cursor, direction, include_total)
 end
 
 local function handle_list_vocab_tags()
-  keys_only(params, { authors = true, sortDirection = true, limit = true, includeTotal = true, cursor = true })
+  keys_only(params, { uris = true, authors = true, sortDirection = true, limit = true, includeTotal = true, cursor = true })
   local authors = parse_authors(params.authors)
+  local uris = record_uri_values(params, COLLECTION)
+  local signature = filter_signature(authors, uris)
   local limit = parse_list_limit(params)
   local include_total = parse_include_total(params)
   local direction = parse_sort_direction(params)
-  local cursor = decode_vocab_tag_cursor(scalar(params, "cursor"), direction, authors)
-  local views, next_cursor, total_count = list_vocab_tags(authors, limit, cursor, direction, include_total)
+  local cursor = decode_vocab_tag_cursor(scalar(params, "cursor"), direction, signature)
+  local views, next_cursor, total_count = list_vocab_tags(authors, uris, limit, cursor, direction, include_total, signature)
   local response = { vocabTags = toarray(views), totalCount = total_count }
   if next_cursor then response.cursor = next_cursor end
   return response

@@ -33,6 +33,8 @@ local function list_badge_definitions(authors, badge_types, limit, cursor, direc
     error("BadgeDefinitionQueryFailed: badge definition API requires PostgreSQL", 0)
   end
   local where, values = { "collection = $1" }, { COLLECTION }
+  local uris = record_uri_values(params, COLLECTION)
+  if uris then add_in(where, values, "uri", uris) end
   add_badge_definition_filter(where, values, "did", authors)
   add_badge_definition_filter(where, values, "record::jsonb->>'badgeType'", badge_types)
   local rows, next_cursor, total_count = query_record_page({
@@ -52,7 +54,7 @@ local function list_badge_definitions(authors, badge_types, limit, cursor, direc
 end
 
 local function handle_list_badge_definitions()
-  keys_only(params, { authors = true, badgeTypes = true, limit = true, includeTotal = true, cursor = true, sortDirection = true })
+  keys_only(params, { uris = true, authors = true, badgeTypes = true, limit = true, includeTotal = true, cursor = true, sortDirection = true })
   local authors = badge_definition_filter_values(params, "authors", valid_did, "valid DIDs")
   local badge_types = badge_definition_filter_values(params, "badgeTypes", nil, nil, 100)
   local limit = parse_list_limit(params)

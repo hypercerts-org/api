@@ -37,7 +37,9 @@ pnpm bench:sql origin/main --explain   # or use the immediate base of a stacked 
 
 The cases search 2,000 activities and 2,000 collections by title, missing text, inline description, a two-letter substring, a common word and literal wildcard characters. The database also gets the [search index](happyview-modules/query-paths.md#search-index) from the validator's migration 003, as production does. Look for `hc_record_search_trgm` in selective plans and the default scan for the two-letter term.
 
-The list cases measure 2,000 profiles, 1,000 organizations and 500 records each for 14 other collections. Each `total` or `filtered` case compares a page without a count on the base to the same page with `includeTotal=true` on the working tree. SQL rows include the lookahead row or a count-only row on empty pages.
+The list cases measure 2,000 profiles, 1,000 organizations and 500 records each for 15 other collections. Each `total` or `filtered` case compares a page without a count on the base to the same page with `includeTotal=true` on the working tree. SQL rows include the lookahead row or a count-only row on empty pages.
+
+The `uris` cases compare 1, 10, 50 and 100 sequential primary `get` queries on the base with one filtered list query, plus hidden and missing records. The benchmark checks the returned rows in list order, including badge definitions and responses joined by the award query. With `--explain`, it prints the first individual lookup plan and the batch plan. The fixture uses the badge indexes from migration 002.
 
 To measure another handler, add a `compare` call with `{ name, params }` cases and seed the relevant records and indexes alongside `search.sql`. By default ordered rows must match. Supply `check(after, before)` for an intentional change and `baseParams` for a capability the base does not support. These medians include local SQL execution and row decoding, not HTTP, follow-up hydration or production load. Repeat a surprising result and inspect the plans before drawing conclusions.
 

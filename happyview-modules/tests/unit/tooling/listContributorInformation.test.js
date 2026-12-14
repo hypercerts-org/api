@@ -26,6 +26,7 @@ test("listContributorInformation filters repeated authors and resumes in the sel
     read("lua/shared/createdAtSort.lua"),
     read("lua/shared/includeTotal.lua"),
     read("lua/shared/recordListPage.lua"),
+    read("lua/shared/recordUriFilter.lua"),
     read("lua/src/listContributorInformation.lua"),
   ]);
   const program = `JSON_NULL = {}

@@ -15,6 +15,8 @@ end
 
 local function measurement_list_query(authors, subjects, limit, cursor, direction)
   local where, values = { "measurement.collection = $1" }, { MEASUREMENT }
+  local uris = record_uri_values(params, MEASUREMENT)
+  if uris then add_in(where, values, "measurement.uri", uris) end
   if authors then add_in(where, values, "measurement.did", authors) end
   if subjects then
     if #subjects == 0 then
@@ -43,6 +45,7 @@ end
 
 function handle()
   keys_only(params, {
+    uris = true,
     authors = true,
     subjects = true,
     sortDirection = true,

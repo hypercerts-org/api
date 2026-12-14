@@ -58,6 +58,17 @@ test("presentation preserves endpoint contracts and explains unresolved schema r
     "org.hypercerts.funding.listReceipts",
   ]) {
     const operation = presentation.paths[`/xrpc/${id}`].get;
+    if (!id.startsWith("app.certified.actor.")) {
+      const uris = operation.parameters.find((parameter) => parameter.name === "uris");
+      assert.equal(uris.required, false);
+      assert.equal(uris.style, "form");
+      assert.equal(uris.explode, true);
+      assert.deepEqual(uris.schema, {
+        type: "array",
+        maxItems: 100,
+        items: { type: "string", format: "at-uri" },
+      });
+    }
     const includeTotal = operation.parameters.find(
       (parameter) => parameter.name === "includeTotal",
     );

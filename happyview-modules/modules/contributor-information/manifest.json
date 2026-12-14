@@ -55,6 +55,7 @@
         "../../lua/shared/queryArray.lua",
         "../../lua/shared/didValidation.lua",
         "../../lua/shared/recordIdentifier.lua",
+        "../../lua/shared/recordUriFilter.lua",
         "../../lua/shared/contributorInformationValidation.lua",
         "../../lua/shared/recordView.lua",
         "../../lua/shared/actorView.lua",

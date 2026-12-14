@@ -55,17 +55,25 @@ local function add_authors_filter(where, values, authors)
   where[#where + 1] = "did IN (" .. table.concat(placeholders, ",") .. ")"
 end
 
-local function filter_signature(authors)
-  return table.concat(authors or {}, ",")
+local function filter_signature(authors, uris)
+  local signature = table.concat(authors or {}, ",")
+  if not uris then return signature end
+  -- Keep old cursors intact and avoid echoing up to 100 URIs in the URL.
+  -- FNV-1a detects accidental filter changes; it is not an authorization check.
+  table.sort(uris)
+  local keys = table.concat(uris, ",")
+  local hash = 0xcbf29ce484222325
+  for i = 1, #keys do hash = (hash ~ keys:byte(i)) * 0x100000001b3 end
+  return signature .. "|" .. string.format("%016x", hash)
 end
 
-local function decode_vocab_tag_cursor(token, direction, authors)
+local function decode_vocab_tag_cursor(token, direction, signature)
   if not token then return nil end
   if #token % 2 ~= 0 or token:find("[^0-9a-f]") then invalid("cursor is malformed") end
   local decoded = token:gsub("..", function(pair) return string.char(tonumber(pair, 16)) end)
   local ok, value = pcall(json.decode, decoded)
   if not ok or type(value) ~= "table" or value.v ~= 1 or value.d ~= direction
-    or type(value.f) ~= "string" or value.f ~= filter_signature(authors)
+    or type(value.f) ~= "string" or value.f ~= signature
     or type(value.t) ~= "string" or type(value.u) ~= "string" then
     invalid("cursor is malformed or belongs to different query parameters")
   end
@@ -79,18 +87,19 @@ local function decode_vocab_tag_cursor(token, direction, authors)
   return value
 end
 
-local function list_vocab_tags(authors, limit, cursor, direction, include_total)
+local function list_vocab_tags(authors, uris, limit, cursor, direction, include_total, signature)
   if db.backend() ~= "postgres" then
     error("VocabTagQueryFailed: vocabulary tag API requires PostgreSQL", 0)
   end
 
   local where, values = { "collection = $1" }, { COLLECTION }
+  if uris then add_in(where, values, "uri", uris) end
   add_authors_filter(where, values, authors)
   local rows, next_cursor, total_count = query_record_page({
     query = query, failure = "VocabTagQueryFailed",
     sort_key = created_at_sort(), where = where, values = values,
     limit = limit, cursor = cursor, direction = direction, include_total = include_total,
-    signature = filter_signature(authors),
+    signature = signature,
   })
 
   local views, authors_to_hydrate = {}, {}
@@ -107,13 +116,15 @@ local function list_vocab_tags(authors, limit, cursor, direction, include_total)
 end
 
 local function handle_list_vocab_tags()
-  keys_only(params, { authors = true, sortDirection = true, limit = true, includeTotal = true, cursor = true })
+  keys_only(params, { uris = true, authors = true, sortDirection = true, limit = true, includeTotal = true, cursor = true })
   local authors = parse_authors(params.authors)
+  local uris = record_uri_values(params, COLLECTION)
+  local signature = filter_signature(authors, uris)
   local limit = parse_list_limit(params)
   local include_total = parse_include_total(params)
   local direction = parse_sort_direction(params)
-  local cursor = decode_vocab_tag_cursor(scalar(params, "cursor"), direction, authors)
-  local views, next_cursor, total_count = list_vocab_tags(authors, limit, cursor, direction, include_total)
+  local cursor = decode_vocab_tag_cursor(scalar(params, "cursor"), direction, signature)
+  local views, next_cursor, total_count = list_vocab_tags(authors, uris, limit, cursor, direction, include_total, signature)
   local response = { vocabTags = toarray(views), totalCount = total_count }
   if next_cursor then response.cursor = next_cursor end
   return response

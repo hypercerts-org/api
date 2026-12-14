@@ -122,6 +122,18 @@ local function valid_bounded_record_uri(value)
 end
 -- luacheck: pop
 
+-- Match the listed record itself, independently of any referenced records.
+local function record_uri_values(params, collection)
+  local supplied = query_string_values(params, "uris")
+  if not supplied then return nil end
+  return unique_query_values(supplied, function(uri)
+    local valid, nsid = valid_bounded_record_uri(uri)
+    if not valid or nsid ~= collection then
+      invalid("each uris value must be a full " .. collection .. " AT-URI with a DID authority")
+    end
+  end)
+end
+
 local function valid_datetime(value)
   if type(value) ~= "string" then return false end
   local year, month, day, hour, minute, second, suffix = value:match(
@@ -475,6 +487,8 @@ end
 
 local function feature_list_rows(filters, limit, cursor, direction)
   local where, binds = { "feature.collection = $1" }, { FEATURE_COLLECTION }
+  local uris = record_uri_values(params, FEATURE_COLLECTION)
+  if uris then add_in(where, binds, "feature.uri", uris) end
   if filters.authors then add_in(where, binds, "feature.did", filters.authors) end
   feature_add_types(where, filters.types, binds)
   if filters.hasOrganizationRecord ~= nil then
@@ -492,6 +506,7 @@ end
 
 local function list_features()
   keys_only(params, {
+    uris = true,
     authors = true,
     hasOrganizationRecord = true,
     types = true,

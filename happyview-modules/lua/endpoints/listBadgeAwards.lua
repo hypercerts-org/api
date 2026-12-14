@@ -132,6 +132,37 @@ local function valid_bounded_record_uri(value)
 end
 -- luacheck: pop
 
+-- Match the listed record itself, independently of any referenced records.
+local function record_uri_values(params, collection)
+  local supplied = query_string_values(params, "uris")
+  if not supplied then return nil end
+  return unique_query_values(supplied, function(uri)
+    local valid, nsid = valid_bounded_record_uri(uri)
+    if not valid or nsid ~= collection then
+      invalid("each uris value must be a full " .. collection .. " AT-URI with a DID authority")
+    end
+  end)
+end
+
+-- Appends each item to binds and returns its "$n" placeholders, in order.
+local function bind_values(binds, items)
+  local placeholders = {}
+  for _, item in ipairs(items) do
+    binds[#binds + 1] = item
+    placeholders[#placeholders + 1] = "$" .. #binds
+  end
+  return placeholders
+end
+
+-- Adds `column IN ($n, ...)` to where, binding items; an empty list matches nothing.
+local function add_in(where, binds, column, items)
+  if #items == 0 then
+    where[#where + 1] = "FALSE"
+    return
+  end
+  where[#where + 1] = column .. " IN (" .. table.concat(bind_values(binds, items), ", ") .. ")"
+end
+
 local BADGE_DEFINITION_COLLECTION = "app.certified.badge.definition"
 
 local function valid_badge_definition_uri(value)
@@ -464,6 +495,8 @@ local function list_badge_awards(authors, badge_uris, badge_types, subjects, res
   include_total)
   -- Keep the fixed collection literal so generic plans can use its partial indexes.
   local where, values = { "award.collection = '" .. AWARD .. "'" }, {}
+  local uris = record_uri_values(params, AWARD)
+  if uris then add_in(where, values, "award.uri", uris) end
   add_filter(where, values, "award.did", authors)
   if badge_uris then
     local uri_expression = "award.record::jsonb->'badge'->>'uri'"
@@ -578,6 +611,7 @@ end
 
 local function handle_list_badge_awards()
   keys_only(params, {
+    uris = true,
     authors = true, badgeUris = true, badgeTypes = true, subjects = true, responses = true,
     sortDirection = true, limit = true, cursor = true, includeTotal = true,
   })
