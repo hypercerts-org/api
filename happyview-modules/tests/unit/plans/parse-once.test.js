@@ -1,0 +1,63 @@
+// The default query of every list parses each candidate record once
+// (parsedRecords.lua): no plan node casts record::jsonb more than once per row.
+import { readFileSync } from "node:fs";
+import test, { after } from "node:test";
+import { assertPlan, createPlanDatabase } from "../../pglite/plans.js";
+
+const db = await createPlanDatabase();
+after(() => db.close());
+
+const source = (name) =>
+  readFileSync(new URL(`../../../lua/endpoints/${name}.lua`, import.meta.url), "utf8");
+
+const actor = "did:web:follower.invalid";
+const subject = "at://did:web:targets.invalid/org.hypercerts.collection/1";
+const lists = {
+  listProfiles: {},
+  listOrganizations: {},
+  listActivities: {},
+  listCollections: {},
+  listEvaluations: {},
+  listAttachments: {},
+  listMeasurements: {},
+  listAcknowledgements: {},
+  listContributions: {},
+  listContributorInformation: {},
+  listRights: {},
+  listVocabTags: {},
+  listWorkscopeTags: {},
+  listLocations: {},
+  listFeatures: {},
+  listEvmLinks: {},
+  listBadgeDefinitions: {},
+  listBadgeResponses: {},
+  listBadgeAwards: {},
+  listReceipts: {},
+  searchProfiles: { search: "" },
+  searchOrganizations: { search: "" },
+  searchBadgeDefinitions: { search: "" },
+  searchActivities: { search: "" },
+  searchCollections: { search: "" },
+  listActorFollowing: { actor },
+  listActorFollowers: { actor },
+  listEntityFollowing: { actor },
+  listEntityFollowers: { entity: subject },
+  listRecentFollows: {},
+  getActorLikes: { actor },
+  getActorReposts: { actor },
+  getLikes: { subject },
+  getReposts: { subject },
+};
+
+for (const [endpoint, params] of Object.entries(lists)) {
+  test(`${endpoint} parses each record once`, async () => {
+    await assertPlan(db, source(endpoint), params, { parsesOnce: true });
+  });
+}
+
+// Lists that moved to the shared counted shape parse each record once there too.
+for (const endpoint of ["listActivities", "listCollections", "listReceipts", "listBadgeAwards"]) {
+  test(`${endpoint} with includeTotal parses each record once`, async () => {
+    await assertPlan(db, source(endpoint), { includeTotal: true, limit: 5 }, { parsesOnce: true });
+  });
+}
