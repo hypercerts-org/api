@@ -28,7 +28,7 @@ local function add_badge_definition_filter(where, values, column, items)
   where[#where + 1] = column .. " IN (" .. table.concat(placeholders, ",") .. ")"
 end
 
-local function list_badge_definitions(authors, badge_types, limit, cursor, direction)
+local function list_badge_definitions(authors, badge_types, limit, cursor, direction, include_total)
   if db.backend() ~= "postgres" then
     error("BadgeDefinitionQueryFailed: badge definition API requires PostgreSQL", 0)
   end
@@ -38,7 +38,7 @@ local function list_badge_definitions(authors, badge_types, limit, cursor, direc
   local rows, next_cursor, total_count = query_record_page({
     query = query, failure = "BadgeDefinitionQueryFailed",
     sort_key = created_at_sort(), where = where, values = values,
-    limit = limit, cursor = cursor, direction = direction, include_total = parse_include_total(params),
+    limit = limit, cursor = cursor, direction = direction, include_total = include_total,
   })
   local views, authors_to_hydrate = {}, {}
   for _, row in ipairs(rows) do
@@ -56,9 +56,10 @@ local function handle_list_badge_definitions()
   local authors = badge_definition_filter_values(params, "authors", valid_did, "valid DIDs")
   local badge_types = badge_definition_filter_values(params, "badgeTypes", nil, nil, 100)
   local limit = parse_list_limit(params)
+  local include_total = parse_include_total(params)
   local direction = parse_sort_direction(params)
   local cursor = decode_record_cursor(scalar(params, "cursor"), direction, valid_badge_definition_uri)
-  local views, next_cursor, total_count = list_badge_definitions(authors, badge_types, limit, cursor, direction)
+  local views, next_cursor, total_count = list_badge_definitions(authors, badge_types, limit, cursor, direction, include_total)
   local response = { badgeDefinitions = toarray(views), totalCount = total_count }
   if next_cursor then response.cursor = next_cursor end
   return response

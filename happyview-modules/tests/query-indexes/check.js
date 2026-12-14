@@ -18,6 +18,10 @@ const cases = {
   ],
   listBadgeResponses: [
     [{ badgeAward: "at://did:plc:i/app.certified.badge.award/1" }, "response_award_uri"],
+    [
+      { badgeAward: "at://did:plc:i/app.certified.badge.award/1", includeTotal: "true" },
+      "response_award_uri",
+    ],
   ],
   listReceipts: [
     [{ from: [did] }, "receipt_from_did"],

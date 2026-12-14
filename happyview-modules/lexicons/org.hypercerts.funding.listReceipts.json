@@ -46,6 +46,7 @@
           },
           "includeTotal": {
             "type": "boolean",
+            "default": false,
             "description": "When true, include the exact number of indexed receipts matching all filters before cursor and limit. Omit or set to false to skip counting."
           },
           "sortDirection": {

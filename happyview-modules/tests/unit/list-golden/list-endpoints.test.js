@@ -133,6 +133,7 @@ test("opt-in totals preserve page-only behavior when disabled", () => {
     ["app.certified.actor.listProfiles", "profiles", "ProfileQueryFailed"],
     ["app.certified.actor.listOrganizations", "actors", "OrganizationQueryFailed"],
     ["app.certified.graph.listEntityFollowing", "entities", "EntityFollowQueryFailed"],
+    ["app.certified.badge.listBadgeAwards", "badgeAwards", "BadgeAwardQueryFailed"],
     ["app.certified.badge.listBadgeDefinitions", "badgeDefinitions", "BadgeDefinitionQueryFailed"],
     ["app.certified.badge.listBadgeResponses", "badgeResponses", "BadgeResponseQueryFailed"],
     ["app.certified.location.listLocations", "locations", "LocationQueryFailed"],
@@ -197,6 +198,7 @@ test("opt-in totals preserve page-only behavior when disabled", () => {
   for (const endpoint of [
     "app.certified.actor.searchProfiles",
     "app.certified.actor.searchOrganizations",
+    "app.certified.badge.searchBadgeDefinitions",
     "org.hypercerts.claim.searchActivities",
     "org.hypercerts.collection.searchCollections",
   ]) {

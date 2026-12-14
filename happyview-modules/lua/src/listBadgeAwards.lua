@@ -226,7 +226,7 @@ local function list_badge_awards(authors, badge_uris, badge_types, subjects, res
   local total_count
   if include_total then
     total_count = rows[1] and tonumber(rows[1].total_count)
-    if not total_count or total_count < 0 or total_count % 1 ~= 0 then
+    if not total_count or total_count < 0 or total_count > 9007199254740991 or total_count % 1 ~= 0 then
       error("BadgeAwardQueryFailed: badge award count unavailable", 0)
     end
     -- `total LEFT JOIN page` yields one row with a NULL page when the page is empty.

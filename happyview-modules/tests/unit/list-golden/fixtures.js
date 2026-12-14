@@ -831,6 +831,7 @@ export function casesFor(endpoint) {
   if (
     endpoint.id === "app.certified.actor.searchProfiles" ||
     endpoint.id === "app.certified.actor.searchOrganizations" ||
+    endpoint.id === "app.certified.badge.searchBadgeDefinitions" ||
     endpoint.id === "org.hypercerts.claim.searchActivities" ||
     endpoint.id === "org.hypercerts.collection.searchCollections"
   ) {

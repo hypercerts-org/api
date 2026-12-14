@@ -92,7 +92,7 @@
         "totalCount": {
           "type": "integer",
           "minimum": 0,
-          "description": "Exact number of visible records matching all filters before pagination. Present only when includeTotal is true, even on an empty page."
+          "description": "Exact number of visible representable evaluation records (excluding records over the 1,000-evaluator limit) matching all filters before pagination. Present only when includeTotal is true, even on an empty page."
         },
         "cursor": {
           "type": "string",

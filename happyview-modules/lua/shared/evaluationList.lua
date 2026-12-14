@@ -45,21 +45,23 @@ local function evaluation_list_filters(authors, evaluators, subjects)
 end
 
 local function evaluation_list_scan_batch(rows, views, limit)
-  local last_scanned
+  local last_scanned, has_unscanned = nil, false
   for index = 1, math.min(#rows, limit) do
     local row = rows[index]
     last_scanned = row
     local view = evaluation_view(row, true)
     if view then views[#views + 1] = view end
-    if #views == limit then break end
+    if #views == limit then
+      has_unscanned = index < #rows
+      break
+    end
   end
-  return last_scanned, #views == limit
+  return last_scanned, #views == limit, has_unscanned
 end
 
-local function evaluation_list_query(authors, evaluators, subjects, limit, cursor, direction)
+local function evaluation_list_query(authors, evaluators, subjects, limit, cursor, direction, include_total)
   local where, values = evaluation_list_filters(authors, evaluators, subjects)
   local views, next_cursor, total_count = {}, nil, nil
-  local include_total = parse_include_total(params)
   -- Mirror evaluation_view's skip rules in the count only. Keep the scan
   -- and cursor positions identical whether or not a total was requested.
   local count_if = "jsonb_typeof(evaluation.record::jsonb) IN ('object', 'array') AND " ..
@@ -76,11 +78,11 @@ local function evaluation_list_query(authors, evaluators, subjects, limit, curso
       count_if = count_if,
     })
     if batch == 1 then total_count = count end
-    local last_scanned, limit_reached = evaluation_list_scan_batch(rows, views, limit)
+    local last_scanned, limit_reached, has_unscanned = evaluation_list_scan_batch(rows, views, limit)
     if not last_scanned then break end
     cursor = { t = last_scanned.sort_timestamp, u = last_scanned.uri }
     if limit_reached then
-      if continuation then
+      if continuation or has_unscanned then
         next_cursor = cursor_encode({ v = 1, d = direction, t = cursor.t, u = cursor.u })
       end
       break
@@ -108,8 +110,10 @@ local function list_evaluations()
   local subjects = evaluation_filter_values("subjects", "at-uri")
   local direction = parse_sort_direction(params)
   local limit = parse_list_limit(params)
+  local include_total = parse_include_total(params)
   local cursor = decode_record_cursor(scalar(params, "cursor"), direction, EVALUATION)
-  local evaluations, next_cursor, total_count = evaluation_list_query(authors, evaluators, subjects, limit, cursor, direction)
+  local evaluations, next_cursor, total_count = evaluation_list_query(
+    authors, evaluators, subjects, limit, cursor, direction, include_total)
 
   local response = { evaluations = toarray(evaluations), totalCount = total_count }
   if next_cursor then response.cursor = next_cursor end

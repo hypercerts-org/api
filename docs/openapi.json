@@ -5264,7 +5264,8 @@
             "required": false,
             "description": "When true, include the exact number of indexed receipts matching all filters before cursor and limit. Omit or set to false to skip counting.",
             "schema": {
-              "type": "boolean"
+              "type": "boolean",
+              "default": false
             }
           },
           {
@@ -8838,7 +8839,7 @@
           },
           "totalCount": {
             "type": "integer",
-            "description": "Exact number of visible records matching all filters before pagination. Present only when includeTotal is true, even on an empty page.",
+            "description": "Exact number of visible representable evaluation records (excluding records over the 1,000-evaluator limit) matching all filters before pagination. Present only when includeTotal is true, even on an empty page.",
             "minimum": 0
           },
           "cursor": {

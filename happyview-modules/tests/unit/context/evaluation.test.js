@@ -430,6 +430,44 @@ end
   assert.equal(counted.status, 0, `${counted.stderr}${counted.stdout}`);
 });
 
+test("listEvaluations emits a cursor when a later batch hits limit with unscanned rows remaining", () => {
+  const tooManyEvaluators = Array(1001).fill("did:plc:ffffffffffffffffffffffff");
+  const makeRow = (name, second, recordJson = evaluationRecord) => ({
+    ...evaluationRow,
+    uri: `at://${authorDid}/${EVALUATION}/${name}`,
+    record: name,
+    record_json: recordJson,
+    sort_timestamp: `2025-01-01T00:00:${String(second).padStart(2, "0")}.000000Z`,
+  });
+  const valid1 = makeRow("valid-1", 59);
+  const invalid2 = makeRow("invalid-2", 58, { ...evaluationRecord, evaluators: tooManyEvaluators });
+  const valid3 = makeRow("valid-3", 57);
+  const valid4 = makeRow("valid-4", 56);
+  // Batch 1 (limit=2 -> LIMIT 3) returns [valid1, invalid2, valid3]; lookahead sets continuation.
+  // Batch 2 (limit=2 -> LIMIT 3) returns only [valid3, valid4] (continuation is nil),
+  // hits limit after valid3, and must still emit a cursor so valid4 remains reachable.
+  const result = runLua({
+    endpoint: "listEvaluations",
+    params: { limit: "2", includeTotal: true },
+    queryResults: [
+      [valid1, invalid2, valid3].map((row) => ({ ...row, total_count: "3" })),
+      [valid3, valid4],
+      [authorProfile, evaluatorProfile],
+      [evaluatorOrganization],
+    ],
+    assertions: `
+assert(result.totalCount == 3)
+assert(#result.evaluations == 2)
+assert(result.evaluations[1].uri == '${valid1.uri}')
+assert(result.evaluations[2].uri == '${valid3.uri}')
+assert(result.cursor ~= nil, 'unscanned valid4 in batch 2 must emit a cursor')
+local token = json.decode(result.cursor:gsub('..', function(pair) return string.char(tonumber(pair, 16)) end))
+assert(token.u == '${valid3.uri}', 'cursor must point at the last scanned row (valid3)')
+`,
+  });
+  assert.equal(result.status, 0, `${result.stderr}${result.stdout}`);
+});
+
 test("listEvaluations accepts 100 entries per filter and a 100-record page", () => {
   const result = runLua({
     endpoint: "listEvaluations",

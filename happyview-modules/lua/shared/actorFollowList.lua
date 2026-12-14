@@ -40,7 +40,7 @@ local function query_actor_follows(mode, actor, limit, cursor, direction)
   local sql, values = build_actor_follow_query(mode, actor, limit, cursor, direction)
   local rows = query(sql, values)
   local total_count = rows[1] and tonumber(rows[1].total_count)
-  if not total_count or total_count < 0 or total_count % 1 ~= 0 then error("ActorFollowQueryFailed: actor-follow count unavailable", 0) end
+  if not total_count or total_count < 0 or total_count > 9007199254740991 or total_count % 1 ~= 0 then error("ActorFollowQueryFailed: actor-follow count unavailable", 0) end
   if rows[1].uri == nil then rows = {} end
   local more = #rows > limit
   if more then rows[#rows] = nil end

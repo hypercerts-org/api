@@ -404,7 +404,7 @@ local function add_optional_in(where, params, column, values)
   where[#where + 1] = column .. " IN (" .. table.concat(placeholders, ",") .. ")"
 end
 
-local function query_locations(filters, limit, cursor, direction)
+local function query_locations(filters, limit, cursor, direction, include_total)
   if db.backend() ~= "postgres" then error("LocationQueryFailed: location API requires PostgreSQL", 0) end
   local where, binds = { "collection = $1" }, { COLLECTION }
   add_optional_in(where, binds, "did", filters.authors)
@@ -413,7 +413,7 @@ local function query_locations(filters, limit, cursor, direction)
   local rows, next_cursor, total_count = query_record_page({
     query = query, failure = "LocationQueryFailed",
     sort_key = created_at_sort(), where = where, values = binds,
-    limit = limit, cursor = cursor, direction = direction, include_total = parse_include_total(params),
+    limit = limit, cursor = cursor, direction = direction, include_total = include_total,
   })
   local views = {}
   for _, row in ipairs(rows) do views[#views + 1] = record_view(row) end
@@ -427,9 +427,10 @@ local function list_locations()
   local uris = location_filter_values(params, "uris", valid_location_uri, "full app.certified.location AT-URIs with DID authorities")
   local types = location_filter_values(params, "locationTypes", nil, nil, 20)
   local limit = parse_list_limit(params)
+  local include_total = parse_include_total(params)
   local direction = parse_sort_direction(params)
   local cursor = decode_record_cursor(scalar(params, "cursor"), direction, valid_location_uri)
-  local views, next_cursor, total_count = query_locations({ authors = authors, uris = uris, locationTypes = types }, limit, cursor, direction)
+  local views, next_cursor, total_count = query_locations({ authors = authors, uris = uris, locationTypes = types }, limit, cursor, direction, include_total)
   local response = { locations = toarray(views), totalCount = total_count }
   if next_cursor then response.cursor = next_cursor end
   return response

@@ -344,6 +344,9 @@ export function buildChecks(get) {
 
   for (const [nsid, key] of [
     [LB, "badgeAwards"],
+    ["org.hypercerts.claim.listActivities", "activities"],
+    ["org.hypercerts.collection.listCollections", "collections"],
+    ["org.hypercerts.funding.listReceipts", "receipts"],
     ["app.certified.actor.listProfiles", "profiles"],
     ["app.certified.badge.listBadgeDefinitions", "badgeDefinitions"],
     ["app.certified.badge.listBadgeResponses", "badgeResponses"],

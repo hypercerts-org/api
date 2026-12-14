@@ -38,6 +38,7 @@ test("presentation preserves endpoint contracts and explains unresolved schema r
   for (const id of [
     "app.certified.actor.listProfiles",
     "app.certified.actor.listOrganizations",
+    "app.certified.badge.listBadgeAwards",
     "app.certified.badge.listBadgeDefinitions",
     "app.certified.badge.listBadgeResponses",
     "app.certified.location.listLocations",
@@ -54,6 +55,7 @@ test("presentation preserves endpoint contracts and explains unresolved schema r
     "org.hypercerts.workscope.listWorkscopeTags",
     "org.hypercerts.claim.listActivities",
     "org.hypercerts.collection.listCollections",
+    "org.hypercerts.funding.listReceipts",
   ]) {
     const operation = presentation.paths[`/xrpc/${id}`].get;
     const includeTotal = operation.parameters.find(

@@ -407,7 +407,7 @@ local function decode_vocab_tag_cursor(token, direction, authors)
   return value
 end
 
-local function list_vocab_tags(authors, limit, cursor, direction)
+local function list_vocab_tags(authors, limit, cursor, direction, include_total)
   if db.backend() ~= "postgres" then
     error("VocabTagQueryFailed: vocabulary tag API requires PostgreSQL", 0)
   end
@@ -417,7 +417,7 @@ local function list_vocab_tags(authors, limit, cursor, direction)
   local rows, next_cursor, total_count = query_record_page({
     query = query, failure = "VocabTagQueryFailed",
     sort_key = created_at_sort(), where = where, values = values,
-    limit = limit, cursor = cursor, direction = direction, include_total = parse_include_total(params),
+    limit = limit, cursor = cursor, direction = direction, include_total = include_total,
     signature = filter_signature(authors),
   })
 
@@ -438,9 +438,10 @@ local function handle_list_vocab_tags()
   keys_only(params, { authors = true, sortDirection = true, limit = true, includeTotal = true, cursor = true })
   local authors = parse_authors(params.authors)
   local limit = parse_list_limit(params)
+  local include_total = parse_include_total(params)
   local direction = parse_sort_direction(params)
   local cursor = decode_vocab_tag_cursor(scalar(params, "cursor"), direction, authors)
-  local views, next_cursor, total_count = list_vocab_tags(authors, limit, cursor, direction)
+  local views, next_cursor, total_count = list_vocab_tags(authors, limit, cursor, direction, include_total)
   local response = { vocabTags = toarray(views), totalCount = total_count }
   if next_cursor then response.cursor = next_cursor end
   return response

@@ -34,7 +34,7 @@ export { $lxm };
 type Output = { $type?: "org.hypercerts.context.listEvaluations#output";"evaluations":(ContextGetEvaluation.EvaluationView)[];
 
   /**
-   * Exact number of visible records matching all filters before pagination. Present only when includeTotal is true, even on an empty page.
+   * Exact number of visible representable evaluation records (excluding records over the 1,000-evaluator limit) matching all filters before pagination. Present only when includeTotal is true, even on an empty page.
    */
   "totalCount"?:number;
 
