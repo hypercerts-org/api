@@ -212,7 +212,12 @@ function runGetActivity({
     indexed_at: activityIndexedAt,
     record_json: recordJson,
   };
-  const scenarioRows = [activityDatabaseRow, ...rows.slice(1), ...extraRows];
+  const extraUris = new Set(extraRows.map(({ uri: rowUri }) => rowUri));
+  const scenarioRows = [
+    activityDatabaseRow,
+    ...rows.slice(1).filter(({ uri: rowUri }) => !extraUris.has(rowUri)),
+    ...extraRows,
+  ];
   const records = Object.fromEntries(
     scenarioRows.map(({ record, record_json }) => [record, record_json]),
   );
@@ -372,21 +377,21 @@ test("getActivity skips legacy string contributors in a dense projection and pre
   );
 });
 
-test("getActivity serializes exact-version contributor indexed_at null and timestamp strings", () => {
-  const exactInformation = {
+test("getActivity serializes contributor-information indexed_at null and timestamp strings", () => {
+  const contributorInformation = {
     ...rows[2],
     cid: oldCid,
-    record: "exact-contributor-information",
+    record: "contributor-information-indexed-at",
     record_json: {
       $type: CONTRIBUTOR_INFORMATION,
       identifier: contributorDid,
-      displayName: "Exact version",
+      displayName: "Contributor info",
       createdAt: indexedAt,
     },
   };
   const serializeActivity = (informationIndexedAt) => {
     const result = runGetActivity({
-      extraRows: [{ ...exactInformation, indexed_at: informationIndexedAt }],
+      extraRows: [{ ...contributorInformation, indexed_at: informationIndexedAt }],
       serialize: true,
     });
     assert.equal(result.status, 0, `${result.stderr}${result.stdout}`);

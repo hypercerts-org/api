@@ -221,7 +221,7 @@ assert(result.collections[3].location.cid == 'location-cid-a-stale' and result.c
   assert.equal(result.status, 0, `${result.stderr}${result.stdout}`);
 });
 
-test("getCollection emits JSON null for missing indexedAt on the collection and exact projections", () => {
+test("getCollection emits JSON null for missing indexedAt on the collection and related projections", () => {
   const locationCollection = "app.certified.location";
   const locationUri = `at://${did}/${locationCollection}/nullable-location`;
   const tagUri = `at://${did}/org.hypercerts.vocab.tag/nullable-tag`;
@@ -305,8 +305,8 @@ dofile('lua/endpoints/getCollection.lua')
 local view = handle().collection
 assert(view.indexedAt == NULL, 'collection indexedAt must serialize SQL NULL explicitly')
 assert(view.author.profile.indexedAt == NULL, 'collection author indexedAt must serialize SQL NULL explicitly')
-assert(view.location.record.indexedAt == NULL, 'exact location indexedAt must serialize SQL NULL explicitly')
-assert(view.tags[1].record.indexedAt == NULL, 'exact tag indexedAt must serialize SQL NULL explicitly')
+assert(view.location.record.indexedAt == NULL, 'location indexedAt must serialize SQL NULL explicitly')
+assert(view.tags[1].record.indexedAt == NULL, 'tag indexedAt must serialize SQL NULL explicitly')
 `;
   const result = spawnSync("lua5.4", ["-e", source], { cwd: root, encoding: "utf8" });
   assert.equal(result.status, 0, `${result.stderr}${result.stdout}`);

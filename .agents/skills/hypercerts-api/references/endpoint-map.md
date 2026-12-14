@@ -57,7 +57,7 @@ For activities, distinguish repository-owner `authors` from `contributors`; `inv
 | Find collections by text | `org.hypercerts.collection.searchCollections` | `search` is required. Matches a case-insensitive literal substring of `title`, `shortDescription` or inline `description.value`. Excludes Leaflet and external descriptions. Other filters still apply. |
 | Resolve embedded collection items | `org.hypercerts.collection.listCollectionItems` | Pass the collection AT-URI. Resolves each embedded strong reference by AT-URI one level deep while keeping `itemIdentifier.cid` beside `record.cid`; see [the collection recipe](recipes.md#load-collection-items). |
 
-Choose `listCollectionItems` when the caller needs the referenced item versions, not just collections matching an `itemUris` discovery filter.
+Choose `listCollectionItems` when the caller needs a collection's embedded items in source order (with current indexed records and pinned CIDs), not just collections matching an `itemUris` discovery filter.
 
 ## Badges and recipient responses (7)
 

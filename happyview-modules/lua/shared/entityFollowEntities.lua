@@ -59,7 +59,8 @@ local function entity_follow_resolve_entities(rows, subjects_by_row)
     views_by_uri[row.uri] = view
     collection_views[#collection_views + 1] = view
   end
-  collection_projection_hydrate(collection_views)
+  -- A malformed sidecar reference on one followed collection must not fail the whole page.
+  collection_projection_hydrate(collection_views, true)
   for _, view in ipairs(collection_views) do
     view["$type"] = "org.hypercerts.collection.getCollection#collectionView"
   end
