@@ -114,7 +114,7 @@ function countedPage(name, baseParams, expected) {
     params: { ...baseParams, includeTotal: true },
     rows: [{ total_count: 0 }],
     check(after, before) {
-      assert.equal(Number(after[0].total_count), expected);
+      assert.equal(String(after[0].total_count), String(expected));
       if (!before.length) {
         assert.equal(after.length, 1);
         assert.equal(after[0].uri, null);
@@ -129,6 +129,12 @@ function countedPage(name, baseParams, expected) {
 }
 
 const actorPage = { name: "page", params: { limit: 1 } };
+const pastProfiles = hexCursor({
+  v: 1,
+  d: "desc",
+  t: "1900-01-01T00:00:00.000000Z",
+  u: "at://did:web:actor500.invalid/app.certified.actor.profile/self",
+});
 const orgFilters = { visibility: "public", organizationTypes: ["association", "cooperative"] };
 const orgCursor = hexCursor({
   v: 1,
@@ -151,7 +157,11 @@ try {
   await compare("searchActivities", searches);
   await compare("searchCollections", searches);
   await db.exec(readFileSync(new URL("./actors.sql", import.meta.url), "utf8"));
-  await compare("listProfiles", [actorPage, countedPage("total", actorPage.params, 1999)]);
+  await compare("listProfiles", [
+    actorPage,
+    countedPage("total", actorPage.params, 1999),
+    countedPage("past end", { cursor: pastProfiles, limit: 1 }, 1999),
+  ]);
   await compare("listOrganizations", [
     actorPage,
     countedPage("total", actorPage.params, 999),

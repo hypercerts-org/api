@@ -402,13 +402,15 @@ local function query_record_page(alias, where, values, limit, cursor, direction,
   local sql
   if include_total then
     -- Share only keys between count and page, fetching records after LIMIT.
-    -- The left joins preserve the count even past the last record.
+    -- Bound each URI lookup even when a generic plan overestimates the page.
+    -- The left join preserves the count even past the last record.
     sql = "WITH matching AS (SELECT uri, " .. sort_key .. " AS sort_at FROM " .. source .. " WHERE " .. filters .. "), " ..
       "total AS (SELECT COUNT(*) AS total_count FROM matching), " ..
       "page AS (SELECT * FROM matching AS sorted" .. (cursor_sql and " WHERE " .. cursor_sql or "") .. page_order .. ") " ..
       "SELECT item.uri, item.did, item.cid, item.indexed_at::text AS indexed_at, item.record::text AS record, " ..
-      timestamp .. ", total.total_count FROM total LEFT JOIN page AS sorted ON TRUE " ..
-      "LEFT JOIN " .. visible_records("item") .. " ON item.uri = sorted.uri " ..
+      timestamp .. ", total.total_count FROM total LEFT JOIN (page AS sorted " ..
+      "CROSS JOIN LATERAL (SELECT uri, did, cid, indexed_at, record FROM " .. visible_records() ..
+      " WHERE uri = sorted.uri LIMIT 1) AS item) ON TRUE " ..
       "ORDER BY sorted.sort_at " .. ordering .. ", sorted.uri " .. ordering
   else
     local prefix = alias and alias .. "." or ""
