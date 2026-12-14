@@ -21,6 +21,20 @@ The list-endpoint golden (`happyview-modules/tests/unit/list-golden/`) pins the 
 
 For new queries and changes to filtering, joins, ordering or pagination, update the [query audit](happyview-modules/query-paths.md). Provide an index-backed path for selective lookups, added as a new migration in `packages/record-validator/migrations`. A bounded page should not require work proportional to the whole collection without a documented reason. Check `EXPLAIN (ANALYZE, BUFFERS)` on realistic data, including common and rare values, misses, later pages and optional totals. Check generic prepared plans too: a bound collection name can make a partial index ineligible. Keep request data bound. Small-table sequential scans are fine; look at rows visited and buffers, not just the scan name.
 
+## Local SQL benchmark
+
+Run from the root with the dependencies and Lua above. No Docker or live credentials needed.
+
+```sh
+pnpm --filter @hypercerts-org/happyview-modules run build:lua
+pnpm bench:sql                         # HEAD vs working tree
+pnpm bench:sql origin/main --explain   # or use the immediate base of a stacked PR
+```
+
+`happyview-modules/tests/benchmark/sql.js` uses the golden harness to capture the primary SQL and binds from each generated Lua bundle. It runs both on one in-memory PGlite database, checks the rows, then alternates execution order for ten samples each. `--explain` adds both plans. Use trusted Git refs only: the harness runs their Lua locally.
+
+The initial cases search 2,000 activities and 2,000 collections by title, missing text and inline description. To measure another handler, add a `compare` call with `{ name, params }` cases and seed the relevant records and indexes alongside `search.sql`. By default ordered rows must match. Supply `check(after, before)` for an intentional change. These medians include local SQL execution and row decoding, not HTTP, follow-up hydration or production load. Repeat a surprising result and inspect the plans before drawing conclusions.
+
 ## API reference snapshots
 
 When a change affects registered query Lexicons or their schemas, refresh the committed explorer artifacts from the current API manifest:
