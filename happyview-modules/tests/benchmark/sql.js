@@ -8,9 +8,9 @@ import { runCases } from "../unit/list-golden/harness.js";
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
-  options: { explain: { type: "boolean" }, trigrams: { type: "boolean" } },
+  options: { explain: { type: "boolean" } },
 });
-assert.ok(positionals.length <= 1, "Usage: pnpm bench:sql [base-ref] [--explain] [--trigrams]");
+assert.ok(positionals.length <= 1, "Usage: pnpm bench:sql [base-ref] [--explain]");
 const base = runQuiet("git", [
   "rev-parse",
   "--verify",
@@ -21,8 +21,8 @@ const db = new PGlite({ extensions: { pg_trgm } });
 
 // Capture the primary SQL and bind values from the actual generated handler.
 // The fake db returns no rows, so this intentionally excludes page hydration.
-function queries(source, cases, scriptVariables) {
-  return runCases(source, cases, scriptVariables).map(({ name, calls, outcome }) => {
+function queries(source, cases) {
+  return runCases(source, cases).map(({ name, calls, outcome }) => {
     assert.ok(!outcome.error, `${name}: ${outcome.error}`);
     assert.equal(calls.length, 1, `${name}: expected one primary query`);
     return calls[0];
@@ -49,8 +49,7 @@ async function medians(pair) {
 async function compare(endpoint, cases) {
   const file = `happyview-modules/lua/endpoints/${endpoint}.lua`;
   const before = queries(runQuiet("git", ["show", `${base}:${file}`]), cases);
-  const settings = values.trigrams ? { HYPERCERTS_SEARCH_TRIGRAMS: "true" } : undefined;
-  const after = queries(readFileSync(file, "utf8"), cases, settings);
+  const after = queries(readFileSync(file, "utf8"), cases);
   await Array.fromAsync(cases, async ({ name, check = assert.deepEqual }, index) => {
     const pair = [before[index], after[index]];
     const execute = ({ sql, binds }) => db.query(sql, binds);
@@ -105,11 +104,13 @@ const searches = [
 
 try {
   await db.exec(readFileSync(new URL("./search.sql", import.meta.url), "utf8"));
-  if (values.trigrams) {
-    await db.exec("CREATE EXTENSION pg_trgm");
-    await db.exec(readFileSync(new URL("../../sql/search-trigrams.sql", import.meta.url), "utf8"));
-    await db.exec("ANALYZE happyview_records");
-    process.stdout.write("Trigram index installed; only the working tree uses indexed search.\n");
+  // The validator's migrate runs this outside a transaction, one statement at a time.
+  const trigrams = new URL(
+    "../../../packages/record-validator/migrations/003_search_trigrams.sql",
+    import.meta.url,
+  );
+  for (const statement of readFileSync(trigrams, "utf8").split(/;[ \t]*$/m)) {
+    if (statement.trim()) await db.exec(statement); // NOSONAR: statements run in order
   }
   process.stdout.write(`PGlite SQL medians, 10 samples: ${base.slice(0, 8)} → working tree\n`);
   await compare("searchActivities", searches);

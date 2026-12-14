@@ -500,6 +500,8 @@ assert(view.record.location == record.location and #view.record.tags == 2, 'sour
 test("searchCollections binds complete trimmed search text literally", () => {
   const searchInput = "  Forest %_ Initiative  ";
   const search = "Forest %_ Initiative";
+  // The index-backed LIKE pattern: the trimmed text with % and _ escaped.
+  const pattern = "%Forest !%!_ Initiative%";
   const record = {
     $type: COLLECTION,
     title: "Forest %_ Initiative",
@@ -527,7 +529,7 @@ db = {
     if values[1] == '${COLLECTION}' then
       local hasSearch, hasAuthor = false, false
       for index, value in ipairs(values) do
-        if value == ${JSON.stringify(search)} then
+        if value == ${JSON.stringify(pattern)} then
           hasSearch = true
           assert(sql:find('$' .. index, 1, true), 'trimmed search must be used as a bound value')
         end

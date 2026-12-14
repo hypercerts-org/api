@@ -188,13 +188,14 @@ test("trigram searches bind literal patterns and fall back for short or fragment
       name: search,
       params: { search },
     }));
-    const [indexed, ...fallback] = runCases(source, cases, { HYPERCERTS_SEARCH_TRIGRAMS: "true" });
-    const [plain, ...rest] = runCases(source, cases);
-    assert.deepEqual(fallback, rest);
+    const [indexed, ...fallback] = runCases(source, cases);
     const { sql, binds } = indexed.calls[0];
     assert.doesNotMatch(sql, /AbC/);
     assert.match(sql, /LIKE lower\(\$2\) ESCAPE '!'/);
-    assert.deepEqual(binds, plain.calls[0].binds.with(1, "%AbC !%!_!!\\%"));
+    assert.equal(binds[1], "%AbC !%!_!!\\%");
+    for (const record of fallback.filter(({ calls }) => calls.length > 0)) {
+      assert.doesNotMatch(record.calls[0].sql, /LIKE/, record.case);
+    }
   }
 });
 

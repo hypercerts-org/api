@@ -62,4 +62,16 @@ describe("no-transaction migrations", () => {
       "ANALYZE happyview_records",
     ]);
   });
+
+  it("include the search trigram index after enabling pg_trgm", async () => {
+    const sql = await readFile(path.join(MIGRATIONS_DIR, "003_search_trigrams.sql"), "utf8");
+    expect(isNoTransaction(sql)).toBe(true);
+    const statements = splitStatements(sql);
+    expect(statements.map(concurrentIndexName)).toEqual([
+      undefined,
+      "hc_record_search_trgm",
+      undefined,
+    ]);
+    expect(statements[0]).toBe("CREATE EXTENSION IF NOT EXISTS pg_trgm");
+  });
 });

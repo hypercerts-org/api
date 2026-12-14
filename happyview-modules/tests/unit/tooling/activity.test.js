@@ -831,11 +831,10 @@ assert(#result.activities == 1 and result.activities[1].uri == '${uri}')
 assert(result.activities[1].author.profile.record.displayName == 'Search author')
 assert(result.activities[1].contributors[1].actor.profile.record.displayName == 'Search contributor')
 local sql = calls[1].sql
-assert(sql:find('strpos(lower', 1, true), 'search must use a literal substring comparison')
-assert(not sql:find('LIKE', 1, true), 'search must not treat % or _ as wildcards')
+assert(sql:find("LIKE lower($", 1, true) and sql:find("ESCAPE '!'", 1, true), 'search must use an escaped, index-backed LIKE')
 assert(not sql:find('FOREST', 1, true), 'search text must be bound rather than interpolated')
 local values = table.concat(calls[1].values, '|')
-assert(values:find('FOREST %_ Initiative', 1, true), 'trimmed complete search text must remain a bound value')
+assert(values:find('%FOREST !%!_ Initiative%', 1, true), 'trimmed search text must be bound with % and _ escaped')
 assert(sql:find('activity.did IN', 1, true), 'authors filter must remain present with search')
 assert(sql:find(' AND ', 1, true), 'search and authors must combine with AND')
 `,

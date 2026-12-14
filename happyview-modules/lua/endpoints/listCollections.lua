@@ -478,10 +478,10 @@ end
 -- serialized Leaflet documents, annotations or external references.
 local function add_record_text_search(where, values, alias, search)
   if search == nil then return end
+  -- The record validator's migration 003 builds a trigram index for this LIKE.
   -- Without a usable trigram, LIKE can scan the entire GIN index. Be
   -- conservative: require three consecutive ASCII letters or digits.
-  local indexed = type(env) == "table" and env.HYPERCERTS_SEARCH_TRIGRAMS == "true"
-    and search:find("%w%w%w") ~= nil
+  local indexed = search:find("%w%w%w") ~= nil
   -- Escape the escape character itself as well as both LIKE wildcards.
   values[#values + 1] = indexed and ("%" .. search:gsub("([!%%_])", "!%1") .. "%") or search
   local term = "lower($" .. #values .. ")"
@@ -496,7 +496,7 @@ local function add_record_text_search(where, values, alias, search)
   local predicate = matches(record .. "->>'title'") .. " OR " ..
     matches(record .. "->>'shortDescription'") .. " OR " .. matches(inline)
   if indexed then
-    -- Match sql/search-trigrams.sql even in generic plans with a bound collection.
+    -- Match the index's partial predicate even in generic plans with a bound collection.
     where[#where + 1] = alias .. ".collection IN ('org.hypercerts.claim.activity', 'org.hypercerts.collection')"
     where[#where + 1] = "(" .. predicate .. ")"
     return
