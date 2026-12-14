@@ -69,10 +69,10 @@ async function measure(label, pair, check) {
 
 async function compare(endpoint, cases) {
   const file = `happyview-modules/lua/endpoints/${endpoint}.lua`;
-  const baseline = cases.map(({ name, params, baseParams }) => ({
+  const baseline = cases.map(({ name, params, baseParams, baseRows }) => ({
     name,
     params: baseParams ?? params,
-    rows: (baseParams ?? params).includeTotal ? [{ total_count: 0 }] : [],
+    rows: baseRows ?? ((baseParams ?? params).includeTotal ? [{ total_count: 0 }] : []),
   }));
   const before = queries(runQuiet("git", ["show", `${base}:${file}`]), baseline);
   const after = queries(readFileSync(file, "utf8"), cases);
@@ -176,6 +176,33 @@ async function compareFollowing() {
 }
 
 const actorPage = { name: "page", params: { limit: 1 } };
+// The default page (25 rows), and with a total on both sides.
+const defaultPages = [
+  { name: "default", params: {} },
+  { name: "default + total", params: { includeTotal: true }, rows: [{ total_count: 0 }] },
+];
+
+// A relationship list that always counts: both sides get the count sentinel.
+function counted(name, params) {
+  const rows = [{ total_count: 0 }];
+  return { name, params, rows, baseRows: rows };
+}
+
+async function compareRelationships() {
+  await loadSql(db, new URL("./relationships.sql", import.meta.url));
+  const actor = "did:web:fan.invalid";
+  const star = "did:web:star.invalid";
+  const subject = `at://${star}/org.hypercerts.claim.activity/1`;
+  await compare("listActorFollowing", [counted("default", { actor })]);
+  await compare("listActorFollowers", [counted("default", { actor: star })]);
+  await compare("listRecentFollows", [{ name: "default", params: {} }]);
+  for (const endpoint of ["getActorLikes", "getActorReposts"]) {
+    await compare(endpoint, [{ name: "default", params: { actor } }]);
+  }
+  for (const endpoint of ["getLikes", "getReposts"]) {
+    await compare(endpoint, [counted("default", { subject })]);
+  }
+}
 const pastProfiles = hexCursor({
   v: 1,
   d: "desc",
@@ -260,26 +287,35 @@ try {
   process.stdout.write(`PGlite SQL medians, 10 samples: ${base.slice(0, 8)} → working tree\n`);
   await compare("searchActivities", searches);
   await compare("searchCollections", searches);
+  await compare("searchActivities", [{ name: "blank", params: { search: "" } }]);
+  await compare("listActivities", defaultPages);
+  await compare("listCollections", defaultPages);
   await compareFollowing();
   await loadSql(db, new URL("./actors.sql", import.meta.url));
   await compare("listProfiles", [
+    ...defaultPages,
     actorPage,
     countedPage("total", actorPage.params, 1999),
     countedPage("past end", { cursor: pastProfiles, limit: 1 }, 1999),
   ]);
   await compare("listOrganizations", [
+    ...defaultPages,
     actorPage,
     countedPage("total", actorPage.params, 999),
     countedPage("filtered later page", { ...orgFilters, cursor: orgCursor, limit: 5 }, 49),
     countedPage("no matches", { visibility: "absent", limit: 1 }, 0),
   ]);
+  await compare("searchProfiles", [{ name: "blank", params: { search: "" } }]);
+  await compare("searchOrganizations", [{ name: "blank", params: { search: "" } }]);
   await loadSql(db, new URL("./records.sql", import.meta.url));
   for (const [endpoint, filters] of Object.entries(recordFilters)) {
     // One oversized evaluation is omitted by the view, independently of validation.
     const total = endpoint === "listEvaluations" ? 498 : 499;
     await compare(endpoint, [
+      ...defaultPages,
       actorPage,
       countedPage("total", actorPage.params, total),
+      { name: "filtered page", params: { ...filters, limit: 5, sortDirection: "asc" } },
       countedPage("filtered", { ...filters, limit: 5, sortDirection: "asc" }, 49),
     ]);
   }
@@ -323,6 +359,12 @@ try {
   })) {
     await compareUris(endpoint, collection);
   }
+  await compare("searchBadgeDefinitions", [{ name: "blank", params: { search: "" } }]);
+  await compareRelationships();
+  // 12,000 awards and receipts, as in the plan tests.
+  await loadSql(db, new URL("../pglite/awards-receipts.sql", import.meta.url));
+  await compare("listReceipts", defaultPages);
+  await compare("listBadgeAwards", defaultPages);
 } finally {
   await db.close();
 }
