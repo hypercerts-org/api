@@ -71,6 +71,11 @@ test("searchBadgeDefinitions returns the matching record with its CBOR CID and p
     search: "  cEdAr qUeRy bAdGe a  ",
     authors: [badgeQueryDids.publisher],
     badgeTypes: ["certification"],
+    uris: [
+      canonicalRecords.definitionA.uri,
+      partnerDefinitionUri,
+      canonicalRecords.definitionA.uri,
+    ],
   });
 
   assert.equal(response.status, 200, JSON.stringify(body));

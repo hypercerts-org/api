@@ -16,7 +16,7 @@ The primary location matches the strong reference's AT-URI, not its pinned CID. 
 
 ## Select records by URI
 
-All 18 non-actor standard record lists accept up to 100 repeated `uris` parameters. Each value must be a full AT-URI with a DID authority and the collection listed by the endpoint. For example, `app.certified.badge.listBadgeAwards?uris=at://did:web:example.org/app.certified.badge.award/a&uris=at://did:web:example.org/app.certified.badge.award/b&limit=2` selects two awards. `badgeUris` filters those awards by definition; `listBadgeResponses` uses `uris` for responses and `badgeAward` for the referenced award.
+All 18 non-actor standard record lists and the three non-actor search endpoints (`searchActivities`, `searchCollections`, `searchBadgeDefinitions`) accept up to 100 repeated `uris` parameters. Each value must be a full AT-URI with a DID authority and the collection listed by the endpoint. For example, `app.certified.badge.listBadgeAwards?uris=at://did:web:example.org/app.certified.badge.award/a&uris=at://did:web:example.org/app.certified.badge.award/b&limit=2` selects two awards. `badgeUris` filters those awards by definition; `listBadgeResponses` uses `uris` for responses and `badgeAward` for the referenced award.
 
 The list returns each visible match once, in its normal sort order. Missing records are omitted. URI matching selects the current indexed record regardless of CID. Keep the same filters when following a cursor. For larger batches, split by collection and encoded URL length, then map results by URI to restore input order. For accounts, use `getProfiles` and `getOrganizations` by DID.
 

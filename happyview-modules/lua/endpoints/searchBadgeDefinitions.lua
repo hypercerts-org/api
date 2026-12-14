@@ -122,6 +122,37 @@ local function valid_bounded_record_uri(value)
 end
 -- luacheck: pop
 
+-- Match the listed record itself, independently of any referenced records.
+local function record_uri_values(params, collection)
+  local supplied = query_string_values(params, "uris")
+  if not supplied then return nil end
+  return unique_query_values(supplied, function(uri)
+    local valid, nsid = valid_bounded_record_uri(uri)
+    if not valid or nsid ~= collection then
+      invalid("each uris value must be a full " .. collection .. " AT-URI with a DID authority")
+    end
+  end)
+end
+
+-- Appends each item to binds and returns its "$n" placeholders, in order.
+local function bind_values(binds, items)
+  local placeholders = {}
+  for _, item in ipairs(items) do
+    binds[#binds + 1] = item
+    placeholders[#placeholders + 1] = "$" .. #binds
+  end
+  return placeholders
+end
+
+-- Adds `column IN ($n, ...)` to where, binding items; an empty list matches nothing.
+local function add_in(where, binds, column, items)
+  if #items == 0 then
+    where[#where + 1] = "FALSE"
+    return
+  end
+  where[#where + 1] = column .. " IN (" .. table.concat(bind_values(binds, items), ", ") .. ")"
+end
+
 local BADGE_DEFINITION_COLLECTION = "app.certified.badge.definition"
 
 local function valid_badge_definition_uri(value)
@@ -323,8 +354,9 @@ local function add_badge_definition_filter(where, values, column, items)
   where[#where + 1] = column .. " IN (" .. table.concat(placeholders, ",") .. ")"
 end
 
-local function query_badge_definitions(authors, badge_types, search, limit, cursor, direction)
+local function query_badge_definitions(authors, badge_types, uris, search, limit, cursor, direction)
   local where, values = { "collection = $1" }, { COLLECTION }
+  if uris then add_in(where, values, "uri", uris) end
   add_badge_definition_filter(where, values, "did", authors)
   add_badge_definition_filter(where, values, "record::jsonb->>'badgeType'", badge_types)
   if search ~= nil then
@@ -379,7 +411,7 @@ end
 
 local function handle_search_badge_definitions()
   keys_only(params, {
-    search = true, authors = true, badgeTypes = true, sortDirection = true, limit = true, cursor = true,
+    search = true, uris = true, authors = true, badgeTypes = true, sortDirection = true, limit = true, cursor = true,
   })
   local search = scalar(params, "search")
   if search == nil then invalid("search is required") end
@@ -387,10 +419,11 @@ local function handle_search_badge_definitions()
   if search == "" then search = nil end
   local authors = badge_definition_filter_values("authors", valid_did, "valid DIDs")
   local badge_types = badge_definition_filter_values("badgeTypes", nil, nil, 100)
+  local uris = record_uri_values(params, COLLECTION)
   local limit = parse_list_limit(params)
   local direction = parse_sort_direction(params)
   local cursor = decode_record_cursor(scalar(params, "cursor"), direction, valid_badge_definition_uri)
-  local views, next_cursor = query_badge_definitions(authors, badge_types, search, limit, cursor, direction)
+  local views, next_cursor = query_badge_definitions(authors, badge_types, uris, search, limit, cursor, direction)
   local response = { badgeDefinitions = toarray(views) }
   if next_cursor then response.cursor = next_cursor end
   return response

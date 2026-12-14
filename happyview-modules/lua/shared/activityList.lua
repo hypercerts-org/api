@@ -5,7 +5,7 @@ local function activity_filter_values(key, format)
     if format == "did" and not valid_did(item) then
       invalid("each " .. key .. " value must be a valid DID; resolve handles to DIDs first")
     elseif format == "activityUri" then
-      local valid, collection = valid_record_uri(item)
+      local valid, collection = valid_bounded_record_uri(item)
       if not valid or collection ~= ACTIVITY then
         invalid("each uris value must be a full org.hypercerts.claim.activity AT-URI with a DID authority")
       end

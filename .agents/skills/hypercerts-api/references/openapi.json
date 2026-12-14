@@ -1346,6 +1346,22 @@
             "explode": true
           },
           {
+            "name": "uris",
+            "in": "query",
+            "required": false,
+            "description": "Filter by exact app.certified.badge.definition AT-URI. Repeat for multiple records; results follow list sort order, not input order.",
+            "schema": {
+              "type": "array",
+              "maxItems": 100,
+              "items": {
+                "type": "string",
+                "format": "at-uri"
+              }
+            },
+            "style": "form",
+            "explode": true
+          },
+          {
             "name": "sortDirection",
             "in": "query",
             "required": false,

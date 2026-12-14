@@ -469,3 +469,71 @@ test("listVocabTags reports operational publisher-hydration failures instead of 
     assertions: "assert(#calls == 2)",
   });
 });
+
+test("listVocabTags binds combined authors and uris into cursor signatures regardless of order or duplicates", async () => {
+  const firstPage = listRow(uri, firstAuthor, "bafy-1", pageTimestamp);
+  const lookahead = listRow(secondUri, secondAuthor, "bafy-2", "2025-02-01T00:00:01.000000Z");
+  const sources = await Promise.all(
+    [...sharedSources, "lua/src/listVocabTags.lua"].map((file) =>
+      readFile(path.join(root, file), "utf8"),
+    ),
+  );
+  const captureScript = `
+local NULL = {}
+local RECORDS = ${lua({ "tag-record": { $type: "org.hypercerts.vocab.tag", name: "Climate action", createdAt: pageTimestamp } })}
+local RESULTS = ${lua([[firstPage, lookahead], [], []])}
+local calls = {}
+json = { decode = function(value) if value == 'null' then return NULL end return RECORDS[value] end, encode = function(t)
+  local parts = {}
+  for k, v in pairs(t) do parts[#parts + 1] = string.format('%q:%s', k, type(v) == 'string' and string.format('%q', v) or tostring(v)) end
+  return '{' .. table.concat(parts, ',') .. '}'
+end }
+toarray = function(value) return value end
+params = ${lua({ authors: [secondAuthor, firstAuthor, secondAuthor], uris: [secondUri, uri, secondUri], sortDirection: "asc", limit: "1" })}
+db = { backend = function() return 'postgres' end, raw = function(sql, values) calls[#calls + 1] = { sql = sql, values = values }; return RESULTS[#calls] or {} end }
+${sources.join("\n\n")}
+io.write(handle().cursor)
+`;
+  const captured = spawnSync("lua5.4", ["-e", captureScript], { cwd: root, encoding: "utf8" });
+  assert.equal(captured.status, 0, `${captured.stderr}${captured.stdout}`);
+  const issuedCursor = captured.stdout.trim();
+  assert.ok(issuedCursor.length > 0);
+
+  // Same combined set in different order without duplicates must succeed.
+  await runLua({
+    endpoint: "listVocabTags",
+    params: {
+      authors: [firstAuthor, secondAuthor],
+      uris: [uri, secondUri],
+      sortDirection: "asc",
+      limit: "1",
+      cursor: issuedCursor,
+    },
+    queryResults: [[lookahead], [], []],
+    assertions: `assert(#result.vocabTags == 1 and result.vocabTags[1].uri == '${secondUri}')`,
+  });
+
+  // Changing uris or authors with that cursor must fail before querying.
+  await runLua({
+    endpoint: "listVocabTags",
+    params: {
+      authors: [firstAuthor, secondAuthor],
+      uris: [uri],
+      sortDirection: "asc",
+      cursor: issuedCursor,
+    },
+    expectError: "InvalidRequest:",
+    assertions: "assert(#calls == 0)",
+  });
+  await runLua({
+    endpoint: "listVocabTags",
+    params: {
+      authors: [firstAuthor],
+      uris: [uri, secondUri],
+      sortDirection: "asc",
+      cursor: issuedCursor,
+    },
+    expectError: "InvalidRequest:",
+    assertions: "assert(#calls == 0)",
+  });
+});

@@ -1,5 +1,5 @@
 local function valid_funding_record_uri(value)
-  local valid, collection = valid_record_uri(value)
+  local valid, collection = valid_bounded_record_uri(value)
   if not valid or not valid_nsid(collection) then return false, collection end
   return true, collection
 end

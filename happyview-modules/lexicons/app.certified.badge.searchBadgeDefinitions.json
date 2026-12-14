@@ -25,6 +25,12 @@
             "description": "Exact badgeType values.",
             "items": { "type": "string", "maxLength": 100 }
           },
+          "uris": {
+            "type": "array",
+            "maxLength": 100,
+            "description": "Filter by exact app.certified.badge.definition AT-URI. Repeat for multiple records; results follow list sort order, not input order.",
+            "items": { "type": "string", "format": "at-uri" }
+          },
           "sortDirection": {
             "type": "string",
             "enum": ["asc", "desc"],
