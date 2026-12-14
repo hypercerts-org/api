@@ -70,14 +70,12 @@ async function compare(endpoint, cases) {
 
 function checkInline(after, before) {
   // Allow the transition from no results to just the ten inline hits, never Leaflet.
-  if (before.length || !after.length) assert.deepEqual(after, before);
-  if (after.length) {
-    const keys = after.map(({ uri }) => Number(uri.split("/").at(-1)));
-    assert.deepEqual(
-      keys.toSorted((a, b) => a - b),
-      Array.from({ length: 10 }, (_, i) => (i + 1) * 200),
-    );
-  }
+  if (before.length) assert.deepEqual(after, before);
+  const keys = after.map(({ uri }) => Number(uri.split("/").at(-1)));
+  assert.deepEqual(
+    keys.toSorted((a, b) => a - b),
+    Array.from({ length: 10 }, (_, i) => (i + 1) * 200),
+  );
 }
 
 const searches = [
@@ -91,6 +89,8 @@ const searches = [
   },
   { name: "miss", params: { search: "absent" } },
   { name: "inline", params: { search: "kenya" }, check: checkInline },
+  { name: "short", params: { search: "ke" }, check: checkInline },
+  { name: "common", params: { search: "survey" } },
 ];
 
 try {

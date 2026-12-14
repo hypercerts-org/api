@@ -457,12 +457,17 @@ local function add_record_text_search(where, values, alias, search)
   if search == nil then return end
   values[#values + 1] = search
   local term = "lower($" .. #values .. ")"
-  local record = alias .. ".record::jsonb"
-  local description = record .. "->'description'"
-  where[#where + 1] = "(strpos(lower(" .. record .. "->>'title'), " .. term .. ") > 0 " ..
-    "OR strpos(lower(" .. record .. "->>'shortDescription'), " .. term .. ") > 0 " ..
-    "OR (" .. description .. "->>'$type' = 'org.hypercerts.defs#descriptionString' " ..
-    "AND strpos(lower(" .. description .. "->>'value'), " .. term .. ") > 0))"
+  local description = "parsed.doc->'description'"
+  local inline = "CASE WHEN " .. description .. "->>'$type' = 'org.hypercerts.defs#descriptionString' " ..
+    "THEN " .. description .. "->>'value' END"
+  local function matches(field)
+    return "strpos(lower(" .. field .. "), " .. term .. ") > 0"
+  end
+  -- HappyView stores JSON as text. OFFSET 0 prevents PostgreSQL from inlining
+  -- the cast into every field expression, so the search parses each candidate once.
+  where[#where + 1] = "EXISTS (SELECT 1 FROM (SELECT " .. alias ..
+    ".record::jsonb AS doc OFFSET 0) AS parsed WHERE " .. matches("parsed.doc->>'title'") ..
+    " OR " .. matches("parsed.doc->>'shortDescription'") .. " OR " .. matches(inline) .. ")"
 end
 
 local function activity_filter_values(key, format)
