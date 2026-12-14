@@ -469,6 +469,58 @@ export function buildChecks(get) {
     },
   );
 
+  check("searchCollections: relevance walk ranks every match once, best first", async () => {
+    const search = "org.hypercerts.collection.searchCollections";
+    const { collections } = await getOk("org.hypercerts.collection.listCollections", { limit: 5 });
+    const term = need(
+      collections
+        .flatMap((collection) =>
+          String(collection.record?.title ?? "")
+            .toLowerCase()
+            .split(/\s+/),
+        )
+        .find((word) => /^[a-z0-9]{4,}$/.test(word)),
+      "collection title word",
+    );
+    await getOkIfSupported(search, { search: term, sortBy: "relevance", limit: 1 });
+    const ranked = await walk(
+      get,
+      search,
+      { search: term, sortBy: "relevance" },
+      "collections",
+      25,
+      8,
+    );
+    const plain = await walk(get, search, { search: term }, "collections", 25, 8);
+    expectConsistentWalk(ranked, (c) => c.uri, "relevance walk");
+    if (ranked.complete && plain.complete) {
+      const sorted = (w) =>
+        w.items
+          .map((c) => c.uri)
+          .sort()
+          .join();
+      expect(
+        sorted(ranked) === sorted(plain),
+        "relevance and createdAt returned different matches",
+      );
+    }
+    // The API's rank for the title; description-only matches rank lowest.
+    const words = (text) => ` ${text.replace(/[-_.@/]/g, " ")}`;
+    const rank = (title) => {
+      const name = String(title ?? "").toLowerCase();
+      if (name.trim() === term) return 5;
+      if (name.trim().startsWith(term)) return 4;
+      if (words(name).includes(` ${term}`)) return 3;
+      return name.includes(term) ? 2 : 1;
+    };
+    const ranks = ranked.items.map((c) => rank(c.record?.title));
+    expect(
+      ranks.every((value, index) => index === 0 || value <= ranks[index - 1]),
+      `ranks not in order for "${term}": ${ranks.join(",")}`,
+    );
+    return `"${term}": ${ranked.items.length} matches, best rank ${ranks[0] ?? "none"}`;
+  });
+
   check("listBadgeAwards: unknown author → empty page with totalCount 0", async () => {
     const j = await getOk(LB, { authors: FAKE_DID, includeTotal: "true" });
     expect(
