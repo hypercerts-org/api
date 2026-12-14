@@ -26,16 +26,6 @@ local function feature_add_types(where, values, binds)
     "feature.record::jsonb ->> 'type' IN (" .. table.concat(placeholders, ", ") .. "))"
 end
 
-local function feature_parse_organization_filter(params)
-  local value = params.hasOrganizationRecord
-  if value == nil then return nil end
-  if type(value) == "boolean" then return value end
-  value = scalar(params, "hasOrganizationRecord")
-  if value == "true" then return true end
-  if value == "false" then return false end
-  invalid("hasOrganizationRecord must be true or false")
-end
-
 local function feature_query_rows(sql, binds)
   if db.backend() ~= "postgres" then error("FeatureQueryFailed: feature API requires PostgreSQL", 0) end
   local ok, rows = pcall(db.raw, sql, binds)
@@ -86,7 +76,7 @@ local function list_features()
   })
   local authors = feature_filter_values(params, "authors", valid_did, "valid DIDs")
   local types = feature_filter_values(params, "types", nil, nil, 64)
-  local has_organization_record = feature_parse_organization_filter(params)
+  local has_organization_record = parse_optional_flag(params, "hasOrganizationRecord")
   local limit = parse_list_limit(params)
   local direction = parse_sort_direction(params)
   local cursor_value = params.cursor

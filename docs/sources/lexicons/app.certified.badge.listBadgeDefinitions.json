@@ -40,6 +40,11 @@
             "default": false,
             "description": "When true, count matching records before cursor and limit."
           },
+          "includeAwardCount": {
+            "type": "boolean",
+            "default": false,
+            "description": "When true, set awardCount on each returned badge definition."
+          },
           "sortDirection": {
             "type": "string",
             "enum": [

@@ -121,16 +121,7 @@ local function activity_list_response(search_enabled)
   keys_only(params, allowed, "unknown query parameter: ")
 
   local authors = activity_filter_values("authors", "did")
-  local has_organization_record = scalar_or_boolean(params, "hasOrganizationRecord")
-  if has_organization_record ~= nil then
-    if has_organization_record == "true" then
-      has_organization_record = true
-    elseif has_organization_record == "false" then
-      has_organization_record = false
-    else
-      invalid("hasOrganizationRecord must be true or false")
-    end
-  end
+  local has_organization_record = parse_optional_flag(params, "hasOrganizationRecord")
   local contributors = activity_filter_values("contributors", "did")
   local involved_actors = activity_filter_values("involvedActors", "did")
   local uris = activity_filter_values("uris", "activityUri")

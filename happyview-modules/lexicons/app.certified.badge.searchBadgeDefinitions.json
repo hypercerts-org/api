@@ -44,6 +44,11 @@
             "default": 25,
             "description": "Maximum definitions returned."
           },
+          "includeAwardCount": {
+            "type": "boolean",
+            "default": false,
+            "description": "When true, set awardCount on each returned badge definition."
+          },
           "cursor": {
             "type": "string",
             "description": "Opaque cursor from the previous page."
@@ -84,7 +89,12 @@
         "indexedAt": { "type": "string", "format": "datetime" },
         "did": { "type": "string", "format": "did" },
         "author": { "type": "ref", "ref": "org.hypercerts.api.defs#actorView" },
-        "record": { "type": "ref", "ref": "app.certified.badge.definition" }
+        "record": { "type": "ref", "ref": "app.certified.badge.definition" },
+        "awardCount": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Awards of this definition a client sees as held: what listBadgeAwards returns for the definition's URI with responses accepted and unanswered, and with the definition's allowedIssuers as authors when it lists any. Counts awards, not distinct recipients. Present only when the request sets includeAwardCount."
+        }
       }
     }
   }

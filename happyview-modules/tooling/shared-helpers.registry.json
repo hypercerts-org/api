@@ -64,8 +64,8 @@
     },
     {
       "id": "list-params",
-      "description": "limit, includeTotal and sortDirection parsing",
-      "lookalikes": ["^parse_[a-z_]*(limit|include_total|sort_direction)"],
+      "description": "limit, true/false flags (includeTotal and others) and sortDirection parsing",
+      "lookalikes": ["^parse_[a-z_]*(limit|include_total|sort_direction|query_flag)"],
       "inline": [
         {
           "id": "limit-message",
@@ -73,9 +73,9 @@
           "description": "limit parsing"
         },
         {
-          "id": "include-total-message",
-          "pattern": "includeTotal must be true or false",
-          "description": "includeTotal parsing"
+          "id": "flag-message",
+          "pattern": "must be true or false",
+          "description": "true/false flag parsing"
         },
         {
           "id": "sort-direction-message",
@@ -85,6 +85,7 @@
       ],
       "homes": [
         "lua/shared/listValidation.lua",
+        "lua/shared/queryFlag.lua",
         "lua/shared/includeTotal.lua",
         "lua/shared/listQuery.lua"
       ]

@@ -815,6 +815,16 @@
               "type": "string",
               "format": "at-uri"
             }
+          },
+          {
+            "name": "includeAwardCount",
+            "in": "query",
+            "required": false,
+            "description": "When true, set awardCount on each returned badge definition.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
           }
         ],
         "responses": {
@@ -1135,6 +1145,16 @@
             }
           },
           {
+            "name": "includeAwardCount",
+            "in": "query",
+            "required": false,
+            "description": "When true, set awardCount on each returned badge definition.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
             "name": "sortDirection",
             "in": "query",
             "required": false,
@@ -1385,6 +1405,16 @@
               "default": 25,
               "minimum": 1,
               "maximum": 100
+            }
+          },
+          {
+            "name": "includeAwardCount",
+            "in": "query",
+            "required": false,
+            "description": "When true, set awardCount on each returned badge definition.",
+            "schema": {
+              "type": "boolean",
+              "default": false
             }
           },
           {
@@ -6205,6 +6235,11 @@
           },
           "record": {
             "$ref": "#/components/schemas/app.certified.badge.definition.main"
+          },
+          "awardCount": {
+            "type": "integer",
+            "description": "Awards of this definition a client sees as held: what listBadgeAwards returns for the definition's URI with responses accepted and unanswered, and with the definition's allowedIssuers as authors when it lists any. Counts awards, not distinct recipients. Present only when the request sets includeAwardCount.",
+            "minimum": 0
           }
         }
       },
@@ -6382,6 +6417,11 @@
           },
           "record": {
             "$ref": "#/components/schemas/app.certified.badge.definition.main"
+          },
+          "awardCount": {
+            "type": "integer",
+            "description": "Awards of this definition a client sees as held: what listBadgeAwards returns for the definition's URI with responses accepted and unanswered, and with the definition's allowedIssuers as authors when it lists any. Counts awards, not distinct recipients. Present only when the request sets includeAwardCount.",
+            "minimum": 0
           }
         }
       },

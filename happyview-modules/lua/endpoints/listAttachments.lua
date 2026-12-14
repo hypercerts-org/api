@@ -50,15 +50,6 @@ local function scalar(params, key)
   return tostring(value)
 end
 
--- luacheck: push ignore 211
--- Like scalar(), but a boolean comes back as "true" or "false": HappyView can hand
--- boolean-typed query parameters to Lua as booleans rather than strings.
-local function scalar_or_boolean(values, key)
-  if type(values[key]) == "boolean" then return tostring(values[key]) end
-  return scalar(values, key)
-end
--- luacheck: pop
-
 -- Reads a repeated query parameter (?key=a&key=b) as a list of strings, or nil when absent.
 -- A single value counts as a list of one. Rejects non-string entries, keyed or sparse
 -- tables and more than 100 values. Item rules stay with the caller so each endpoint keeps
@@ -336,14 +327,25 @@ local function created_at_sort(alias)
     "::timestamptz, " .. created_at .. "::timestamptz) END"
 end
 
-local function parse_include_total(values)
-  local value = values.includeTotal
-  if value == nil then return false end
+-- An optional true/false query flag: nil when omitted. HappyView can hand
+-- boolean-typed query parameters to Lua as booleans rather than strings.
+local function parse_optional_flag(values, key)
+  local value = values[key]
+  if value == nil then return nil end
   if type(value) == "boolean" then return value end
-  value = scalar(values, "includeTotal")
+  value = scalar(values, key)
   if value == "true" then return true end
   if value == "false" then return false end
-  invalid("includeTotal must be true or false")
+  invalid(key .. " must be true or false")
+end
+
+-- An optional true/false query flag where omitted means false.
+local function parse_query_flag(values, key)
+  return parse_optional_flag(values, key) == true
+end
+
+local function parse_include_total(values)
+  return parse_query_flag(values, "includeTotal")
 end
 
 -- Standard record lists use the same (timestamp, URI) keyset. The caller

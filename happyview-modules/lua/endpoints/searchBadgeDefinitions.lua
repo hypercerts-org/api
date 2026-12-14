@@ -42,15 +42,6 @@ local function scalar(params, key)
   return tostring(value)
 end
 
--- luacheck: push ignore 211
--- Like scalar(), but a boolean comes back as "true" or "false": HappyView can hand
--- boolean-typed query parameters to Lua as booleans rather than strings.
-local function scalar_or_boolean(values, key)
-  if type(values[key]) == "boolean" then return tostring(values[key]) end
-  return scalar(values, key)
-end
--- luacheck: pop
-
 -- Reads a repeated query parameter (?key=a&key=b) as a list of strings, or nil when absent.
 -- A single value counts as a list of one. Rejects non-string entries, keyed or sparse
 -- tables and more than 100 values. Item rules stay with the caller so each endpoint keeps
@@ -321,6 +312,84 @@ local function hydrate_actor_views(actors, run_query, view)
   end
 end
 
+-- An optional true/false query flag: nil when omitted. HappyView can hand
+-- boolean-typed query parameters to Lua as booleans rather than strings.
+local function parse_optional_flag(values, key)
+  local value = values[key]
+  if value == nil then return nil end
+  if type(value) == "boolean" then return value end
+  value = scalar(values, key)
+  if value == "true" then return true end
+  if value == "false" then return false end
+  invalid(key .. " must be true or false")
+end
+
+-- An optional true/false query flag where omitted means false.
+local function parse_query_flag(values, key)
+  return parse_optional_flag(values, key) == true
+end
+
+-- The DID an award was given to: a DID subject (plain or typed), or the
+-- authority of a record subject. Reads the award as `award`.
+local function badge_award_recipient_did()
+  local subject = "award.record::jsonb->'subject'"
+  return "CASE WHEN jsonb_typeof(" .. subject .. ") = 'string' THEN award.record::jsonb->>'subject' " ..
+    "WHEN jsonb_typeof(" .. subject .. ") = 'object' AND " .. subject .. "->>'$type' = 'app.certified.defs#did' " ..
+    "AND jsonb_typeof(" .. subject .. "->'did') = 'string' THEN " .. subject .. "->>'did' " ..
+    "ELSE split_part(" .. subject .. "->>'uri', '/', 3) END"
+end
+
+-- Joins the recipient's latest accepted or rejected response to this exact
+-- award version as `recipient_response`, or NULL when they have not answered.
+local function badge_award_recipient_response_join()
+  return "LEFT JOIN LATERAL (SELECT response.uri, response.cid, response.indexed_at, response.did, response.record " ..
+    "FROM " .. visible_records("response") .. " WHERE response.collection = 'app.certified.badge.response' " ..
+    "AND response.did = " .. badge_award_recipient_did() .. " " ..
+    "AND response.record::jsonb->'badgeAward'->>'uri' = award.uri " ..
+    "AND response.record::jsonb->'badgeAward'->>'cid' = award.cid " ..
+    "AND response.record::jsonb->>'response' IN ('accepted', 'rejected') " ..
+    "ORDER BY response.indexed_at DESC NULLS LAST, response.uri DESC LIMIT 1) AS recipient_response ON TRUE"
+end
+
+-- Sets `awardCount` on each badge definition view. It counts what
+-- listBadgeAwards returns for the definition's URI with responses accepted and
+-- unanswered, and with the definition's allowedIssuers as authors when they
+-- name any DID: visible awards whose recipient has not rejected them. One
+-- query per page.
+local function add_badge_award_counts(views, run_query)
+  if #views == 0 then return end
+  local values, placeholders = {}, {}
+  for _, view in ipairs(views) do
+    values[#values + 1] = view.uri
+    placeholders[#placeholders + 1] = "$" .. #values
+  end
+  local allowed = "definition.record::jsonb->'allowedIssuers'"
+  local rows = run_query(
+    "SELECT definition.uri, COUNT(*) AS award_count FROM " .. visible_records("definition") ..
+      -- Issuer entries without a DID are ignored; none at all means anyone may issue.
+      " CROSS JOIN LATERAL (SELECT array_agg(issuer->>'did') FILTER (WHERE jsonb_typeof(issuer->'did') = 'string') " ..
+      "AS dids FROM jsonb_array_elements(CASE WHEN jsonb_typeof(" .. allowed .. ") = 'array' " ..
+      "THEN " .. allowed .. " ELSE '[]'::jsonb END) AS issuer) AS allowed_issuers" ..
+      " JOIN " .. visible_records("award") .. " ON award.collection = 'app.certified.badge.award' " ..
+      "AND award.record::jsonb->'badge'->>'uri' = definition.uri " ..
+      "AND (allowed_issuers.dids IS NULL OR award.did = ANY(allowed_issuers.dids)) " ..
+      badge_award_recipient_response_join() ..
+      " WHERE definition.collection = 'app.certified.badge.definition' " ..
+      "AND definition.uri IN (" .. table.concat(placeholders, ",") .. ") " ..
+      "AND COALESCE(recipient_response.record::jsonb->>'response', 'unanswered') <> 'rejected' " ..
+      "GROUP BY definition.uri",
+    values)
+  local counts = {}
+  for _, row in ipairs(rows) do
+    local count = tonumber(row.award_count)
+    if not count or count < 0 or count % 1 ~= 0 then
+      error("BadgeDefinitionQueryFailed: badge award count unavailable", 0)
+    end
+    counts[row.uri] = count
+  end
+  for _, view in ipairs(views) do view.awardCount = counts[view.uri] or 0 end
+end
+
 local COLLECTION = "app.certified.badge.definition"
 
 local function query(sql, values)
@@ -412,6 +481,7 @@ end
 local function handle_search_badge_definitions()
   keys_only(params, {
     search = true, uris = true, authors = true, badgeTypes = true, sortDirection = true, limit = true, cursor = true,
+    includeAwardCount = true,
   })
   local search = scalar(params, "search")
   if search == nil then invalid("search is required") end
@@ -423,7 +493,9 @@ local function handle_search_badge_definitions()
   local limit = parse_list_limit(params)
   local direction = parse_sort_direction(params)
   local cursor = decode_record_cursor(scalar(params, "cursor"), direction, valid_badge_definition_uri)
+  local include_award_count = parse_query_flag(params, "includeAwardCount")
   local views, next_cursor = query_badge_definitions(authors, badge_types, uris, search, limit, cursor, direction)
+  if include_award_count then add_badge_award_counts(views, query) end
   local response = { badgeDefinitions = toarray(views) }
   if next_cursor then response.cursor = next_cursor end
   return response

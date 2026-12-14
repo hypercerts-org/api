@@ -152,16 +152,7 @@ local function collection_list_response(search_enabled)
   keys_only(params, allowed, "unknown query parameter: ")
 
   local authors = collection_filter_values("authors", "did")
-  local has_organization_record = scalar_or_boolean(params, "hasOrganizationRecord")
-  if has_organization_record ~= nil then
-    if has_organization_record == "true" then
-      has_organization_record = true
-    elseif has_organization_record == "false" then
-      has_organization_record = false
-    else
-      invalid("hasOrganizationRecord must be true or false")
-    end
-  end
+  local has_organization_record = parse_optional_flag(params, "hasOrganizationRecord")
   local types = collection_filter_values("types", "type")
   local uris = collection_filter_values("uris", "collectionUri")
   local item_uris = collection_filter_values("itemUris", "recordUri")

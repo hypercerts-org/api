@@ -42,15 +42,6 @@ local function scalar(params, key)
   return tostring(value)
 end
 
--- luacheck: push ignore 211
--- Like scalar(), but a boolean comes back as "true" or "false": HappyView can hand
--- boolean-typed query parameters to Lua as booleans rather than strings.
-local function scalar_or_boolean(values, key)
-  if type(values[key]) == "boolean" then return tostring(values[key]) end
-  return scalar(values, key)
-end
--- luacheck: pop
-
 local function valid_did(value)
   if type(value) ~= "string" or #value > 2048 then return false end
   local method, specific = value:match("^did:([a-z]+):(.+)$")
@@ -137,9 +128,30 @@ local function hydrate_actor_views(actors, run_query, view)
   end
 end
 
+-- The DID an award was given to: a DID subject (plain or typed), or the
+-- authority of a record subject. Reads the award as `award`.
+local function badge_award_recipient_did()
+  local subject = "award.record::jsonb->'subject'"
+  return "CASE WHEN jsonb_typeof(" .. subject .. ") = 'string' THEN award.record::jsonb->>'subject' " ..
+    "WHEN jsonb_typeof(" .. subject .. ") = 'object' AND " .. subject .. "->>'$type' = 'app.certified.defs#did' " ..
+    "AND jsonb_typeof(" .. subject .. "->'did') = 'string' THEN " .. subject .. "->>'did' " ..
+    "ELSE split_part(" .. subject .. "->>'uri', '/', 3) END"
+end
+
+-- Joins the recipient's latest accepted or rejected response to this exact
+-- award version as `recipient_response`, or NULL when they have not answered.
+local function badge_award_recipient_response_join()
+  return "LEFT JOIN LATERAL (SELECT response.uri, response.cid, response.indexed_at, response.did, response.record " ..
+    "FROM " .. visible_records("response") .. " WHERE response.collection = 'app.certified.badge.response' " ..
+    "AND response.did = " .. badge_award_recipient_did() .. " " ..
+    "AND response.record::jsonb->'badgeAward'->>'uri' = award.uri " ..
+    "AND response.record::jsonb->'badgeAward'->>'cid' = award.cid " ..
+    "AND response.record::jsonb->>'response' IN ('accepted', 'rejected') " ..
+    "ORDER BY response.indexed_at DESC NULLS LAST, response.uri DESC LIMIT 1) AS recipient_response ON TRUE"
+end
+
 local AWARD = "app.certified.badge.award"
 local DEFINITION = "app.certified.badge.definition"
-local RESPONSE = "app.certified.badge.response"
 
 local function valid_badge_award_uri(value)
   local valid, collection = valid_record_uri(value)
@@ -155,17 +167,8 @@ local function query(sql, values)
   return result
 end
 
-local function recipient_did_expression()
-  local subject = "award.record::jsonb->'subject'"
-  return "CASE WHEN jsonb_typeof(" .. subject .. ") = 'string' THEN award.record::jsonb->>'subject' " ..
-    "WHEN jsonb_typeof(" .. subject .. ") = 'object' AND " .. subject .. "->>'$type' = 'app.certified.defs#did' " ..
-    "AND jsonb_typeof(" .. subject .. "->'did') = 'string' THEN " .. subject .. "->>'did' " ..
-    "ELSE split_part(" .. subject .. "->>'uri', '/', 3) END"
-end
-
 local function get_badge_award(uri)
   -- Keep the fixed collections literal so generic plans can use their partial indexes.
-  local recipient_did = recipient_did_expression()
   local sql = "SELECT award.uri, award.did, award.cid, award.indexed_at::text AS indexed_at, " ..
     "award.record::text AS record, badge.uri AS badge_uri, badge.cid AS badge_cid, " ..
     "badge.indexed_at::text AS badge_indexed_at, badge.did AS badge_did, badge.record::text AS badge_record, " ..
@@ -176,12 +179,7 @@ local function get_badge_award(uri)
     "LEFT JOIN " .. visible_records("badge") .. " ON badge.collection = '" .. DEFINITION .. "' " ..
     "AND badge.uri = award.record::jsonb->'badge'->>'uri' " ..
     "AND badge.cid = award.record::jsonb->'badge'->>'cid' " ..
-    "LEFT JOIN LATERAL (SELECT response.uri, response.cid, response.indexed_at, response.did, response.record " ..
-    "FROM " .. visible_records("response") .. " WHERE response.collection = '" .. RESPONSE .. "' AND response.did = " .. recipient_did .. " " ..
-    "AND response.record::jsonb->'badgeAward'->>'uri' = award.uri " ..
-    "AND response.record::jsonb->'badgeAward'->>'cid' = award.cid " ..
-    "AND response.record::jsonb->>'response' IN ('accepted', 'rejected') " ..
-    "ORDER BY response.indexed_at DESC NULLS LAST, response.uri DESC LIMIT 1) AS recipient_response ON TRUE " ..
+    badge_award_recipient_response_join() .. " " ..
     "WHERE award.collection = '" .. AWARD .. "' AND award.uri = $1 LIMIT 1"
   local rows = query(sql, { uri })
   if #rows == 0 then error("RecordNotFound: badge award is not indexed", 0) end

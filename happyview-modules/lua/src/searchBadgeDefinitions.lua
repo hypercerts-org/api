@@ -89,6 +89,7 @@ end
 local function handle_search_badge_definitions()
   keys_only(params, {
     search = true, uris = true, authors = true, badgeTypes = true, sortDirection = true, limit = true, cursor = true,
+    includeAwardCount = true,
   })
   local search = scalar(params, "search")
   if search == nil then invalid("search is required") end
@@ -100,7 +101,9 @@ local function handle_search_badge_definitions()
   local limit = parse_list_limit(params)
   local direction = parse_sort_direction(params)
   local cursor = decode_record_cursor(scalar(params, "cursor"), direction, valid_badge_definition_uri)
+  local include_award_count = parse_query_flag(params, "includeAwardCount")
   local views, next_cursor = query_badge_definitions(authors, badge_types, uris, search, limit, cursor, direction)
+  if include_award_count then add_badge_award_counts(views, query) end
   local response = { badgeDefinitions = toarray(views) }
   if next_cursor then response.cursor = next_cursor end
   return response

@@ -127,6 +127,7 @@
         "../../lua/shared/query.lua",
         "../../lua/shared/queryArray.lua",
         "../../lua/shared/listWhere.lua",
+        "../../lua/shared/queryFlag.lua",
         "../../lua/shared/includeTotal.lua",
         "../../lua/shared/recordIdentifier.lua",
         "../../lua/shared/recordUriSql.lua",

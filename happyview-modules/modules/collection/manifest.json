@@ -50,6 +50,7 @@
         "../../lua/shared/listCursor.lua",
         "../../lua/shared/listQuery.lua",
         "../../lua/shared/listWhere.lua",
+        "../../lua/shared/queryFlag.lua",
         "../../lua/shared/includeTotal.lua",
         "../../lua/shared/recordTextSearch.lua",
         "../../lua/shared/collectionList.lua"
@@ -90,6 +91,7 @@
         "../../lua/shared/listCursor.lua",
         "../../lua/shared/listQuery.lua",
         "../../lua/shared/listWhere.lua",
+        "../../lua/shared/queryFlag.lua",
         "../../lua/shared/includeTotal.lua",
         "../../lua/shared/recordTextSearch.lua",
         "../../lua/shared/collectionList.lua"

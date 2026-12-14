@@ -19,6 +19,7 @@ const sharedSources = [
   "lua/shared/listCursor.lua",
   "lua/shared/listQuery.lua",
   "lua/shared/createdAtSort.lua",
+  "lua/shared/queryFlag.lua",
   "lua/shared/includeTotal.lua",
   "lua/shared/recordListPage.lua",
   "lua/shared/queryArray.lua",

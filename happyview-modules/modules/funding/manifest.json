@@ -61,6 +61,7 @@
         "../../lua/shared/listQuery.lua",
         "../../lua/shared/listWhere.lua",
         "../../lua/shared/createdAtSort.lua",
+        "../../lua/shared/queryFlag.lua",
         "../../lua/shared/includeTotal.lua",
         "../../lua/shared/fundingReceiptList.lua"
       ],
