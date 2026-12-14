@@ -11,6 +11,7 @@ const uri = "at://did:plc:abcdefghijklmnopqrstuvwx/org.hypercerts.vocab.tag/3jzf
 const did = "did:plc:abcdefghijklmnopqrstuvwx";
 const sharedSources = [
   "lua/shared/recordVisibility.lua",
+  "lua/shared/collectionLiteral.lua",
   "lua/shared/didValidation.lua",
   "lua/shared/query.lua",
   "lua/shared/recordIdentifier.lua",
@@ -171,10 +172,10 @@ assert(result.vocabTag.record.sameAs[1] == 'https://example.test/climate')
 assert(result.vocabTag.author.did == '${did}' and result.vocabTag.author.profile == NULL)
 assert(result.vocabTag.author.organization == NULL)
 assert(#calls == 3)
-assert(calls[1].sql:find('WHERE collection = $1 AND uri = $2', 1, true))
-assert(calls[1].values[1] == 'org.hypercerts.vocab.tag' and calls[1].values[2] == '${uri}')
-assert(calls[2].values[1] == 'app.certified.actor.profile' and calls[2].values[2] == '${did}')
-assert(calls[3].values[1] == 'app.certified.actor.organization' and calls[3].values[2] == '${did}')
+assert(calls[1].sql:find("WHERE collection = 'org.hypercerts.vocab.tag' AND uri = $1", 1, true))
+assert(calls[1].sql:find("collection = 'org.hypercerts.vocab.tag'", 1, true) and calls[1].values[1] == '${uri}')
+assert(calls[2].sql:find("collection = 'app.certified.actor.profile'", 1, true) and calls[2].values[1] == '${did}')
+assert(calls[3].sql:find("collection = 'app.certified.actor.organization'", 1, true) and calls[3].values[1] == '${did}')
 `,
   });
 });
@@ -262,7 +263,7 @@ test("getVocabTag preserves collection and DID boundary checks while broad DIDs 
     params: { uri: broadUri },
     queryResults: [[]],
     expectError: "RecordNotFound:",
-    assertions: `assert(#calls == 1 and calls[1].values[2] == '${broadUri}')`,
+    assertions: `assert(#calls == 1 and calls[1].values[1] == '${broadUri}')`,
   });
 });
 
@@ -274,7 +275,7 @@ test("listVocabTags defaults to 25 descending and omits a terminal cursor", asyn
     assertions: `
 assert(#result.vocabTags == 0 and result.cursor == nil)
 assert(#calls == 1)
-assert(calls[1].values[1] == 'org.hypercerts.vocab.tag' and calls[1].values[2] == 26)
+assert(calls[1].sql:find("collection = 'org.hypercerts.vocab.tag'", 1, true) and calls[1].values[1] == 26)
 assert(calls[1].sql:find('ORDER BY sorted.sort_at DESC, uri DESC', 1, true))
 `,
   });
@@ -295,12 +296,12 @@ assert(result.vocabTags[1].record.name == 'Climate action')
 assert(result.vocabTags[1].author.did == '${firstAuthor}')
 assert(result.vocabTags[1].author.profile.record.displayName == 'Vocabulary publisher')
 assert(result.vocabTags[1].author.organization == NULL)
-assert(calls[1].sql:find('did IN ($2,$3)', 1, true))
+assert(calls[1].sql:find('did IN ($1,$2)', 1, true))
 assert(calls[1].sql:find('ORDER BY sorted.sort_at ASC, uri ASC', 1, true))
-assert(calls[1].values[1] == 'org.hypercerts.vocab.tag')
-assert(calls[1].values[2] == '${firstAuthor}' and calls[1].values[3] == '${secondAuthor}' and calls[1].values[4] == 2)
-assert(calls[2].values[1] == 'app.certified.actor.profile' and calls[2].values[2] == '${firstAuthor}')
-assert(calls[3].values[1] == 'app.certified.actor.organization' and calls[3].values[2] == '${firstAuthor}')
+assert(calls[1].sql:find("collection = 'org.hypercerts.vocab.tag'", 1, true))
+assert(calls[1].values[1] == '${firstAuthor}' and calls[1].values[2] == '${secondAuthor}' and calls[1].values[3] == 2)
+assert(calls[2].sql:find("collection = 'app.certified.actor.profile'", 1, true) and calls[2].values[1] == '${firstAuthor}')
+assert(calls[3].sql:find("collection = 'app.certified.actor.organization'", 1, true) and calls[3].values[1] == '${firstAuthor}')
 local token = json.decode(result.cursor:gsub('..', function(pair) return string.char(tonumber(pair, 16)) end))
 assert(token.v == 1 and token.d == 'asc' and token.f == '${firstAuthor},${secondAuthor}')
 assert(token.t == '${pageTimestamp}' and token.u == '${firstUri}')
@@ -355,7 +356,7 @@ assert(firstCursor.t == '${firstFallback}' and firstCursor.u == '${malformedCrea
     assertions: `
 assert(#result.vocabTags == 1 and result.vocabTags[1].uri == '${secondUri}')
 assert(result.vocabTags[1].indexedAt == NULL and result.vocabTags[1].record.createdAt == nil)
-assert(calls[1].sql:find('(sorted.sort_at, uri) > (($2)::timestamptz, $3)', 1, true))
+assert(calls[1].sql:find('(sorted.sort_at, uri) > (($1)::timestamptz, $2)', 1, true))
 local nextCursor = json.decode(result.cursor:gsub('..', function(pair) return string.char(tonumber(pair, 16)) end))
 assert(nextCursor.t == '${rowFallback}' and nextCursor.u == '${secondUri}')
 `,
@@ -379,11 +380,11 @@ test("listVocabTags resumes with the same author filter and direction-bound keys
     queryResults: [[next], [], []],
     assertions: `
 assert(#result.vocabTags == 1 and result.vocabTags[1].uri == '${secondUri}' and result.cursor == nil)
-assert(calls[1].sql:find('(sorted.sort_at, uri) > (($4)::timestamptz, $5)', 1, true))
-assert(calls[1].values[1] == 'org.hypercerts.vocab.tag')
-assert(calls[1].values[2] == '${firstAuthor}' and calls[1].values[3] == '${secondAuthor}')
-assert(calls[1].values[4] == '${pageTimestamp}' and calls[1].values[5] == 'at://${firstAuthor}/org.hypercerts.vocab.tag/prior')
-assert(calls[1].values[6] == 2)
+assert(calls[1].sql:find('(sorted.sort_at, uri) > (($3)::timestamptz, $4)', 1, true))
+assert(calls[1].sql:find("collection = 'org.hypercerts.vocab.tag'", 1, true))
+assert(calls[1].values[1] == '${firstAuthor}' and calls[1].values[2] == '${secondAuthor}')
+assert(calls[1].values[3] == '${pageTimestamp}' and calls[1].values[4] == 'at://${firstAuthor}/org.hypercerts.vocab.tag/prior')
+assert(calls[1].values[5] == 2)
 `,
   });
 });
@@ -424,7 +425,7 @@ test("vocabulary tag queries accept opaque DID percent sequences in records, fil
     queryResults: [[escapedRow], [], []],
     assertions: `
 assert(result.vocabTag.uri == '${escapedUri}' and result.vocabTag.did == '${escapedDid}')
-assert(calls[1].values[2] == '${escapedUri}')
+assert(calls[1].values[1] == '${escapedUri}')
 `,
   });
   await runLua({
@@ -433,7 +434,7 @@ assert(calls[1].values[2] == '${escapedUri}')
     queryResults: [[]],
     assertions: `
 assert(#result.vocabTags == 0)
-assert(calls[1].values[2] == '${escapedDid}')
+assert(calls[1].values[1] == '${escapedDid}')
 `,
   });
 
@@ -447,7 +448,7 @@ assert(calls[1].values[2] == '${escapedDid}')
     queryResults: [[]],
     assertions: `
 assert(#result.vocabTags == 0)
-assert(calls[1].values[3] == '${broadCursorUri}')
+assert(calls[1].values[2] == '${broadCursorUri}')
 `,
   });
 });

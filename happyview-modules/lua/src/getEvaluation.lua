@@ -8,8 +8,8 @@ function handle()
 
   local rows = evaluation_query(
     "SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record " ..
-      "FROM " .. visible_records() .. " WHERE collection = $1 AND uri = $2 LIMIT 1",
-    { EVALUATION, uri })
+      "FROM " .. visible_records() .. " WHERE collection = " .. collection_literal(EVALUATION) .. " AND uri = $1 LIMIT 1",
+    { uri })
   if #rows == 0 then error("RecordNotFound: evaluation record is not indexed", 0) end
 
   local view = evaluation_view(rows[1])

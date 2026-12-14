@@ -91,6 +91,7 @@ local function source(path)
 end
 local handler = table.concat({
   source("lua/shared/recordVisibility.lua"),
+  source("lua/shared/collectionLiteral.lua"),
   source("lua/shared/didValidation.lua"),
   source("lua/shared/query.lua"),
   source("lua/shared/recordIdentifier.lua"),
@@ -130,7 +131,7 @@ end
 local ok, result = invoke({})
 assert(ok, tostring(result))
 assert(calls[1].sql:find("cid <> ''", 1, true), "SQL excludes save_local rows with empty CIDs")
-assert(calls[1].sql:find("(collection <> $1 OR NOT COALESCE(starts_with(record::jsonb->'via'->>'uri'", 1, true),
+assert(calls[1].sql:find("(collection <> 'app.certified.graph.follow' OR NOT COALESCE(starts_with(record::jsonb->'via'->>'uri'", 1, true),
   "legacy project follows are excluded from the account-follow collection only")
 assert(type(result.follows) == "table" and #result.follows == 2, "both network follow records survive while the local-only fixture is excluded")
 assert(result.follows[1].indexedAt == json_null, "NULL indexed_at is emitted as explicit JSON null")
@@ -143,8 +144,9 @@ assert(result.follows[1].record.relationship == result.follows[2].record.relatio
 assert(result.follows[1].did == publisher and result.follows[2].did == publisher)
 assert(result.follows[1].cid == "bafy-entity" and result.follows[2].cid == "bafy-account")
 assert(#calls == 1, "valid query calls db.raw once")
-assert(calls[1].values[1] == FOLLOW, "query binds the account-follow collection")
-assert(calls[1].values[2] == ENTITY_FOLLOW, "query binds the entity-follow collection")
+assert(calls[1].sql:find("collection IN ('" .. FOLLOW .. "', '" .. ENTITY_FOLLOW .. "')", 1, true),
+  "query names both follow collections as literals")
+assert(#calls[1].values == 1, "query binds only the limit")
 
 local before = "2025-01-03T00:00:00Z"
 local late_row = {
@@ -164,20 +166,20 @@ assert(#first_page.follows == 2 and first_page.follows[1].uri == rows[1].uri and
 assert(first_page.cursor, "lookahead row causes a next-page cursor")
 assert(encoded_cursor.t == rows[2].sort_timestamp and encoded_cursor.u == rows[2].uri and encoded_cursor.b == before,
   "cursor records the last returned timestamp, URI, and before value")
-assert(calls[2].values[3] == before and calls[2].values[4] == 3,
+assert(calls[2].values[1] == before and calls[2].values[2] == 3,
   "first-page query binds before and limit-plus-one")
-assert(calls[2].sql:find("sort_at < $3::timestamptz", 1, true), "before predicate is exclusive")
+assert(calls[2].sql:find("sort_at < $1::timestamptz", 1, true), "before predicate is exclusive")
 
 response_rows = { late_row }
 local second_ok, second_page = invoke({ limit = "2", before = before, cursor = first_page.cursor })
 assert(second_ok, tostring(second_page))
 assert(#second_page.follows == 1 and second_page.follows[1].uri == late_row.uri)
-assert(calls[3].values[3] == before, "next page binds the unchanged before value")
-assert(calls[3].values[4] == rows[2].sort_timestamp and calls[3].values[5] == rows[2].uri,
+assert(calls[3].values[1] == before, "next page binds the unchanged before value")
+assert(calls[3].values[2] == rows[2].sort_timestamp and calls[3].values[3] == rows[2].uri,
   "next page binds the cursor timestamp and URI tuple")
-assert(calls[3].values[6] == 3, "next page keeps limit-plus-one lookahead")
-assert(calls[3].sql:find("sort_at < $3::timestamptz", 1, true))
-assert(calls[3].sql:find("(sort_at, uri) < ($4::timestamptz, $5)", 1, true),
+assert(calls[3].values[4] == 3, "next page keeps limit-plus-one lookahead")
+assert(calls[3].sql:find("sort_at < $1::timestamptz", 1, true))
+assert(calls[3].sql:find("(sort_at, uri) < ($2::timestamptz, $3)", 1, true),
   "cursor uses an exclusive descending keyset tuple")
 
 local calls_before_changed_bound = #calls

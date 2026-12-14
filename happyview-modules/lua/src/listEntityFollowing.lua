@@ -7,8 +7,7 @@ local function following_subject_filter(include_total)
   return function(values)
     local where = { record_uri_predicate("subject_uri") }
     if types then
-      values[#values + 1] = ENTITY_FOLLOW_COLLECTION
-      local collection = "$" .. #values
+      local collection = collection_literal(ENTITY_FOLLOW_COLLECTION)
       where[#where + 1] = "split_part(subject_uri, '/', 4) = " .. collection
       -- One current row per URI. Check only its type, not the follow's CID.
       local kind = "(SELECT target.record::jsonb->>'type' FROM " .. visible_records("target") ..

@@ -24,7 +24,7 @@ local function attachment_subject_filter(where, values, subjects)
 end
 
 local function query_attachments(filters, limit, cursor, direction)
-  local where, values = { "attachment.collection = $1" }, { ATTACHMENT_COLLECTION }
+  local where, values = { "attachment.collection = " .. collection_literal(ATTACHMENT_COLLECTION) }, {}
   if filters.authors then add_in(where, values, "attachment.did", filters.authors) end
   if filters.uris then add_in(where, values, "attachment.uri", filters.uris) end
   attachment_subject_filter(where, values, filters.subjects)

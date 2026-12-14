@@ -62,6 +62,7 @@
       "sourcePath": "../../lua/src/searchBadgeDefinitions.lua",
       "sharedSourcePaths": [
         "../../lua/shared/recordVisibility.lua",
+        "../../lua/shared/collectionLiteral.lua",
         "../../lua/shared/query.lua",
         "../../lua/shared/queryArray.lua",
         "../../lua/shared/didValidation.lua",
@@ -95,6 +96,7 @@
       "sourcePath": "../../lua/src/getBadgeAward.lua",
       "sharedSourcePaths": [
         "../../lua/shared/recordVisibility.lua",
+        "../../lua/shared/collectionLiteral.lua",
         "../../lua/shared/query.lua",
         "../../lua/shared/didValidation.lua",
         "../../lua/shared/recordIdentifier.lua",
@@ -115,6 +117,7 @@
       "sourcePath": "../../lua/src/listBadgeAwards.lua",
       "sharedSourcePaths": [
         "../../lua/shared/recordVisibility.lua",
+        "../../lua/shared/collectionLiteral.lua",
         "../../lua/shared/query.lua",
         "../../lua/shared/queryArray.lua",
         "../../lua/shared/queryFlag.lua",
@@ -147,6 +150,7 @@
       "sourcePath": "../../lua/src/getBadgeResponse.lua",
       "sharedSourcePaths": [
         "../../lua/shared/recordVisibility.lua",
+        "../../lua/shared/collectionLiteral.lua",
         "../../lua/shared/query.lua",
         "../../lua/shared/didValidation.lua",
         "../../lua/shared/recordIdentifier.lua",
@@ -166,6 +170,7 @@
       "sourcePath": "../../lua/src/listBadgeResponses.lua",
       "sharedSourcePaths": [
         "../../lua/shared/recordVisibility.lua",
+        "../../lua/shared/collectionLiteral.lua",
         "../../lua/shared/query.lua",
         "../../lua/shared/didValidation.lua",
         "../../lua/shared/recordIdentifier.lua",

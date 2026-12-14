@@ -32,7 +32,7 @@ local function acknowledgement_sort_expression()
 end
 
 local function acknowledgement_list_query(authors, subjects, limit, cursor, direction)
-  local where, values = { "acknowledgement.collection = $1" }, { ACKNOWLEDGEMENT }
+  local where, values = { "acknowledgement.collection = " .. collection_literal(ACKNOWLEDGEMENT) }, {}
   local uris = record_uri_values(params, ACKNOWLEDGEMENT)
   if uris then add_in(where, values, "acknowledgement.uri", uris) end
   if authors then add_in(where, values, "acknowledgement.did", authors) end

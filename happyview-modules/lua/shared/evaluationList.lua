@@ -31,7 +31,7 @@ local function evaluation_evaluator_match(values, dids)
 end
 
 local function evaluation_list_filters(authors, evaluators, subjects)
-  local where, values = { "evaluation.collection = $1" }, { EVALUATION }
+  local where, values = { "evaluation.collection = " .. collection_literal(EVALUATION) }, {}
   local uris = record_uri_values(params, EVALUATION)
   if uris then add_in(where, values, "evaluation.uri", uris) end
   if authors then add_in(where, values, "evaluation.did", authors) end

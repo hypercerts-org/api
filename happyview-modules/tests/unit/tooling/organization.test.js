@@ -176,14 +176,15 @@ db = {
   raw = function(sql, values)
     calls[#calls + 1] = { sql = sql, values = values }
     local kind = 'organization'
-    if values[1] == '${profileCollection}' then kind = 'profile'
-    elseif values[1] == '${locationCollection}' then kind = 'location'
+    local collection = sql:match("WHERE collection = '([^']+)'")
+    if collection == '${profileCollection}' then kind = 'profile'
+    elseif collection == '${locationCollection}' then kind = 'location'
     elseif sql:find('ORDER BY', 1, true) then kind = 'page' end
     if ${JSON.stringify(failOn ?? "")} == kind then error('fixture database failure') end
     local rows = TABLES[TABLE_OF[kind]] or {}
     if kind == 'page' then return rows end
     local wanted = {}
-    for index = 2, #values do wanted[values[index]] = true end
+    for index = 1, #values do wanted[values[index]] = true end
     local matched = {}
     for _, row in ipairs(rows) do
       if wanted[kind == 'location' and row.uri or row.did] then matched[#matched + 1] = row end
@@ -399,7 +400,7 @@ test("getOrganizations validates 1..100 actor occurrences before querying", () =
     assertions: `
 assert(#result.organizations == 100)
 assert(result.organizations[100].actor == '${actor}')
-assert(#calls[1].values == 2, 'duplicate occurrences are looked up once')
+assert(#calls[1].values == 1, 'duplicate occurrences are looked up once')
 `,
   });
 
@@ -410,7 +411,7 @@ assert(#calls[1].values == 2, 'duplicate occurrences are looked up once')
     assertions: `
 assert(#result.organizations == 1 and result.organizations[1].actor == '${broadDid}')
 assert(result.organizations[1].organization == NULL)
-assert(calls[1].values[2] == '${broadDid}', 'the DID is bound verbatim')
+assert(calls[1].values[1] == '${broadDid}', 'the DID is bound verbatim')
 `,
   });
 });
@@ -453,14 +454,14 @@ test("listOrganizations sorts both tuple fields, filters before pagination, and 
 assert(#result.actors == 1 and result.actors[1].did == '${actor}')
 assert(result.actors[1].profile.record.displayName == 'Forest Alliance')
 assert(result.actors[1].organization.uri == '${first.uri}' and result.actors[1].organization.record.visibility == 'unlisted')
-assert(calls[1].values[1] == '${organizationCollection}')
+assert(calls[1].sql:find("organization.collection = '${organizationCollection}'", 1, true))
 assert(calls[1].sql:find("organization.rkey = 'self'", 1, true))
 assert(calls[1].sql:find('organizationType', 1, true) and calls[1].sql:find('visibility', 1, true))
 assert(calls[1].sql:find("organization.record::jsonb->'createdAt'", 1, true))
 assert(calls[1].sql:find('COALESCE(organization.indexed_at::timestamptz, organization.created_at::timestamptz)', 1, true))
 assert(not calls[1].sql:find('organization.did IN', 1, true), 'list has no actor request filter')
 assert(calls[1].sql:find('ORDER BY sorted.sort_at ASC, organization.uri ASC', 1, true))
-assert(calls[1].values[2] == 'nonprofit' and calls[1].values[3] == 'community' and calls[1].values[4] == 'unlisted')
+assert(calls[1].values[1] == 'nonprofit' and calls[1].values[2] == 'community' and calls[1].values[3] == 'unlisted')
 assert(calls[1].values[#calls[1].values] == 2)
 local cursorJson = result.cursor:gsub('..', function(pair) return string.char(tonumber(pair, 16)) end)
 local token = json.decode(cursorJson)
@@ -498,7 +499,7 @@ assert(result.actors[2].organization.record.visibility == nil and result.actors[
 assert(not calls[1].sql:find('visibility', 1, true))
 assert(calls[1].sql:find('indexed_at', 1, true) and calls[1].sql:find('created_at', 1, true))
 assert(calls[1].sql:find('ORDER BY sorted.sort_at DESC, organization.uri DESC', 1, true))
-assert(calls[1].values[2] == 26)
+assert(calls[1].values[1] == 26)
 `,
   });
 });
@@ -527,9 +528,10 @@ assert(calls[1].sql:find('strpos(lower', 1, true), 'literal substring SQL')
 assert(calls[1].sql:find("organization.record::jsonb->>'legalName'", 1, true), 'legalName predicate')
 assert(calls[1].sql:find(') > 0 OR EXISTS (SELECT 1', 1, true) and calls[1].sql:find('profile.did = organization.did', 1, true), 'profile alternative predicate')
 assert(not calls[1].sql:find('Forest', 1, true), 'search text must be a bound SQL value')
-assert(calls[1].sql:find('organization.did IN ($2)', 1, true), 'search retains its actors filter')
-assert(calls[1].values[2] == '${actor}' and calls[1].values[3] == 'nonprofit' and calls[1].values[4] == 'Forest %_ Restoration', table.concat(calls[1].values, '|'))
-assert(calls[1].values[5] == '${profileCollection}', table.concat(calls[1].values, '|'))
+assert(calls[1].sql:find('organization.did IN ($1)', 1, true), 'search retains its actors filter')
+assert(calls[1].values[1] == '${actor}' and calls[1].values[2] == 'nonprofit' and calls[1].values[3] == 'Forest %_ Restoration', table.concat(calls[1].values, '|'))
+assert(calls[1].sql:find("WHERE profile.collection = '${profileCollection}'", 1, true), calls[1].sql)
+assert(#calls[1].values == 4, table.concat(calls[1].values, '|'))
 assert(result.actors[1].profile.record.displayName == 'Forest %_ Restoration', 'profile hydrated')
 `,
   });
@@ -550,9 +552,9 @@ test("organization listing cursors are direction-bound and use a strict keyset p
 assert(#result.actors == 1 and result.cursor == nil)
 assert(calls[1].sql:find('(sorted.sort_at, organization.uri) <', 1, true))
 assert(calls[1].sql:find('ORDER BY sorted.sort_at DESC, organization.uri DESC', 1, true))
-assert(calls[1].values[2] == '2025-01-02T03:04:05.000000Z')
-assert(calls[1].values[3] == 'at://${actor}/${organizationCollection}/self')
-assert(calls[1].values[4] == 2)
+assert(calls[1].values[1] == '2025-01-02T03:04:05.000000Z')
+assert(calls[1].values[2] == 'at://${actor}/${organizationCollection}/self')
+assert(calls[1].values[3] == 2)
 `,
   });
   runLua({
@@ -576,7 +578,7 @@ test("organization filter occurrence limits apply before duplicate removal", () 
     assertions: `
 assert(#result.actors == 1)
 assert(not calls[1].sql:find('organization.did IN', 1, true))
-assert(calls[1].values[1] == '${organizationCollection}' and calls[1].values[2] == 'nonprofit' and calls[1].values[3] == 26)
+assert(calls[1].sql:find("collection = '${organizationCollection}'", 1, true) and calls[1].values[1] == 'nonprofit' and calls[1].values[2] == 26)
 `,
   });
 });
@@ -731,7 +733,7 @@ test("organization views return an explicit null location without querying when 
 assert(result.actor.location == NULL, '${name}: location must be explicit null')
 assert(result.actor.location ~= nil, '${name}: location must be present')
 for _, call in ipairs(calls) do
-  assert(call.values[1] ~= '${locationCollection}', '${name}: no location query for a reference that cannot be a location record')
+  assert(not call.sql:find("collection = '${locationCollection}'", 1, true), '${name}: no location query for a reference that cannot be a location record')
 end
 `,
     });
@@ -786,7 +788,7 @@ assert(primary(4).uri == '${own.uri}' and primary(4).record.name == 'Own', 'thir
 assert(primary(5).uri == '${shared.uri}', 'repeated occurrence')
 local locationCalls = 0
 for _, call in ipairs(calls) do
-  if call.values[1] == '${locationCollection}' then locationCalls = locationCalls + 1 end
+  if call.sql:find("collection = '${locationCollection}'", 1, true) then locationCalls = locationCalls + 1 end
 end
 assert(locationCalls == 1, 'one batched location lookup')
 `,
@@ -901,8 +903,8 @@ assert(missing.organization.uri == '${otherOrg.uri}' and missing.location == NUL
 assert(unknown.profile == NULL and unknown.organization == NULL and unknown.location == NULL)
 local bound = 0
 for _, call in ipairs(calls) do
-  if call.values[1] == '${profileCollection}' or call.values[1] == '${organizationCollection}' then
-    assert(#call.values == 5, 'each DID is bound once')
+  if call.sql:find("WHERE collection = '${profileCollection}'", 1, true) or call.sql:find("WHERE collection = '${organizationCollection}'", 1, true) then
+    assert(#call.values == 4, 'each DID is bound once')
     bound = bound + 1
   end
 end
@@ -922,7 +924,7 @@ test("getActors accepts one bare occurrence or exactly 100 repeated occurrences"
       assertions: `
 assert(#result.actors == ${count})
 assert(result.actors[${count}].did == '${actor}')
-assert(#calls[1].values == 2, 'repeated occurrences are looked up once')
+assert(#calls[1].values == 1, 'repeated occurrences are looked up once')
 `,
     });
   }

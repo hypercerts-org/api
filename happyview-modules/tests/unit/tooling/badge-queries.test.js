@@ -210,7 +210,7 @@ assert(has(calls[1].values, '100% GOLD'))
 assert(has(calls[1].values, '${issuer}') and has(calls[1].values, 'certification'))
 assert(has(calls[1].values, 2), 'the query fetches one lookahead row')
 assert(sql:find('ORDER BY sorted.sort_at ASC, uri ASC', 1, true))
-assert(calls[2].values[1] == '${profileCollection}' and calls[3].values[1] == '${organizationCollection}')
+assert(calls[2].sql:find("collection = '${profileCollection}'", 1, true) and calls[3].sql:find("collection = '${organizationCollection}'", 1, true))
 `,
   });
 });
@@ -695,7 +695,7 @@ assert(result.badgeResponse.record.response == 'deferred' and result.badgeRespon
 assert(result.badgeResponse.record.badgeAward.uri == '${awardUri}')
 assert(result.badgeResponse.record.badgeAward.cid == 'bafy-award-v1')
 assert(result.badgeResponse.badgeAward == nil, 'the award is not expanded')
-assert(calls[1].values[1] == '${responseCollection}' and calls[1].values[2] == '${responseUri}')
+assert(calls[1].sql:find("collection = '${responseCollection}'", 1, true) and calls[1].values[1] == '${responseUri}')
 `,
   });
 });
@@ -1020,7 +1020,7 @@ local next_page = handle()
 assert(#next_page.badgeDefinitions == 0)
 local cursor_sql = calls[4].sql
 assert(cursor_sql:find('(sorted.sort_at, uri) <', 1, true))
-assert(calls[4].values[3] == '${fallbackTimestamp}' and calls[4].values[4] == '${first.uri}')
+assert(calls[4].values[2] == '${fallbackTimestamp}' and calls[4].values[3] == '${first.uri}')
 `,
   });
 });

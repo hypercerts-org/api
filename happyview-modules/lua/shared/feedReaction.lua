@@ -21,12 +21,12 @@ local function feed_reaction_query(reaction, sql, values)
 end
 
 local function feed_reaction_query_page(reaction, mode, identity, limit, cursor, direction)
-  local filters, values = { "collection = $1" }, { reaction.collection, identity }
+  local filters, values = { "collection = " .. collection_literal(reaction.collection) }, { identity }
   if mode == "subject" then
     -- Subject identity is the AT-URI only; a newer CID must not split one reaction relationship.
-    filters[#filters + 1] = "record::jsonb->'subject'->>'uri' = $2"
+    filters[#filters + 1] = "record::jsonb->'subject'->>'uri' = $1"
   else
-    filters[#filters + 1] = "did = $2"
+    filters[#filters + 1] = "did = $1"
   end
 
   local cursor_filter = ""

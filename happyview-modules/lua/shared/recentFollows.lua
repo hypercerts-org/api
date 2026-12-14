@@ -70,7 +70,7 @@ local function recent_follows_response()
   local cursor = recent_cursor_decode(scalar(request_params, "cursor"), before)
 
   local predicates = { "sort_at IS NOT NULL" }
-  local values = { ACCOUNT_FOLLOW, ENTITY_FOLLOW }
+  local values = {}
   if before then
     values[#values + 1] = before
     predicates[#predicates + 1] = "sort_at < $" .. #values .. "::timestamptz"
@@ -84,9 +84,10 @@ local function recent_follows_response()
   end
   values[#values + 1] = limit + 1
 
+  local account_follow = collection_literal(ACCOUNT_FOLLOW)
   local sql = "WITH candidates AS (SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record, sorted.sort_at " ..
     "FROM " .. visible_records() .. " CROSS JOIN LATERAL (SELECT " .. recent_created_at_sort_key() .. " AS sort_at) AS sorted " ..
-    "WHERE collection IN ($1, $2) AND cid <> '' AND (collection <> $1 OR " .. account_follow_filter_sql() .. ")), page AS (SELECT uri, did, cid, indexed_at, record, sort_at FROM candidates WHERE " ..
+    "WHERE collection IN (" .. account_follow .. ", " .. collection_literal(ENTITY_FOLLOW) .. ") AND cid <> '' AND (collection <> " .. account_follow .. " OR " .. account_follow_filter_sql() .. ")), page AS (SELECT uri, did, cid, indexed_at, record, sort_at FROM candidates WHERE " ..
     table.concat(predicates, " AND ") .. " ORDER BY sort_at DESC, uri DESC LIMIT $" .. #values .. ") " ..
     "SELECT uri, did, cid, indexed_at, record, to_char(sort_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS sort_timestamp " ..
     "FROM page ORDER BY sort_at DESC, uri DESC"

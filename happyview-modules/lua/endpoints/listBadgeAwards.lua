@@ -21,6 +21,19 @@ local function visible_records(alias, joiner)
   return "(SELECT r.* FROM happyview_records AS r WHERE NOT EXISTS (SELECT 1 FROM hc_validation.invalid_records AS i WHERE i.uri = r.uri AND i.cid = r.cid AND i.collection = r.collection)) AS " .. name
 end
 
+-- A handler's fixed collection name as an SQL string literal. PostgreSQL can
+-- only use a partial index (`WHERE collection = '...'`) when the query shows
+-- the name: behind a bound parameter, a reused generic plan cannot prove the
+-- index applies and silently skips it. Pass only constants from handler code,
+-- never request input, which stays bound. The name may contain only NSID
+-- characters, so it can never end the quoted literal.
+local function collection_literal(collection)
+  if type(collection) ~= "string" or not collection:match("^%a[%w%.%-]*$") then
+    error("collection_literal: not a fixed collection name", 0)
+  end
+  return "'" .. collection .. "'"
+end
+
 local function invalid(message)
   error("InvalidRequest: " .. message, 0)
 end
@@ -354,12 +367,12 @@ local function hydrate_actor_views(actors, run_query, view)
   end
   local profiles, organizations = {}, {}
   local function load(collection, target)
-    local params, marks = { collection }, {}
+    local params, marks = {}, {}
     for _, did in ipairs(dids) do
       params[#params + 1] = did
       marks[#marks + 1] = "$" .. #params
     end
-    local rows = run_query("SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record FROM " .. visible_records() .. " WHERE collection = $1 AND rkey = 'self' AND did IN (" .. table.concat(marks, ",") .. ")", params)
+    local rows = run_query("SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record FROM " .. visible_records() .. " WHERE collection = " .. collection_literal(collection) .. " AND rkey = 'self' AND did IN (" .. table.concat(marks, ",") .. ")", params)
     for _, row in ipairs(rows) do target[row.did] = row end
   end
   load(PROFILE, profiles)
@@ -545,8 +558,7 @@ end
 
 local function list_badge_awards(authors, badge_uris, badge_types, subjects, responses, limit, cursor, direction,
   include_total)
-  -- Keep the fixed collection literal so generic plans can use its partial indexes.
-  local where, values = { "award.collection = '" .. AWARD .. "'" }, {}
+  local where, values = { "award.collection = " .. collection_literal(AWARD) }, {}
   local uris = record_uri_values(params, AWARD)
   if uris then add_in(where, values, "award.uri", uris) end
   add_filter(where, values, "award.did", authors)
@@ -593,7 +605,7 @@ local function list_badge_awards(authors, badge_uris, badge_types, subjects, res
     "recipient_response.indexed_at::text AS recipient_response_indexed_at, " ..
     "recipient_response.did AS recipient_response_did, recipient_response.record::text AS recipient_response_record " ..
     "FROM " .. visible_records("award") .. " CROSS JOIN LATERAL (SELECT " .. created_at_sort("award") .. " AS sort_at) sorted " ..
-    "LEFT JOIN " .. visible_records("badge") .. " ON badge.collection = '" .. DEFINITION .. "' " ..
+    "LEFT JOIN " .. visible_records("badge") .. " ON badge.collection = " .. collection_literal(DEFINITION) .. " " ..
     "AND badge.uri = award.record::jsonb->'badge'->>'uri' " ..
     "AND badge.cid = award.record::jsonb->'badge'->>'cid' " ..
     badge_award_recipient_response_join() .. " " ..

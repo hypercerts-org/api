@@ -22,7 +22,7 @@ local function add_unlisted_organization_filter(where, did_column)
 end
 
 local function query_profiles(filters, limit, cursor, direction, include_total)
-  local where, values = { "collection = $1", "rkey = 'self'" }, { PROFILE }
+  local where, values = { "collection = " .. collection_literal(PROFILE), "rkey = 'self'" }, {}
   if filters.actors then add_in(where, values, "did", filters.actors) end
   -- Without an alias, filters apply to happyview_records on every query path.
   add_organization_record_filter(where, filters.hasOrganizationRecord, "happyview_records.did")

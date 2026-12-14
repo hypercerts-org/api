@@ -21,6 +21,19 @@ local function visible_records(alias, joiner)
   return "(SELECT r.* FROM happyview_records AS r WHERE NOT EXISTS (SELECT 1 FROM hc_validation.invalid_records AS i WHERE i.uri = r.uri AND i.cid = r.cid AND i.collection = r.collection)) AS " .. name
 end
 
+-- A handler's fixed collection name as an SQL string literal. PostgreSQL can
+-- only use a partial index (`WHERE collection = '...'`) when the query shows
+-- the name: behind a bound parameter, a reused generic plan cannot prove the
+-- index applies and silently skips it. Pass only constants from handler code,
+-- never request input, which stays bound. The name may contain only NSID
+-- characters, so it can never end the quoted literal.
+local function collection_literal(collection)
+  if type(collection) ~= "string" or not collection:match("^%a[%w%.%-]*$") then
+    error("collection_literal: not a fixed collection name", 0)
+  end
+  return "'" .. collection .. "'"
+end
+
 local function valid_did(value)
   if type(value) ~= "string" or #value > 2048 then return false end
   local method, specific = value:match("^did:([a-z]+):(.+)$")
@@ -280,12 +293,12 @@ local function hydrate_actor_views(actors, run_query, view)
   end
   local profiles, organizations = {}, {}
   local function load(collection, target)
-    local params, marks = { collection }, {}
+    local params, marks = {}, {}
     for _, did in ipairs(dids) do
       params[#params + 1] = did
       marks[#marks + 1] = "$" .. #params
     end
-    local rows = run_query("SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record FROM " .. visible_records() .. " WHERE collection = $1 AND rkey = 'self' AND did IN (" .. table.concat(marks, ",") .. ")", params)
+    local rows = run_query("SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record FROM " .. visible_records() .. " WHERE collection = " .. collection_literal(collection) .. " AND rkey = 'self' AND did IN (" .. table.concat(marks, ",") .. ")", params)
     for _, row in ipairs(rows) do target[row.did] = row end
   end
   load(PROFILE, profiles)
@@ -319,14 +332,14 @@ local function hydrate_actor_locations(actors, run_query)
   end
   if #uris == 0 then return end
 
-  local values, marks = { LOCATION }, {}
+  local values, marks = {}, {}
   for _, uri in ipairs(uris) do
     values[#values + 1] = uri
     marks[#marks + 1] = "$" .. #values
   end
   local rows = run_query(
     "SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record " ..
-      "FROM " .. visible_records() .. " WHERE collection = $1 AND uri IN (" .. table.concat(marks, ", ") .. ")",
+      "FROM " .. visible_records() .. " WHERE collection = " .. collection_literal(LOCATION) .. " AND uri IN (" .. table.concat(marks, ", ") .. ")",
     values)
   local locations = {}
   for _, row in ipairs(rows) do locations[row.uri] = row end
@@ -603,7 +616,7 @@ local function add_organization_types(where, values, organization_types)
 end
 
 local function query_organizations(filters, limit, cursor, direction, include_total)
-  local where, values = { "organization.collection = $1", "organization.rkey = 'self'" }, { ORGANIZATION }
+  local where, values = { "organization.collection = " .. collection_literal(ORGANIZATION), "organization.rkey = 'self'" }, {}
   if filters.actors then add_in(where, values, "organization.did", filters.actors) end
   add_organization_types(where, values, filters.organizationTypes)
   if filters.visibility ~= nil then
@@ -617,8 +630,7 @@ local function query_organizations(filters, limit, cursor, direction, include_to
   if search then
     values[#values + 1] = search
     local search_parameter = "$" .. #values
-    values[#values + 1] = PROFILE
-    local profile_collection = "$" .. #values
+    local profile_collection = collection_literal(PROFILE)
     where[#where + 1] = "(strpos(lower(COALESCE(organization.record::jsonb->>'legalName', '')), lower(" ..
       search_parameter .. ")) > 0 OR EXISTS (SELECT 1 FROM " .. visible_records("profile") .. " " ..
       "WHERE profile.collection = " .. profile_collection .. " AND profile.did = organization.did " ..

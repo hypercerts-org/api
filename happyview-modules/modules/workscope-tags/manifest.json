@@ -17,6 +17,7 @@
       "sourcePath": "../../lua/src/getWorkscopeTag.lua",
       "sharedSourcePaths": [
         "../../lua/shared/recordVisibility.lua",
+        "../../lua/shared/collectionLiteral.lua",
         "../../lua/shared/didValidation.lua",
         "../../lua/shared/query.lua",
         "../../lua/shared/recordIdentifier.lua",
@@ -47,6 +48,7 @@
       "sourcePath": "../../lua/src/listWorkscopeTags.lua",
       "sharedSourcePaths": [
         "../../lua/shared/recordVisibility.lua",
+        "../../lua/shared/collectionLiteral.lua",
         "../../lua/shared/didValidation.lua",
         "../../lua/shared/query.lua",
         "../../lua/shared/queryArray.lua",

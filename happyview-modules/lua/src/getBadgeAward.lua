@@ -16,7 +16,6 @@ local function query(sql, values)
 end
 
 local function get_badge_award(uri)
-  -- Keep the fixed collections literal so generic plans can use their partial indexes.
   local sql = "SELECT award.uri, award.did, award.cid, award.indexed_at::text AS indexed_at, " ..
     "award.record::text AS record, badge.uri AS badge_uri, badge.cid AS badge_cid, " ..
     "badge.indexed_at::text AS badge_indexed_at, badge.did AS badge_did, badge.record::text AS badge_record, " ..
@@ -24,11 +23,11 @@ local function get_badge_award(uri)
     "recipient_response.indexed_at::text AS recipient_response_indexed_at, " ..
     "recipient_response.did AS recipient_response_did, recipient_response.record::text AS recipient_response_record " ..
     "FROM " .. visible_records("award") .. " " ..
-    "LEFT JOIN " .. visible_records("badge") .. " ON badge.collection = '" .. DEFINITION .. "' " ..
+    "LEFT JOIN " .. visible_records("badge") .. " ON badge.collection = " .. collection_literal(DEFINITION) .. " " ..
     "AND badge.uri = award.record::jsonb->'badge'->>'uri' " ..
     "AND badge.cid = award.record::jsonb->'badge'->>'cid' " ..
     badge_award_recipient_response_join() .. " " ..
-    "WHERE award.collection = '" .. AWARD .. "' AND award.uri = $1 LIMIT 1"
+    "WHERE award.collection = " .. collection_literal(AWARD) .. " AND award.uri = $1 LIMIT 1"
   local rows = query(sql, { uri })
   if #rows == 0 then error("RecordNotFound: badge award is not indexed", 0) end
 

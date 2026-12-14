@@ -33,7 +33,7 @@ end
 local function collection_items_load_by_uri(collection, uris)
   local rows_by_uri = {}
   for first = 1, #uris, 300 do
-    local values, placeholders = { collection }, {}
+    local values, placeholders = {}, {}
     local last = math.min(first + 299, #uris)
     for index = first, last do
       values[#values + 1] = uris[index]
@@ -41,7 +41,7 @@ local function collection_items_load_by_uri(collection, uris)
     end
     local rows = collection_items_query(
       "SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record " ..
-        "FROM " .. visible_records() .. " WHERE collection = $1 AND uri IN (" .. table.concat(placeholders, ", ") .. ")",
+        "FROM " .. visible_records() .. " WHERE collection = " .. collection_literal(collection) .. " AND uri IN (" .. table.concat(placeholders, ", ") .. ")",
       values)
     for _, row in ipairs(rows) do
       rows_by_uri[row.uri] = row
@@ -133,8 +133,8 @@ local function collection_items_response()
 
   local collection_rows = collection_items_query(
     "SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record " ..
-      "FROM " .. visible_records() .. " WHERE collection = $1 AND uri = $2 LIMIT 1",
-    { ITEM_COLLECTION, collection_uri })
+      "FROM " .. visible_records() .. " WHERE collection = " .. collection_literal(ITEM_COLLECTION) .. " AND uri = $1 LIMIT 1",
+    { collection_uri })
   if #collection_rows == 0 then error("RecordNotFound: collection record is not indexed", 0) end
 
   local record = json.decode(collection_rows[1].record)

@@ -20,7 +20,7 @@ end
 
 local function query_locations(filters, limit, cursor, direction, include_total)
   if db.backend() ~= "postgres" then error("LocationQueryFailed: location API requires PostgreSQL", 0) end
-  local where, binds = { "collection = $1" }, { COLLECTION }
+  local where, binds = { "collection = " .. collection_literal(COLLECTION) }, {}
   add_optional_in(where, binds, "did", filters.authors)
   add_optional_in(where, binds, "uri", filters.uris)
   add_optional_in(where, binds, "(record::jsonb)->>'locationType'", filters.locationTypes)

@@ -38,7 +38,7 @@ local function add_organization_types(where, values, organization_types)
 end
 
 local function query_organizations(filters, limit, cursor, direction, include_total)
-  local where, values = { "organization.collection = $1", "organization.rkey = 'self'" }, { ORGANIZATION }
+  local where, values = { "organization.collection = " .. collection_literal(ORGANIZATION), "organization.rkey = 'self'" }, {}
   if filters.actors then add_in(where, values, "organization.did", filters.actors) end
   add_organization_types(where, values, filters.organizationTypes)
   if filters.visibility ~= nil then
@@ -52,8 +52,7 @@ local function query_organizations(filters, limit, cursor, direction, include_to
   if search then
     values[#values + 1] = search
     local search_parameter = "$" .. #values
-    values[#values + 1] = PROFILE
-    local profile_collection = "$" .. #values
+    local profile_collection = collection_literal(PROFILE)
     where[#where + 1] = "(strpos(lower(COALESCE(organization.record::jsonb->>'legalName', '')), lower(" ..
       search_parameter .. ")) > 0 OR EXISTS (SELECT 1 FROM " .. visible_records("profile") .. " " ..
       "WHERE profile.collection = " .. profile_collection .. " AND profile.did = organization.did " ..

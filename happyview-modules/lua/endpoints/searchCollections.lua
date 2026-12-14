@@ -21,6 +21,19 @@ local function visible_records(alias, joiner)
   return "(SELECT r.* FROM happyview_records AS r WHERE NOT EXISTS (SELECT 1 FROM hc_validation.invalid_records AS i WHERE i.uri = r.uri AND i.cid = r.cid AND i.collection = r.collection)) AS " .. name
 end
 
+-- A handler's fixed collection name as an SQL string literal. PostgreSQL can
+-- only use a partial index (`WHERE collection = '...'`) when the query shows
+-- the name: behind a bound parameter, a reused generic plan cannot prove the
+-- index applies and silently skips it. Pass only constants from handler code,
+-- never request input, which stays bound. The name may contain only NSID
+-- characters, so it can never end the quoted literal.
+local function collection_literal(collection)
+  if type(collection) ~= "string" or not collection:match("^%a[%w%.%-]*$") then
+    error("collection_literal: not a fixed collection name", 0)
+  end
+  return "'" .. collection .. "'"
+end
+
 local function valid_did(value)
   if type(value) ~= "string" or #value > 2048 then return false end
   local method, specific = value:match("^did:([a-z]+):(.+)$")
@@ -101,14 +114,14 @@ end
 
 local function collection_projection_load_actor_records(collection, dids)
   if #dids == 0 then return {} end
-  local values, placeholders = { collection }, {}
+  local values, placeholders = {}, {}
   for _, did in ipairs(dids) do
     values[#values + 1] = did
     placeholders[#placeholders + 1] = "$" .. #values
   end
   local rows = collection_projection_query(
     "SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record " ..
-      "FROM " .. visible_records() .. " WHERE collection = $1 AND rkey = 'self' AND did IN (" .. table.concat(placeholders, ", ") .. ")",
+      "FROM " .. visible_records() .. " WHERE collection = " .. collection_literal(collection) .. " AND rkey = 'self' AND did IN (" .. table.concat(placeholders, ", ") .. ")",
     values)
   local by_did = {}
   for _, row in ipairs(rows) do by_did[row.did] = row end
@@ -119,7 +132,7 @@ end
 local function collection_projection_load_by_uri(collection, uris)
   local rows_by_uri = {}
   for first = 1, #uris, 300 do
-    local values, placeholders = { collection }, {}
+    local values, placeholders = {}, {}
     local last = math.min(first + 299, #uris)
     for index = first, last do
       values[#values + 1] = uris[index]
@@ -127,7 +140,7 @@ local function collection_projection_load_by_uri(collection, uris)
     end
     local rows = collection_projection_query(
       "SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record " ..
-        "FROM " .. visible_records() .. " WHERE collection = $1 AND uri IN (" .. table.concat(placeholders, ", ") .. ")",
+        "FROM " .. visible_records() .. " WHERE collection = " .. collection_literal(collection) .. " AND uri IN (" .. table.concat(placeholders, ", ") .. ")",
       values)
     for _, row in ipairs(rows) do
       rows_by_uri[row.uri] = row
@@ -647,7 +660,7 @@ local function collection_bind_values(values, items)
 end
 
 local function collection_list_filters(filters, search)
-  local where, values = { "collection.collection = $1" }, { COLLECTION }
+  local where, values = { "collection.collection = " .. collection_literal(COLLECTION) }, {}
 
   if filters.authors then add_in(where, values, "collection.did", filters.authors) end
   add_organization_record_filter(where, filters.hasOrganizationRecord, "collection.did")

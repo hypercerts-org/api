@@ -21,6 +21,19 @@ local function visible_records(alias, joiner)
   return "(SELECT r.* FROM happyview_records AS r WHERE NOT EXISTS (SELECT 1 FROM hc_validation.invalid_records AS i WHERE i.uri = r.uri AND i.cid = r.cid AND i.collection = r.collection)) AS " .. name
 end
 
+-- A handler's fixed collection name as an SQL string literal. PostgreSQL can
+-- only use a partial index (`WHERE collection = '...'`) when the query shows
+-- the name: behind a bound parameter, a reused generic plan cannot prove the
+-- index applies and silently skips it. Pass only constants from handler code,
+-- never request input, which stays bound. The name may contain only NSID
+-- characters, so it can never end the quoted literal.
+local function collection_literal(collection)
+  if type(collection) ~= "string" or not collection:match("^%a[%w%.%-]*$") then
+    error("collection_literal: not a fixed collection name", 0)
+  end
+  return "'" .. collection .. "'"
+end
+
 local function valid_did(value)
   if type(value) ~= "string" or #value > 2048 then return false end
   local method, specific = value:match("^did:([a-z]+):(.+)$")
@@ -277,7 +290,7 @@ local function recent_follows_response()
   local cursor = recent_cursor_decode(scalar(request_params, "cursor"), before)
 
   local predicates = { "sort_at IS NOT NULL" }
-  local values = { ACCOUNT_FOLLOW, ENTITY_FOLLOW }
+  local values = {}
   if before then
     values[#values + 1] = before
     predicates[#predicates + 1] = "sort_at < $" .. #values .. "::timestamptz"
@@ -291,9 +304,10 @@ local function recent_follows_response()
   end
   values[#values + 1] = limit + 1
 
+  local account_follow = collection_literal(ACCOUNT_FOLLOW)
   local sql = "WITH candidates AS (SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record, sorted.sort_at " ..
     "FROM " .. visible_records() .. " CROSS JOIN LATERAL (SELECT " .. recent_created_at_sort_key() .. " AS sort_at) AS sorted " ..
-    "WHERE collection IN ($1, $2) AND cid <> '' AND (collection <> $1 OR " .. account_follow_filter_sql() .. ")), page AS (SELECT uri, did, cid, indexed_at, record, sort_at FROM candidates WHERE " ..
+    "WHERE collection IN (" .. account_follow .. ", " .. collection_literal(ENTITY_FOLLOW) .. ") AND cid <> '' AND (collection <> " .. account_follow .. " OR " .. account_follow_filter_sql() .. ")), page AS (SELECT uri, did, cid, indexed_at, record, sort_at FROM candidates WHERE " ..
     table.concat(predicates, " AND ") .. " ORDER BY sort_at DESC, uri DESC LIMIT $" .. #values .. ") " ..
     "SELECT uri, did, cid, indexed_at, record, to_char(sort_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS sort_timestamp " ..
     "FROM page ORDER BY sort_at DESC, uri DESC"

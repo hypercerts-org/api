@@ -134,8 +134,7 @@ end
 
 local function list_badge_awards(authors, badge_uris, badge_types, subjects, responses, limit, cursor, direction,
   include_total)
-  -- Keep the fixed collection literal so generic plans can use its partial indexes.
-  local where, values = { "award.collection = '" .. AWARD .. "'" }, {}
+  local where, values = { "award.collection = " .. collection_literal(AWARD) }, {}
   local uris = record_uri_values(params, AWARD)
   if uris then add_in(where, values, "award.uri", uris) end
   add_filter(where, values, "award.did", authors)
@@ -182,7 +181,7 @@ local function list_badge_awards(authors, badge_uris, badge_types, subjects, res
     "recipient_response.indexed_at::text AS recipient_response_indexed_at, " ..
     "recipient_response.did AS recipient_response_did, recipient_response.record::text AS recipient_response_record " ..
     "FROM " .. visible_records("award") .. " CROSS JOIN LATERAL (SELECT " .. created_at_sort("award") .. " AS sort_at) sorted " ..
-    "LEFT JOIN " .. visible_records("badge") .. " ON badge.collection = '" .. DEFINITION .. "' " ..
+    "LEFT JOIN " .. visible_records("badge") .. " ON badge.collection = " .. collection_literal(DEFINITION) .. " " ..
     "AND badge.uri = award.record::jsonb->'badge'->>'uri' " ..
     "AND badge.cid = award.record::jsonb->'badge'->>'cid' " ..
     badge_award_recipient_response_join() .. " " ..

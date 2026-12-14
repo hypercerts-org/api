@@ -21,6 +21,19 @@ local function visible_records(alias, joiner)
   return "(SELECT r.* FROM happyview_records AS r WHERE NOT EXISTS (SELECT 1 FROM hc_validation.invalid_records AS i WHERE i.uri = r.uri AND i.cid = r.cid AND i.collection = r.collection)) AS " .. name
 end
 
+-- A handler's fixed collection name as an SQL string literal. PostgreSQL can
+-- only use a partial index (`WHERE collection = '...'`) when the query shows
+-- the name: behind a bound parameter, a reused generic plan cannot prove the
+-- index applies and silently skips it. Pass only constants from handler code,
+-- never request input, which stays bound. The name may contain only NSID
+-- characters, so it can never end the quoted literal.
+local function collection_literal(collection)
+  if type(collection) ~= "string" or not collection:match("^%a[%w%.%-]*$") then
+    error("collection_literal: not a fixed collection name", 0)
+  end
+  return "'" .. collection .. "'"
+end
+
 local function valid_did(value)
   if type(value) ~= "string" or #value > 2048 then return false end
   local method, specific = value:match("^did:([a-z]+):(.+)$")
@@ -324,7 +337,7 @@ end
 local function activity_projection_load_contributor_information(uris)
   local rows_by_uri = {}
   for first = 1, #uris, 500 do
-    local values, placeholders = { ACTIVITY_PROJECTION_CONTRIBUTOR_INFORMATION }, {}
+    local values, placeholders = {}, {}
     local last = math.min(first + 499, #uris)
     for index = first, last do
       values[#values + 1] = uris[index]
@@ -332,7 +345,7 @@ local function activity_projection_load_contributor_information(uris)
     end
     local rows = activity_projection_query(
       "SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record " ..
-        "FROM " .. visible_records() .. " WHERE collection = $1 AND uri IN (" .. table.concat(placeholders, ", ") .. ")",
+        "FROM " .. visible_records() .. " WHERE collection = " .. collection_literal(ACTIVITY_PROJECTION_CONTRIBUTOR_INFORMATION) .. " AND uri IN (" .. table.concat(placeholders, ", ") .. ")",
       values)
     for _, row in ipairs(rows) do
       rows_by_uri[row.uri] = row
@@ -344,7 +357,7 @@ end
 local function activity_projection_load_actor_records(collection, dids)
   local by_did = {}
   for first = 1, #dids, 500 do
-    local values, placeholders = { collection }, {}
+    local values, placeholders = {}, {}
     local last = math.min(first + 499, #dids)
     for index = first, last do
       values[#values + 1] = dids[index]
@@ -352,7 +365,7 @@ local function activity_projection_load_actor_records(collection, dids)
     end
     local rows = activity_projection_query(
       "SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record " ..
-        "FROM " .. visible_records() .. " WHERE collection = $1 AND rkey = 'self' AND did IN (" .. table.concat(placeholders, ", ") .. ")",
+        "FROM " .. visible_records() .. " WHERE collection = " .. collection_literal(collection) .. " AND rkey = 'self' AND did IN (" .. table.concat(placeholders, ", ") .. ")",
       values)
     for _, row in ipairs(rows) do by_did[row.did] = row end
   end
@@ -508,14 +521,14 @@ end
 
 local function collection_projection_load_actor_records(collection, dids)
   if #dids == 0 then return {} end
-  local values, placeholders = { collection }, {}
+  local values, placeholders = {}, {}
   for _, did in ipairs(dids) do
     values[#values + 1] = did
     placeholders[#placeholders + 1] = "$" .. #values
   end
   local rows = collection_projection_query(
     "SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record " ..
-      "FROM " .. visible_records() .. " WHERE collection = $1 AND rkey = 'self' AND did IN (" .. table.concat(placeholders, ", ") .. ")",
+      "FROM " .. visible_records() .. " WHERE collection = " .. collection_literal(collection) .. " AND rkey = 'self' AND did IN (" .. table.concat(placeholders, ", ") .. ")",
     values)
   local by_did = {}
   for _, row in ipairs(rows) do by_did[row.did] = row end
@@ -526,7 +539,7 @@ end
 local function collection_projection_load_by_uri(collection, uris)
   local rows_by_uri = {}
   for first = 1, #uris, 300 do
-    local values, placeholders = { collection }, {}
+    local values, placeholders = {}, {}
     local last = math.min(first + 299, #uris)
     for index = first, last do
       values[#values + 1] = uris[index]
@@ -534,7 +547,7 @@ local function collection_projection_load_by_uri(collection, uris)
     end
     local rows = collection_projection_query(
       "SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record " ..
-        "FROM " .. visible_records() .. " WHERE collection = $1 AND uri IN (" .. table.concat(placeholders, ", ") .. ")",
+        "FROM " .. visible_records() .. " WHERE collection = " .. collection_literal(collection) .. " AND uri IN (" .. table.concat(placeholders, ", ") .. ")",
       values)
     for _, row in ipairs(rows) do
       rows_by_uri[row.uri] = row
@@ -655,14 +668,14 @@ end
 
 local function feature_projection_load_actor_records(collection, dids)
   if #dids == 0 then return {} end
-  local values, placeholders = { collection }, {}
+  local values, placeholders = {}, {}
   for _, did in ipairs(dids) do
     values[#values + 1] = did
     placeholders[#placeholders + 1] = "$" .. #values
   end
   local rows = feature_projection_query(
     "SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record " ..
-      "FROM " .. visible_records() .. " WHERE collection = $1 AND rkey = 'self' AND did IN (" .. table.concat(placeholders, ", ") .. ")",
+      "FROM " .. visible_records() .. " WHERE collection = " .. collection_literal(collection) .. " AND rkey = 'self' AND did IN (" .. table.concat(placeholders, ", ") .. ")",
     values)
   local by_did = {}
   for _, row in ipairs(rows) do by_did[row.did] = row end
@@ -734,12 +747,12 @@ local function created_at_sort(alias)
 end
 
 local function entity_follow_query_page(mode, identity, limit, cursor, direction, include_total, subject_filter)
-  local filters, values = { "collection = $1" }, { ENTITY_FOLLOW, identity }
+  local filters, values = { "collection = " .. collection_literal(ENTITY_FOLLOW) }, { identity }
   if mode == "followers" then
     include_total = true
-    filters[#filters + 1] = "record::jsonb->'subject'->>'uri' = $2"
+    filters[#filters + 1] = "record::jsonb->'subject'->>'uri' = $1"
   else
-    filters[#filters + 1] = "did = $2"
+    filters[#filters + 1] = "did = $1"
   end
 
   local subject_uri = "record::jsonb->'subject'->>'uri'"
@@ -810,13 +823,13 @@ local ENTITY_FOLLOW_FEATURE = "org.hypercerts.entity.feature"
 
 local function entity_follow_target_rows(collection, uris)
   if #uris == 0 then return {} end
-  local values, placeholders = { collection }, {}
+  local values, placeholders = {}, {}
   for _, uri in ipairs(uris) do
     values[#values + 1] = uri
     placeholders[#placeholders + 1] = "$" .. #values
   end
   return entity_follow_query(
-    "SELECT DISTINCT ON (uri) uri, did, cid, indexed_at::text AS indexed_at, record::text AS record FROM " .. visible_records() .. " WHERE collection = $1 AND uri IN (" .. table.concat(placeholders, ", ") .. ") ORDER BY uri, COALESCE(indexed_at::timestamptz, created_at::timestamptz) DESC, cid DESC",
+    "SELECT DISTINCT ON (uri) uri, did, cid, indexed_at::text AS indexed_at, record::text AS record FROM " .. visible_records() .. " WHERE collection = " .. collection_literal(collection) .. " AND uri IN (" .. table.concat(placeholders, ", ") .. ") ORDER BY uri, COALESCE(indexed_at::timestamptz, created_at::timestamptz) DESC, cid DESC",
     values)
 end
 
@@ -901,8 +914,7 @@ local function following_subject_filter(include_total)
   return function(values)
     local where = { record_uri_predicate("subject_uri") }
     if types then
-      values[#values + 1] = ENTITY_FOLLOW_COLLECTION
-      local collection = "$" .. #values
+      local collection = collection_literal(ENTITY_FOLLOW_COLLECTION)
       where[#where + 1] = "split_part(subject_uri, '/', 4) = " .. collection
       -- One current row per URI. Check only its type, not the follow's CID.
       local kind = "(SELECT target.record::jsonb->>'type' FROM " .. visible_records("target") ..

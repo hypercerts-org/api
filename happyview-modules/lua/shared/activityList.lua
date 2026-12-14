@@ -26,7 +26,7 @@ local function activity_contributor_match(values, dids)
 end
 
 local function activity_query(authors, has_organization_record, contributors, involved_actors, uris, search, limit, cursor, direction, include_total, sort_by)
-  local where, values = { "activity.collection = $1" }, { ACTIVITY }
+  local where, values = { "activity.collection = " .. collection_literal(ACTIVITY) }, {}
   if authors then add_in(where, values, "activity.did", authors) end
   add_organization_record_filter(where, has_organization_record, "activity.did")
   if contributors then

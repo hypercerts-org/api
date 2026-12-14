@@ -13,8 +13,7 @@ end
 local function follower_count_query(dids, entity_uris)
   local values, branches = {}, {}
   if #dids > 0 then
-    values[#values + 1] = FOLLOW
-    local collection = "$" .. #values
+    local collection = collection_literal(FOLLOW)
     local subject = "record::jsonb->>'subject'"
     branches[#branches + 1] = "SELECT " .. subject .. " AS subject, COUNT(DISTINCT did) AS follower_count " ..
       "FROM " .. visible_records() .. " WHERE collection = " .. collection .. " AND " .. subject ..

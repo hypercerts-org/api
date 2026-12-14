@@ -1,10 +1,10 @@
 local function entity_follow_query_page(mode, identity, limit, cursor, direction, include_total, subject_filter)
-  local filters, values = { "collection = $1" }, { ENTITY_FOLLOW, identity }
+  local filters, values = { "collection = " .. collection_literal(ENTITY_FOLLOW) }, { identity }
   if mode == "followers" then
     include_total = true
-    filters[#filters + 1] = "record::jsonb->'subject'->>'uri' = $2"
+    filters[#filters + 1] = "record::jsonb->'subject'->>'uri' = $1"
   else
-    filters[#filters + 1] = "did = $2"
+    filters[#filters + 1] = "did = $1"
   end
 
   local subject_uri = "record::jsonb->'subject'->>'uri'"

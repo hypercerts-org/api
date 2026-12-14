@@ -1,10 +1,9 @@
 local function build_actor_follow_query(mode, actor, limit, cursor, direction)
-  local filters, values = { "collection = $1", account_follow_filter_sql() }, { FOLLOW }
-  values[#values + 1] = actor
+  local filters, values = { "collection = " .. collection_literal(FOLLOW), account_follow_filter_sql() }, { actor }
   if mode == "followers" then
-    filters[#filters + 1] = "record::jsonb->>'subject' = $2"
+    filters[#filters + 1] = "record::jsonb->>'subject' = $1"
   else
-    filters[#filters + 1] = "did = $2"
+    filters[#filters + 1] = "did = $1"
   end
 
   local cursor_filter = ""

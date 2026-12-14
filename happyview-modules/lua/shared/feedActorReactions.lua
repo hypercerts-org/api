@@ -63,8 +63,8 @@ local function feed_actor_reactions_query(actor, subjects)
     requested_rows[#requested_rows + 1] = "($" .. #values .. ", " .. ordinal .. ")"
   end
 
-  local likes = ACTOR_REACTION_COLLECTIONS.like
-  local reposts = ACTOR_REACTION_COLLECTIONS.repost
+  local likes = collection_literal(ACTOR_REACTION_COLLECTIONS.like)
+  local reposts = collection_literal(ACTOR_REACTION_COLLECTIONS.repost)
   local sort_key = actor_reaction_sort_key()
   local sql = "WITH requested(requested_subject, request_ordinal) AS (VALUES " .. table.concat(requested_rows, ", ") .. "), " ..
     "requested_unique AS (SELECT DISTINCT requested_subject FROM requested), " ..
@@ -75,7 +75,7 @@ local function feed_actor_reactions_query(actor, subjects)
       "FROM " .. visible_records("reaction", " ") .. " JOIN requested_unique requested " ..
       "ON requested.requested_subject = reaction.record::jsonb->'subject'->>'uri' " ..
       "CROSS JOIN LATERAL (SELECT " .. sort_key .. " AS sort_at) sorted " ..
-      "WHERE reaction.did = $1 AND reaction.collection IN ('" .. likes .. "', '" .. reposts .. "')), " ..
+      "WHERE reaction.did = $1 AND reaction.collection IN (" .. likes .. ", " .. reposts .. ")), " ..
     "representatives AS (SELECT collection, subject_uri, uri, did, cid, indexed_at, record " ..
       "FROM ranked_reactions WHERE reaction_rank = 1) " ..
     "SELECT requested.request_ordinal, requested.requested_subject, " ..
@@ -84,9 +84,9 @@ local function feed_actor_reactions_query(actor, subjects)
       "(reposts.uri IS NOT NULL) AS repost_present, reposts.uri AS repost_uri, reposts.cid AS repost_cid, " ..
       "reposts.indexed_at AS repost_indexed_at, reposts.did AS repost_did, reposts.record AS repost_record " ..
       "FROM requested " ..
-      "LEFT JOIN representatives likes ON likes.collection = '" .. likes .. "' " ..
+      "LEFT JOIN representatives likes ON likes.collection = " .. likes .. " " ..
       "AND likes.subject_uri = requested.requested_subject " ..
-      "LEFT JOIN representatives reposts ON reposts.collection = '" .. reposts .. "' " ..
+      "LEFT JOIN representatives reposts ON reposts.collection = " .. reposts .. " " ..
       "AND reposts.subject_uri = requested.requested_subject " ..
       "ORDER BY requested.request_ordinal"
 

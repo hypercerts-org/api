@@ -31,8 +31,8 @@ local function get_profile()
   end
 
   local rows = query(
-    "SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record FROM " .. visible_records() .. " WHERE collection = $1 AND did = $2 AND rkey = 'self' LIMIT 1",
-    { PROFILE, did })
+    "SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record FROM " .. visible_records() .. " WHERE collection = " .. collection_literal(PROFILE) .. " AND did = $1 AND rkey = 'self' LIMIT 1",
+    { did })
   if #rows == 0 then error("RecordNotFound: profile is not indexed", 0) end
   return { profile = record_view(rows[1]) }
 end

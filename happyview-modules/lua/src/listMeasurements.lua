@@ -14,7 +14,7 @@ local function measurement_filter_values(key, format)
 end
 
 local function measurement_list_query(authors, subjects, limit, cursor, direction)
-  local where, values = { "measurement.collection = $1" }, { MEASUREMENT }
+  local where, values = { "measurement.collection = " .. collection_literal(MEASUREMENT) }, {}
   local uris = record_uri_values(params, MEASUREMENT)
   if uris then add_in(where, values, "measurement.uri", uris) end
   if authors then add_in(where, values, "measurement.did", authors) end

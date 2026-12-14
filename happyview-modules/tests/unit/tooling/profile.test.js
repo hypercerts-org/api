@@ -334,7 +334,7 @@ test("getProfiles accepts opaque percent sequences in DIDs and queries them unch
     assertions: `
 assert(#result.profiles == 1 and result.profiles[1].actor == '${broadDid}')
 assert(result.profiles[1].profile == JSON_NULL)
-assert(#calls == 1 and calls[1].values[2] == '${broadDid}')
+assert(#calls == 1 and calls[1].values[1] == '${broadDid}')
 `,
   });
 });
@@ -357,7 +357,7 @@ assert(result.profile.record['$type'] == '${collection}')
 assert(result.profile.record.displayName == 'Forest Commons')
 assert(result.profile.record.description == 'A profile with its original fields')
 assert(result.profile.organization == nil and #calls == 1 and #httpCalls == 0)
-assert(calls[1].values[1] == '${collection}' and calls[1].values[2] == '${actor}')
+assert(calls[1].sql:find("collection = '${collection}'", 1, true) and calls[1].values[1] == '${actor}')
 assert(calls[1].sql:find("rkey = 'self'", 1, true))
 `,
   });
@@ -422,7 +422,7 @@ test("getProfile resolves a handle once through the configured resolver and does
 assert(result.profile.did == '${actor}' and result.profile.record.displayName == 'Alice')
 assert(#httpCalls == 1 and #calls == 1)
 assert(httpCalls[1] == 'https://resolver.example/xrpc/com.atproto.identity.resolveHandle?handle=alice.example')
-assert(calls[1].values[2] == '${actor}')
+assert(calls[1].values[1] == '${actor}')
 `,
   });
 });
@@ -522,7 +522,7 @@ test("resolver transport and invalid DID responses stay distinct from indexed Re
     expectedCalls: 1,
     expectedHttpCalls: 1,
     errorAssertions:
-      "assert(calls[1].values[2] == 'did:plc:abc%GG', 'resolver DID must reach profile lookup unchanged')",
+      "assert(calls[1].values[1] == 'did:plc:abc%GG', 'resolver DID must reach profile lookup unchanged')",
   });
   runLua({
     endpoint: "getProfile",
@@ -580,7 +580,7 @@ assert(#result.profiles == 1 and result.profiles[1].uri == '${first.uri}')
 assert(result.profiles[1].record.displayName == '100%_Forest')
 assert(result.profiles[1].did == '${actor}' and result.profiles[1].cid == '${first.cid}')
 assert(result.profiles[1].indexedAt == '${indexedAt}' and result.profiles[1].organization == nil)
-assert(calls[1].values[1] == '${collection}' and calls[1].values[2] == 2)
+assert(calls[1].sql:find("collection = '${collection}'", 1, true) and calls[1].values[1] == 2)
 local sql = calls[1].sql
 assert(not sql:find('did IN', 1, true), 'discovery listing must not restrict actor DIDs')
 assert(not sql:find('strpos', 1, true))
@@ -634,11 +634,11 @@ assert(#result.profiles == 1 and result.profiles[1].uri == '${first.uri}')
 assert(result.profiles[1].record.displayName == '100%_Forest')
 assert(result.profiles[1].did == '${actor}' and result.profiles[1].cid == '${first.cid}')
 assert(result.profiles[1].indexedAt == '${indexedAt}' and result.profiles[1].organization == nil)
-assert(calls[1].values[1] == '${collection}')
-assert(calls[1].values[2] == '${actor}' and calls[1].values[3] == '${secondActor}')
-assert(calls[1].values[4] == '100%_forest' and calls[1].values[5] == 2)
+assert(calls[1].sql:find("collection = '${collection}'", 1, true))
+assert(calls[1].values[1] == '${actor}' and calls[1].values[2] == '${secondActor}')
+assert(calls[1].values[3] == '100%_forest' and calls[1].values[4] == 2)
 local sql = calls[1].sql
-assert(sql:find('did IN ($2, $3)', 1, true))
+assert(sql:find('did IN ($1, $2)', 1, true))
 assert(sql:find('AND', 1, true) and sql:find('strpos', 1, true))
 assert(not sql:find('100%%_forest', 1, true), 'search text must stay a bound literal, not SQL pattern syntax')
 assert(sql:find('ORDER BY sorted.sort_at ASC, uri ASC', 1, true))
@@ -670,7 +670,7 @@ test("listProfiles and searchProfiles apply the same direction-bound keyset curs
       cursor: cursor({ direction: "asc", timestamp: "2025-01-02T00:00:00.000000Z", uri: before }),
       ...(searchEnabled ? { search: "forest" } : {}),
     };
-    const cursorIndex = searchEnabled ? 3 : 2;
+    const cursorIndex = searchEnabled ? 2 : 1;
     runLua({
       endpoint,
       params,
@@ -700,7 +700,7 @@ test("listProfiles and blank searchProfiles share defaults, views, and terminal 
       rows: [],
       assertions: `
 assert(#result.profiles == 0 and result.cursor == nil)
-assert(calls[1].values[1] == '${collection}' and calls[1].values[2] == 26)
+assert(calls[1].sql:find("collection = '${collection}'", 1, true) and calls[1].values[1] == 26)
 assert(calls[1].sql:find('ORDER BY sorted.sort_at DESC, uri DESC', 1, true))
 assert(not calls[1].sql:find('strpos', 1, true))
 `,

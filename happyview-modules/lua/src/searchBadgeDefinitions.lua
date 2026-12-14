@@ -32,7 +32,7 @@ local function add_badge_definition_filter(where, values, column, items)
 end
 
 local function query_badge_definitions(authors, badge_types, uris, search, limit, cursor, direction, sort_by)
-  local where, values = { "collection = $1" }, { COLLECTION }
+  local where, values = { "collection = " .. collection_literal(COLLECTION) }, {}
   if uris then add_in(where, values, "uri", uris) end
   add_badge_definition_filter(where, values, "did", authors)
   add_badge_definition_filter(where, values, "record::jsonb->>'badgeType'", badge_types)

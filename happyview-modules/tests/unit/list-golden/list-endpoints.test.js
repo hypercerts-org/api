@@ -259,8 +259,8 @@ test("trigram searches bind literal patterns and fall back for short or fragment
     const [indexed, ...fallback] = runCases(source, cases);
     const { sql, binds } = indexed.calls[0];
     assert.doesNotMatch(sql, /AbC/);
-    assert.match(sql, /LIKE lower\(\$2\) ESCAPE '!'/);
-    assert.equal(binds[1], "%AbC !%!_!!\\%");
+    assert.match(sql, /LIKE lower\(\$1\) ESCAPE '!'/);
+    assert.equal(binds[0], "%AbC !%!_!!\\%");
     for (const record of fallback.filter(({ calls }) => calls.length > 0)) {
       assert.doesNotMatch(record.calls[0].sql, /LIKE/, record.case);
     }

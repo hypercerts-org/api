@@ -29,7 +29,7 @@ local function collection_bind_values(values, items)
 end
 
 local function collection_list_filters(filters, search)
-  local where, values = { "collection.collection = $1" }, { COLLECTION }
+  local where, values = { "collection.collection = " .. collection_literal(COLLECTION) }, {}
 
   if filters.authors then add_in(where, values, "collection.did", filters.authors) end
   add_organization_record_filter(where, filters.hasOrganizationRecord, "collection.did")

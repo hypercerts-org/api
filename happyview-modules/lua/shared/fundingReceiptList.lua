@@ -63,8 +63,7 @@ local function add_funding_receipt_party_filter(where, values, key, items)
 end
 
 local function query_funding_receipts(authors, uris, from_values, to_values, for_uris, transaction_ids, limit, cursor, direction, include_total)
-  -- Keep the fixed collection literal so generic plans can use its partial indexes.
-  local where, values = { "receipt.collection = '" .. RECEIPT .. "'" }, {}
+  local where, values = { "receipt.collection = " .. collection_literal(RECEIPT) }, {}
   add_funding_receipt_array_filter(where, values, authors, "receipt.did")
   add_funding_receipt_array_filter(where, values, uris, "receipt.uri")
   add_funding_receipt_party_filter(where, values, "from", from_values)

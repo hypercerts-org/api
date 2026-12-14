@@ -60,8 +60,9 @@ params = {
 db = {
   backend = function() return 'postgres' end,
   raw = function(sql, values)
+    local collection_name = sql:match("collection = '([^']+)'")
     calls[#calls + 1] = { sql = sql, values = values }
-    if values[1] ~= '${COLLECTION}' then return {} end
+    if collection_name ~= '${COLLECTION}' then return {} end
     assert(sql:find("collection.record::jsonb->'createdAt'", 1, true))
     assert(sql:find('COALESCE(collection.indexed_at::timestamptz, collection.created_at::timestamptz)', 1, true))
 
@@ -189,14 +190,15 @@ params = {}
 db = {
   backend = function() return 'postgres' end,
   raw = function(sql, values)
-    if values[1] == '${COLLECTION}' then return ROWS end
-    if values[1] == 'app.certified.actor.profile' or values[1] == 'app.certified.actor.organization' then return {} end
-    if values[1] == '${locationCollection}' then
+    local collection_name = sql:match("collection = '([^']+)'")
+    if collection_name == '${COLLECTION}' then return ROWS end
+    if collection_name == 'app.certified.actor.profile' or collection_name == 'app.certified.actor.organization' then return {} end
+    if collection_name == '${locationCollection}' then
       assert(sql:find('uri IN (', 1, true) and not sql:find('AND cid = ', 1, true))
-      assert(#values == 3, 'duplicate location URIs across references must be deduplicated')
+      assert(#values == 2, 'duplicate location URIs across references must be deduplicated')
       local matched = {}
       for _, row in ipairs(LOCATIONS) do
-        for index = 2, #values do
+        for index = 1, #values do
           if row.uri == values[index] then
             matched[#matched + 1] = row
             break
@@ -293,7 +295,8 @@ params = { uri = ${JSON.stringify(collectionUri)} }
 db = {
   backend = function() return 'postgres' end,
   raw = function(sql, values)
-    local target = values[1]
+    local collection_name = sql:match("collection = '([^']+)'")
+    local target = collection_name
     if target == '${COLLECTION}' then return { ROWS[1] } end
     if target == '${locationCollection}' then return { ROWS[2] } end
     if target == 'org.hypercerts.vocab.tag' then return { ROWS[3] } end
@@ -347,9 +350,10 @@ params = { uri = collectionUri }
 db = {
   backend = function() return 'postgres' end,
   raw = function(sql, values)
+    local collection_name = sql:match("collection = '([^']+)'")
     calls[#calls + 1] = { sql = sql, values = values }
-    if values[1] == '${COLLECTION}' then
-      assert(values[2] == collectionUri, 'getCollection must bind the exact requested URI')
+    if collection_name == '${COLLECTION}' then
+      assert(values[1] == collectionUri, 'getCollection must bind the exact requested URI')
       assert(not sql:find(collectionUri, 1, true), 'the exact URI must not be interpolated into SQL')
       return { row }
     end
@@ -396,7 +400,8 @@ params = ${endpoint === "getCollection" ? `{ uri = ${JSON.stringify(collectionUr
 db = {
   backend = function() return 'postgres' end,
   raw = function(sql, values)
-    if values[1] == '${COLLECTION}' then return { row } end
+    local collection_name = sql:match("collection = '([^']+)'")
+    if collection_name == '${COLLECTION}' then return { row } end
     return {}
   end,
 }
@@ -435,7 +440,8 @@ params = { uri = ${JSON.stringify(collectionUri)} }
 db = {
   backend = function() return 'postgres' end,
   raw = function(sql, values)
-    if values[1] == '${COLLECTION}' then
+    local collection_name = sql:match("collection = '([^']+)'")
+    if collection_name == '${COLLECTION}' then
       return { { uri = ${JSON.stringify(collectionUri)}, did = ${JSON.stringify(did)}, cid = 'collection-cid', record = 'collection-record' } }
     end
     return {}
@@ -479,7 +485,8 @@ json = {
 toarray = function(values) return values end
 params = { limit = '1', ${endpoint === "searchCollections" ? "search = 'Collection'," : ""} }
 db = { backend = function() return 'postgres' end, raw = function(sql, values)
-  if values[1] == '${COLLECTION}' then return { row, row } end
+  local collection_name = sql:match("collection = '([^']+)'")
+  if collection_name == '${COLLECTION}' then return { row, row } end
   return {}
 end }
 dofile('lua/endpoints/${endpoint}.lua')
@@ -530,8 +537,9 @@ params = { search = ${JSON.stringify(searchInput)}, authors = { '${did}' } }
 db = {
   backend = function() return 'postgres' end,
   raw = function(sql, values)
+    local collection_name = sql:match("collection = '([^']+)'")
     calls[#calls + 1] = { sql = sql, values = values }
-    if values[1] == '${COLLECTION}' then
+    if collection_name == '${COLLECTION}' then
       local hasSearch, hasAuthor = false, false
       for index, value in ipairs(values) do
         if value == ${JSON.stringify(pattern)} then
@@ -634,8 +642,9 @@ params = { authors = { ${JSON.stringify(scenario.did)} }, hasOrganizationRecord 
 db = {
   backend = function() return 'postgres' end,
   raw = function(sql, values)
+    local collection_name = sql:match("collection = '([^']+)'")
     calls[#calls + 1] = { sql = sql, values = values }
-    if values[1] == '${COLLECTION}' then
+    if collection_name == '${COLLECTION}' then
       local query = calls[1].sql
       assert(query:find("${scenario.predicate} (SELECT 1 FROM " .. visible_records("organization"), 1, true))
       assert(query:find("organization.collection = 'app.certified.actor.organization'", 1, true))
@@ -643,7 +652,7 @@ db = {
       assert(not query:find("app.certified.actor.profile", 1, true), 'the filter must not depend on profiles')
       return { row }
     end
-    if values[1] == 'app.certified.actor.organization' then return organizationRows end
+    if collection_name == 'app.certified.actor.organization' then return organizationRows end
     return {}
   end,
 }
@@ -855,7 +864,8 @@ params = { collection = ${JSON.stringify(collectionUri)}, limit = '1' }
 db = {
   backend = function() return 'postgres' end,
   raw = function(sql, values)
-    if values[1] == '${COLLECTION}' and values[2] == ${JSON.stringify(collectionUri)} then
+    local collection_name = sql:match("collection = '([^']+)'")
+    if collection_name == '${COLLECTION}' and values[1] == ${JSON.stringify(collectionUri)} then
       return { { uri = ${JSON.stringify(collectionUri)}, record = 'collection-record' } }
     end
     return {}
@@ -984,13 +994,14 @@ params = { collection = ${JSON.stringify(itemCollectionUri)} }
 db = {
   backend = function() return 'postgres' end,
   raw = function(sql, values)
-    local targetCollection = values[1]
-    if targetCollection == '${COLLECTION}' and sql:find('uri = $2', 1, true) and values[2] == ${JSON.stringify(itemCollectionUri)} then
+    local collection_name = sql:match("collection = '([^']+)'")
+    local targetCollection = collection_name
+    if targetCollection == '${COLLECTION}' and sql:find('uri = $1', 1, true) and values[1] == ${JSON.stringify(itemCollectionUri)} then
       return { ROWS[1] }
     end
     if targetCollection == 'app.certified.actor.profile' then
       for _, row in ipairs(ROWS) do
-        if row.collection == targetCollection and row.did == values[2] then return { row } end
+        if row.collection == targetCollection and row.did == values[1] then return { row } end
       end
       return {}
     end
@@ -999,7 +1010,7 @@ db = {
       local matches = {}
       for _, row in ipairs(ROWS) do
         if row.collection == targetCollection then
-          for index = 2, #values do
+          for index = 1, #values do
             if row.uri == values[index] then
               matches[#matches + 1] = row
               break

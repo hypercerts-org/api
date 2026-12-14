@@ -32,7 +32,7 @@ local function list_badge_definitions(authors, badge_types, uris, limit, cursor,
   if db.backend() ~= "postgres" then
     error("BadgeDefinitionQueryFailed: badge definition API requires PostgreSQL", 0)
   end
-  local where, values = { "collection = $1" }, { COLLECTION }
+  local where, values = { "collection = " .. collection_literal(COLLECTION) }, {}
   if uris then add_in(where, values, "uri", uris) end
   add_badge_definition_filter(where, values, "did", authors)
   add_badge_definition_filter(where, values, "record::jsonb->>'badgeType'", badge_types)
