@@ -107,6 +107,28 @@ local function valid_handle(value)
   return labels >= 2
 end
 
+-- The single-account queries take the same input but use different resolver methods.
+local function actor_identifier()
+  keys_only(params, { actor = true })
+  local actor = scalar(params, "actor")
+  if not actor then invalid("actor must be a DID or handle") end
+  if actor:sub(1, 4) == "did:" then
+    if not valid_did(actor) then invalid("actor must be a valid DID or handle") end
+    return actor, nil
+  end
+  local handle = actor:lower()
+  if not valid_handle(handle) then invalid("actor must be a valid DID or handle") end
+  return nil, handle
+end
+
+local function fail_resolution()
+  error("HandleResolutionFailed: handle could not be resolved", 0)
+end
+
+local function fail_resolver_config()
+  error("HandleResolverConfigError: HYPERCERTS_HANDLE_RESOLVER_URL must be an HTTPS resolver base URL with no credentials, path, query, or fragment; fix or remove this HappyView script variable (unset uses the default resolver)", 0)
+end
+
 local function encode_query_value(value)
   return (value:gsub("([^%w%.%-_~])", function(char)
     return string.format("%%%02X", string.byte(char))
@@ -114,6 +136,7 @@ local function encode_query_value(value)
 end
 
 local function fetch_resolver_json(url)
+  if type(http) ~= "table" or type(http.get) ~= "function" then return nil end
   local ok, response = pcall(http.get, url)
   if not ok or type(response) ~= "table" or type(response.status) ~= "number"
     or response.status < 200 or response.status >= 300 or type(response.body) ~= "string" then
@@ -143,14 +166,6 @@ local function resolver_base_url()
   return "https://" .. authority
 end
 
-local function fail_resolution()
-  error("HandleResolutionFailed: handle could not be resolved", 0)
-end
-
-local function fail_resolver_config()
-  error("HandleResolverConfigError: HYPERCERTS_HANDLE_RESOLVER_URL must be an HTTPS resolver base URL with no credentials, path, query, or fragment; fix or remove this HappyView script variable (unset uses the default resolver)", 0)
-end
-
 local function resolve_handle(handle)
   local base = resolver_base_url()
   if not base then fail_resolver_config() end
@@ -161,19 +176,8 @@ local function resolve_handle(handle)
 end
 
 local function get_profile()
-  keys_only(params, { actor = true })
-  local actor = scalar(params, "actor")
-  if not actor then invalid("actor must be a DID or handle") end
-
-  local did
-  if actor:sub(1, 4) == "did:" then
-    if not valid_did(actor) then invalid("actor must be a valid DID or handle") end
-    did = actor
-  else
-    local handle = actor:lower()
-    if not valid_handle(handle) then invalid("actor must be a valid DID or handle") end
-    did = resolve_handle(handle)
-  end
+  local did, handle = actor_identifier()
+  if handle then did = resolve_handle(handle) end
 
   local rows = query(
     "SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record FROM " .. visible_records() .. " WHERE collection = $1 AND did = $2 AND rkey = 'self' LIMIT 1",

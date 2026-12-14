@@ -8,9 +8,9 @@ Use the [`docs/` endpoint explorer](../docs/) and generated [OpenAPI reference](
 
 ## Actor lookups
 
-`app.certified.actor.getActor` takes one DID in `actor`. `app.certified.actor.getActors` takes 1–100 repeated, unbracketed `actors` values and preserves input order and duplicates. Both return a view even if no indexed records exist for the DID, with nullable `profile`, `organization`, and `location`. Use `getProfile` if you need a profile lookup by handle. Both actor lookups use generic DID syntax validation: opaque percent sequences such as `did:example:abc%ZZ` are accepted, but a trailing `%` is not.
+`app.certified.actor.getActor` takes one DID or handle in `actor`. `app.certified.actor.getActors` takes 1–100 DIDs as repeated, unbracketed `actors` values and preserves input order and duplicates. Both return a view even if no indexed records exist for the DID, with nullable `profile`, `organization`, and `location`. Both actor lookups use generic DID syntax validation: opaque percent sequences such as `did:example:abc%ZZ` are accepted, but a trailing `%` is not.
 
-Only `getActor` enriches its view with a handle, with one lookup. After reading the index, it sends the DID to the trusted HTTPS origin in `HYPERCERTS_HANDLE_RESOLVER_URL` (default `https://slingshot.microcosm.blue` when unset) using Slingshot's `blue.microcosm.identity.resolveMiniDoc` query. If the setting is unsupported, the lookup fails, or the response does not contain a valid handle for the same DID, `handle` is omitted. `getActors` and every other endpoint returning an actor view make no resolver calls and omit `handle`: HappyView Lua HTTP runs serially, so a batch lookup would add up latency, and Lua imposes no timeout. This does not change `getProfile`'s resolver call or any legacy response.
+`getActor` makes one `blue.microcosm.identity.resolveMiniDoc` request. For a handle, it resolves the lowercased input before reading the index and reuses the returned handle. If the resolver does not return a valid DID and matching handle, the query fails with `HandleResolutionFailed`. For a DID, it reads the index first and omits `handle` if the lookup fails or the DID does not match. `getActors` and other endpoints returning actor views skip resolution and omit `handle`: HappyView Lua HTTP calls run serially.
 
 The primary location matches the strong reference's AT-URI, not its pinned CID. It can return a different version than the one named by the CID, or null when no primary location is indexed. Images, blobs, and additional location references stay as stored. Database errors are not empty projections. Existing organization and embedded author responses are unchanged.
 
@@ -61,7 +61,7 @@ HAPPYVIEW_ADMIN_TOKEN='<scoped-admin-token>' \
 pnpm install:api
 ```
 
-For bundles that register `app.certified.actor.getProfile`, handle lookups use `https://slingshot.microcosm.blue` by default. To use another resolver, set the HappyView script variable `HYPERCERTS_HANDLE_RESOLVER_URL` to an HTTPS origin without credentials, path, query, or fragment, directly in HappyView. The installer does not prompt for, read, create or change it, so an existing value is kept. If the variable is set but invalid, `getProfile` fails with `HandleResolverConfigError` for handle lookups; remove or fix it. See [CONTRIBUTING.md](../CONTRIBUTING.md) for release-note requirements and installer safety details.
+`getProfile` (`com.atproto.identity.resolveHandle`) and `getActor` (`blue.microcosm.identity.resolveMiniDoc`) use `https://slingshot.microcosm.blue` by default. To use another resolver, set the HappyView script variable `HYPERCERTS_HANDLE_RESOLVER_URL` to an HTTPS origin without credentials, path, query, or fragment, directly in HappyView. The installer does not prompt for, read, create or change it, so an existing value is kept. If the variable is set but invalid, both queries fail with `HandleResolverConfigError` for handle input; remove or fix it. See [CONTRIBUTING.md](../CONTRIBUTING.md) for release-note requirements and installer safety details.
 
 ## Records that fail validation
 

@@ -131,7 +131,8 @@ test("organization endpoints return the same view per DID as getActors", async (
 test("actor query invalid parameters are reported as InvalidRequest", async () => {
   const did = actorFixtureDids.alpine;
   for (const [endpoint, params] of [
-    ["getActor", { actor: "example.com" }],
+    ["getActor", { actor: "bad..example" }],
+    ["getActors", { actors: [did, "example.com"] }],
     ["getActor", { actor: [did, did] }],
     ["getActors", { actors: [did, "did:web:example%"] }],
     ["getActors", { actors: Array(101).fill(did) }],

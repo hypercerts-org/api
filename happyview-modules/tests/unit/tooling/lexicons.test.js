@@ -173,7 +173,7 @@ if (hasModule("modules/organization/manifest.json"))
   });
 
 if (hasModule("modules/actor/manifest.json"))
-  test("DID actor queries declare ordered batch inputs and reuse the nullable shared output", async () => {
+  test("actor queries accept a single identifier or an ordered DID batch and reuse the nullable shared output", async () => {
     const { lexicons, documents } = await validatePackageLexicons();
     const byId = new Map(documents.map((document) => [document.id, document]));
     const get = byId.get("app.certified.actor.getActor");
@@ -181,7 +181,7 @@ if (hasModule("modules/actor/manifest.json"))
     const ref = "lex:org.hypercerts.api.defs#actorView";
     const actorView = lexicons.getDefOrThrow(ref);
 
-    assert.equal(get.defs.main.parameters.properties.actor.format, "did");
+    assert.equal(get.defs.main.parameters.properties.actor.format, "at-identifier");
     const actors = batch.defs.main.parameters.properties.actors;
     assert.equal(actors.items.format, "did");
     assert.equal(actors.minLength, 1);
