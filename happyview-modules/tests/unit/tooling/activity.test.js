@@ -291,7 +291,11 @@ db = {
       if row.collection == values[1] then
         local matches = true
         if sql:find('uri = $2', 1, true) and row.uri ~= values[2] then matches = false end
-        if sql:find('cid = $3', 1, true) and row.cid ~= values[3] then matches = false end
+        if sql:find('uri IN (', 1, true) then
+          local found = false
+          for index = 2, #values do if row.uri == values[index] then found = true end end
+          if not found then matches = false end
+        end
         if sql:find('did = $2', 1, true) and row.did ~= values[2] then matches = false end
         if sql:find('did IN (', 1, true) then
           local found = false
@@ -447,7 +451,7 @@ assert(result.activity.author.organization.record.organizationType[1] == 'nonpro
   assert.equal(result.status, 0, `${result.stderr}${result.stdout}`);
 });
 
-test("getActivity does not substitute a newer contributor-information record at the same URI", () => {
+test("getActivity resolves the current contributor-information record by URI while preserving contributorIdentity.cid", () => {
   const result = runGetActivity({
     assertions: `
 assert(activity.record.title == 'Version-pinned activity')
@@ -456,26 +460,29 @@ assert(activity.record.contributors[1].contributorIdentity.uri == '${contributor
 assert(activity.record.contributors[1].contributorIdentity.cid == '${oldCid}')
 assert(activity.record.contributors[1].contributorInformation == nil and activity.record.contributors[1].actor == nil,
   'source record must remain unchanged')
-assert(activity.contributors[1].contributorInformation == NULL, 'newer contributor-information CID must not hydrate')
-assert(activity.contributors[1].actor == NULL, 'identity from a different CID must not hydrate')
+assert(activity.contributors[1].contributorInformation.uri == '${contributorInformationUri}')
+assert(activity.contributors[1].contributorInformation.cid == '${latestCid}', 'current contributor-information record at the URI must hydrate')
+assert(activity.contributors[1].contributorIdentity.cid == '${oldCid}', 'pinned reference CID must remain intact')
+assert(activity.contributors[1].actor.did == '${contributorDid}', 'resolved contributor-information identity must hydrate actor')
+assert(activity.contributors[1].actor.profile.record.displayName == 'Inline contributor')
 assert(activity.contributors[1].contributionWeight == 'first' and activity.contributors[2].contributionWeight == 'second')
-assert(activity.contributors[2].contributorInformation == NULL and activity.contributors[2].actor == NULL)
+assert(activity.contributors[2].contributorInformation.cid == '${latestCid}' and activity.contributors[2].actor.did == '${contributorDid}')
 assert(activity.contributors[1].contributorIdentity.uri == '${contributorInformationUri}' and activity.contributors[2].contributorIdentity.cid == '${oldCid}')
 assert(activity.contributors[3].actor.did == '${contributorDid}')
 assert(activity.contributors[3].actor.profile.record.displayName == 'Inline contributor')
 assert(activity.author.did == '${authorDid}')
 assert(activity.author.profile.record.displayName == 'Activity author')
 assert(activity.author.organization == NULL)
-local checkedExactCid = false
+local checkedByUri = false
 for _, call in ipairs(calls) do
   if call.values[1] == '${CONTRIBUTOR_INFORMATION}' then
-    assert(call.values[2] == '${contributorInformationUri}')
-    assert(call.values[3] == '${oldCid}')
-    assert(call.sql:find('cid = $3', 1, true), 'contributor-information lookup must constrain both URI and CID')
-    checkedExactCid = true
+    assert(#call.values == 2 and call.values[2] == '${contributorInformationUri}')
+    assert(call.sql:find('uri IN ($2)', 1, true), 'contributor-information lookup must match by URI')
+    assert(not call.sql:find('AND cid = ', 1, true), 'contributor-information lookup must not filter by pinned CID')
+    checkedByUri = true
   end
 end
-assert(checkedExactCid, 'expected an exact contributor-information version lookup')
+assert(checkedByUri, 'expected a URI-based contributor-information lookup')
 `,
   });
   assert.equal(result.status, 0, `${result.stderr}${result.stdout}`);
@@ -781,11 +788,11 @@ assert(sql:find("organization.collection = 'app.certified.actor.organization'", 
 assert(sql:find("organization.rkey = 'self'", 1, true) and sql:find('organization.did = activity.did', 1, true))
 assert(not sql:find("app.certified.actor.profile", 1, true), 'organization-record filtering must not depend on a profile')
 assert(sql:find('jsonb_array_elements', 1, true), 'contributor matching must inspect each contributor entry')
-assert(sql:find('ci.cid', 1, true) and sql:find('ci.uri', 1, true), 'contributor references must join by exact CID and URI')
+assert(sql:find('ci.uri', 1, true) and not sql:find('ci.cid', 1, true), 'contributor references must join by URI without pinning CID')
 assert(sql:find('ORDER BY sorted.sort_at ASC, activity.uri ASC', 1, true))
 assert(sql:find(' OR EXISTS (SELECT', 1, true), 'involvedActors must match authors or contributors')
 local hydrationValues = table.concat(calls[2].values, '|')
-assert(hydrationValues:find('${exactInfoUri}', 1, true) and hydrationValues:find('${exactInfoCid}', 1, true))
+assert(hydrationValues:find('${exactInfoUri}', 1, true) and not hydrationValues:find('${exactInfoCid}', 1, true))
 assert(not hydrationValues:find('${lookaheadInfoUri}', 1, true), 'lookahead contributor information must not be hydrated')
 `,
   });

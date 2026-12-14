@@ -23,7 +23,6 @@ local function activity_contributor_match(values, dids)
     "THEN activity.record::jsonb->'contributors' ELSE '[]'::jsonb END) AS contributor(value) " ..
     "LEFT JOIN " .. visible_records("ci") .. " ON ci.collection = 'org.hypercerts.claim.contributorInformation' " ..
     "AND ci.uri = (contributor.value->'contributorIdentity'->>'uri') " ..
-    "AND ci.cid = (contributor.value->'contributorIdentity'->>'cid') " ..
     "WHERE (" .. identity .. " IN (" .. set .. ") " ..
     "OR substring(" .. identity .. " from '^at://([^/]+)/') IN (" .. set .. ") " ..
     "OR " .. information_identifier .. " IN (" .. set .. ") " ..

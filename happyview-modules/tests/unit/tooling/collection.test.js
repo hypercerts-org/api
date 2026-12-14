@@ -96,7 +96,7 @@ test("listCollections binds reverse-item and conjunctive-tag filter values and r
   assert.equal(result.status, 0, `${result.stderr}${result.stdout}`);
 });
 
-test("listCollections hydrates distinct location versions when a page repeats an earlier reference", () => {
+test("listCollections hydrates locations by URI while preserving each reference's pinned CID", () => {
   const locationCollection = "app.certified.location";
   const collectionRows = [
     {
@@ -125,6 +125,7 @@ test("listCollections hydrates distinct location versions when a page repeats an
     },
   ];
   const locationA = { uri: `at://${did}/${locationCollection}/location-a`, cid: "location-cid-a" };
+  const locationAStale = { uri: locationA.uri, cid: "location-cid-a-stale" };
   const locationB = { uri: `at://${did}/${locationCollection}/location-b`, cid: "location-cid-b" };
   const records = {
     "first-record": {
@@ -143,7 +144,7 @@ test("listCollections hydrates distinct location versions when a page repeats an
       $type: COLLECTION,
       title: "Third",
       createdAt: "2025-01-03T00:00:00Z",
-      location: locationA,
+      location: locationAStale,
     },
     "location-a-record": {
       $type: locationCollection,
@@ -191,10 +192,12 @@ db = {
     if values[1] == '${COLLECTION}' then return ROWS end
     if values[1] == 'app.certified.actor.profile' or values[1] == 'app.certified.actor.organization' then return {} end
     if values[1] == '${locationCollection}' then
+      assert(sql:find('uri IN (', 1, true) and not sql:find('AND cid = ', 1, true))
+      assert(#values == 3, 'duplicate location URIs across references must be deduplicated')
       local matched = {}
       for _, row in ipairs(LOCATIONS) do
-        for index = 2, #values, 2 do
-          if row.uri == values[index] and row.cid == values[index + 1] then
+        for index = 2, #values do
+          if row.uri == values[index] then
             matched[#matched + 1] = row
             break
           end
@@ -209,8 +212,10 @@ dofile('lua/endpoints/listCollections.lua')
 local result = handle()
 assert(#result.collections == 3)
 assert(result.collections[1].location.record.record.name == 'Location A')
+assert(result.collections[1].location.cid == 'location-cid-a' and result.collections[1].location.record.cid == 'location-cid-a')
 assert(result.collections[2].location.record.record.name == 'Location B')
 assert(result.collections[3].location.record.record.name == 'Location A')
+assert(result.collections[3].location.cid == 'location-cid-a-stale' and result.collections[3].location.record.cid == 'location-cid-a')
 `;
   const result = spawnSync("lua5.4", ["-e", source], { cwd: root, encoding: "utf8" });
   assert.equal(result.status, 0, `${result.stderr}${result.stdout}`);
@@ -870,17 +875,18 @@ assert(second_page.items[1].record == NULL and second_page.cursor == nil)
   assert.equal(result.status, 0, `${result.stderr}${result.stdout}`);
 });
 
-test("listCollectionItems preserves source order and weights and resolves only exact supported versions", () => {
+test("listCollectionItems preserves source order and weights and resolves supported items by URI while keeping pinned CIDs", () => {
   const itemCollectionUri = `at://${did}/${COLLECTION}/parent`;
   const featureDid = "did:plc:eeeeeeeeeeeeeeeeeeeeeeee";
   const activityUri = `at://${featureDid}/org.hypercerts.claim.activity/activity-one`;
+  const missingActivityUri = `at://${featureDid}/org.hypercerts.claim.activity/activity-missing`;
   const legacyContributorUri = `at://${did}/org.hypercerts.claim.contributorInformation/legacy`;
   const featureUri = `at://${featureDid}/org.hypercerts.entity.feature/feature-one`;
   const nestedUri = `at://${did}/${COLLECTION}/nested`;
   const activityCid = "bafyreiaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
   const featureCid = "bafyreibbccccccccccccccccccccccccccccccccccccccccccccccccc";
   const nestedCid = "bafyreicddddddddddddddddddddddddddddddddddddddddddddddddd";
-  const unavailableCid = "bafyreieeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
+  const staleCid = "bafyreieeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
   const parentRecord = {
     $type: COLLECTION,
     title: "Parent collection",
@@ -889,7 +895,8 @@ test("listCollectionItems preserves source order and weights and resolves only e
       { itemIdentifier: { uri: activityUri, cid: activityCid }, itemWeight: "0.5" },
       { itemIdentifier: { uri: nestedUri, cid: nestedCid } },
       { itemIdentifier: { uri: featureUri, cid: featureCid }, itemWeight: "1.25" },
-      { itemIdentifier: { uri: activityUri, cid: unavailableCid }, itemWeight: "2" },
+      { itemIdentifier: { uri: activityUri, cid: staleCid }, itemWeight: "2" },
+      { itemIdentifier: { uri: missingActivityUri, cid: staleCid }, itemWeight: "3" },
     ],
   };
   const records = {
@@ -978,7 +985,7 @@ db = {
   backend = function() return 'postgres' end,
   raw = function(sql, values)
     local targetCollection = values[1]
-    if targetCollection == '${COLLECTION}' and values[2] == ${JSON.stringify(itemCollectionUri)} then
+    if targetCollection == '${COLLECTION}' and sql:find('uri = $2', 1, true) and values[2] == ${JSON.stringify(itemCollectionUri)} then
       return { ROWS[1] }
     end
     if targetCollection == 'app.certified.actor.profile' then
@@ -988,11 +995,12 @@ db = {
       return {}
     end
     if targetCollection == 'org.hypercerts.claim.activity' or targetCollection == 'org.hypercerts.entity.feature' or targetCollection == '${COLLECTION}' then
+      assert(sql:find('uri IN (', 1, true) and not sql:find('AND cid = ', 1, true))
       local matches = {}
       for _, row in ipairs(ROWS) do
         if row.collection == targetCollection then
-          for index = 2, #values, 2 do
-            if row.uri == values[index] and row.cid == values[index + 1] then
+          for index = 2, #values do
+            if row.uri == values[index] then
               matches[#matches + 1] = row
               break
             end
@@ -1006,7 +1014,7 @@ db = {
 }
 dofile('lua/endpoints/listCollectionItems.lua')
 local result = handle()
-assert(#result.items == 4)
+assert(#result.items == 5)
 assert(result.items[1].itemIdentifier.uri == ${JSON.stringify(activityUri)} and result.items[1].itemWeight == '0.5')
 assert(result.items[1].record.uri == ${JSON.stringify(activityUri)})
 assert(result.items[1].record['$type'] == 'org.hypercerts.claim.getActivity#activityView')
@@ -1020,9 +1028,12 @@ assert(result.items[2].record.title == 'Nested summary' and result.items[2].reco
 assert(result.items[3].itemWeight == '1.25')
 assert(result.items[3].record['$type'] == 'org.hypercerts.collection.listCollectionItems#featureView')
 assert(result.items[3].record.record.title == 'Resolved feature')
-assert(result.items[3].record.indexedAt == NULL, 'exact feature indexedAt must serialize SQL NULL explicitly')
+assert(result.items[3].record.indexedAt == NULL, 'feature indexedAt must serialize SQL NULL explicitly')
 assert(result.items[3].record.author.profile.indexedAt == NULL, 'feature author indexedAt must serialize SQL NULL explicitly')
-assert(result.items[4].itemIdentifier.cid == '${unavailableCid}' and result.items[4].record == NULL)
+assert(result.items[4].itemIdentifier.cid == '${staleCid}' and result.items[4].record.cid == '${activityCid}',
+  'stale-CID item must resolve the current record by URI while retaining itemIdentifier.cid')
+assert(result.items[5].itemIdentifier.uri == ${JSON.stringify(missingActivityUri)} and result.items[5].record == NULL,
+  'unindexed item URI must resolve to NULL')
 `;
   const result = spawnSync("lua5.4", ["-e", source], { cwd: root, encoding: "utf8" });
   assert.equal(result.status, 0, `${result.stderr}${result.stdout}`);

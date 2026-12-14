@@ -55,7 +55,7 @@ For activities, distinguish repository-owner `authors` from `contributors`; `inv
 | Load one collection | `org.hypercerts.collection.getCollection` | Exact collection AT-URI in `uri`; hydrates selected related projections. |
 | Find collections by filters | `org.hypercerts.collection.listCollections` | Use filters such as author, collection URI, item URI, or tag URI. Some URI filters intentionally ignore CID; inspect the contract. Set `includeTotal=true` for the exact matching collection count before cursor and limit, including on an empty page. |
 | Find collections by text | `org.hypercerts.collection.searchCollections` | `search` is required. Matches a case-insensitive literal substring of `title`, `shortDescription` or inline `description.value`. Excludes Leaflet and external descriptions. Other filters still apply. |
-| Resolve embedded collection items | `org.hypercerts.collection.listCollectionItems` | Pass the collection AT-URI. Resolves each embedded strong reference by exact URI+CID, one level deep; see [the collection recipe](recipes.md#load-exact-collection-item-versions). |
+| Resolve embedded collection items | `org.hypercerts.collection.listCollectionItems` | Pass the collection AT-URI. Resolves each embedded strong reference by AT-URI one level deep while keeping `itemIdentifier.cid` beside `record.cid`; see [the collection recipe](recipes.md#load-collection-items). |
 
 Choose `listCollectionItems` when the caller needs the referenced item versions, not just collections matching an `itemUris` discovery filter.
 

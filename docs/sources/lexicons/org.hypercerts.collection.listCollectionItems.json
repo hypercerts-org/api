@@ -4,7 +4,7 @@
   "defs": {
     "main": {
       "type": "query",
-      "description": "Resolves one collection's embedded items in source order, one level only. Each target must match the item's exact strong-reference URI+CID; nested collections are summaries, and unavailable versions or unsupported kinds return record null. Pagination follows the latest indexed collection at the same URI across pages, even after collection changes; no version-change error or restart is required. Item additions, removals, or reordering may cause skipped or repeated results. There is no sortDirection parameter. Authentication is not required.",
+      "description": "Resolves one collection's embedded items in source order, one level only. Each item matches the current indexed record at itemIdentifier.uri while preserving the original itemIdentifier.cid so callers can detect version changes; nested collections are summaries, and unindexed or unsupported targets return record null. Pagination follows the latest indexed collection at the same URI across pages, even after collection changes; no version-change error or restart is required. Item additions, removals, or reordering may cause skipped or repeated results. There is no sortDirection parameter. Authentication is not required.",
       "parameters": {
         "type": "params",
         "required": [
@@ -147,7 +147,7 @@
     },
     "collectionItemView": {
       "type": "object",
-      "description": "One embedded collection item in source order, retaining its original strong reference and optional weight. Resolve only an exact URI+CID target one level deep; nested collections use a summary, and unavailable versions or unsupported kinds produce record null.",
+      "description": "One embedded collection item in source order, retaining its original strong reference and optional weight. Resolves the current indexed record at itemIdentifier.uri one level deep, so record.cid may differ from itemIdentifier.cid when the target was edited; nested collections use a summary, and unindexed or unsupported kinds produce record null.",
       "required": [
         "itemIdentifier",
         "record"
@@ -171,7 +171,7 @@
             "#collectionSummaryView",
             "#featureView"
           ],
-          "description": "Resolved ActivityView, CollectionSummaryView, or FeatureView using the item strong reference's exact URI+CID; otherwise null."
+          "description": "Resolved ActivityView, CollectionSummaryView, or FeatureView matched by itemIdentifier.uri (its cid may differ from itemIdentifier.cid if the target was edited); otherwise null."
         }
       }
     }

@@ -12,15 +12,15 @@ These recipes show endpoint choice and the data to carry between calls. For exac
 
 **Likely failure modes:** `search` is required even if the client wants a text search; invalid filters/cursors are not “no results”; a required hydration/query failure can fail the operation rather than produce a partial activity list. A missing exact activity from `getActivity` is distinct from an empty list. Check the operation's declared error codes and see [reliability.md](reliability.md).
 
-## Load exact collection item versions
+## Load collection items
 
 1. If the collection URI is known, optionally load its current indexed view with `org.hypercerts.collection.getCollection` and retain the collection AT-URI. Do not treat that URI as a CID-pinned collection version.
 2. Call `org.hypercerts.collection.listCollectionItems` with `collection=<full collection AT-URI>` and a bounded `limit`. It follows the collection's embedded item order; there is no `sortDirection` parameter.
-3. Preserve each item's `itemIdentifier.uri` **and** `itemIdentifier.cid`. This strong reference identifies the intended item version. Consume the resolved `record` only as that exact version; do not replace a null result with a newer record found by URI alone.
-4. `record` may be null when the exact version is unavailable or the kind is unsupported. Nested collections are returned as one-level summaries, not recursively expanded. A null resolution is a valid item result, not necessarily a failed page.
+3. Preserve each item's `itemIdentifier.uri` **and** `itemIdentifier.cid`. The endpoint resolves the current indexed record at `itemIdentifier.uri`, so edited activities, nested collections and features remain visible instead of turning into `null`. Compare `record.cid` with `itemIdentifier.cid` when a strict or audit caller needs to detect edits since the item was added.
+4. `record` is null only when the target URI is not indexed (or hidden by validation) or the record kind is unsupported. Nested collections are returned as one-level summaries, not recursively expanded. A null resolution is a valid item result, not necessarily a failed page.
 5. For another page, reuse the same collection URI and cursor. The cursor follows the latest indexed collection at that URI across pages, not a pinned collection version. If the collection changes, item additions/removals/reordering can cause repeats or skips; the endpoint does not promise snapshot pagination.
 
-**Likely failure modes:** passing a record URI where the required collection URI belongs; discarding CID and accidentally displaying a different version; assuming nested collections are expanded; or assuming pages represent one immutable collection snapshot. Inspect `org.hypercerts.collection.listCollectionItems` and `org.hypercerts.collection.getCollection` in the [bundled OpenAPI contract](openapi.json) before relying on resolution details.
+**Likely failure modes:** passing a record URI where the required collection URI belongs; assuming `record.cid` always equals `itemIdentifier.cid` without checking; assuming nested collections are expanded; or assuming pages represent one immutable collection snapshot. Inspect `org.hypercerts.collection.listCollectionItems` and `org.hypercerts.collection.getCollection` in the [bundled OpenAPI contract](openapi.json) before relying on resolution details.
 
 ## Check one actor's reactions for known subjects
 

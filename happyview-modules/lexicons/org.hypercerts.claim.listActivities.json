@@ -21,7 +21,7 @@
           "contributors": {
             "type": "array",
             "maxLength": 100,
-            "description": "Filter by contributor DID, including inline identities and the exact referenced contributor-information version.",
+            "description": "Filter by contributor DID, including inline identities and the current indexed contributor-information record at the referenced AT-URI.",
             "items": { "type": "string", "format": "did" }
           },
           "involvedActors": {

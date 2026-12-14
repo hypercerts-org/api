@@ -3240,7 +3240,7 @@
             "name": "contributors",
             "in": "query",
             "required": false,
-            "description": "Filter by contributor DID, including inline identities and the exact referenced contributor-information version.",
+            "description": "Filter by contributor DID, including inline identities and the current indexed contributor-information record at the referenced AT-URI.",
             "schema": {
               "type": "array",
               "maxItems": 100,
@@ -3746,7 +3746,7 @@
             "name": "contributors",
             "in": "query",
             "required": false,
-            "description": "Filter by contributor DID, including inline identities and the exact referenced contributor-information version.",
+            "description": "Filter by contributor DID, including inline identities and the current indexed contributor-information record at the referenced AT-URI.",
             "schema": {
               "type": "array",
               "maxItems": 100,
@@ -3861,7 +3861,7 @@
         "tags": [
           "org.hypercerts.collection"
         ],
-        "description": "Looks up one indexed collection by exact AT-URI. Hydrates its author and exact-version location and tag sibling projections; the original collection record remains unchanged. Missing related target versions are null without hiding the collection. Authentication is not required.",
+        "description": "Looks up one indexed collection by exact AT-URI. Hydrates its author and current indexed location and tag sibling projections matched by AT-URI while preserving each reference's pinned CID; the original collection record remains unchanged. Unindexed related targets are null without hiding the collection. Authentication is not required.",
         "parameters": [
           {
             "name": "uri",
@@ -3909,7 +3909,7 @@
         "tags": [
           "org.hypercerts.collection"
         ],
-        "description": "Resolves one collection's embedded items in source order, one level only. Each target must match the item's exact strong-reference URI+CID; nested collections are summaries, and unavailable versions or unsupported kinds return record null. Pagination follows the latest indexed collection at the same URI across pages, even after collection changes; no version-change error or restart is required. Item additions, removals, or reordering may cause skipped or repeated results. There is no sortDirection parameter. Authentication is not required.",
+        "description": "Resolves one collection's embedded items in source order, one level only. Each item matches the current indexed record at itemIdentifier.uri while preserving the original itemIdentifier.cid so callers can detect version changes; nested collections are summaries, and unindexed or unsupported targets return record null. Pagination follows the latest indexed collection at the same URI across pages, even after collection changes; no version-change error or restart is required. Item additions, removals, or reordering may cause skipped or repeated results. There is no sortDirection parameter. Authentication is not required.",
         "parameters": [
           {
             "name": "collection",
@@ -7455,7 +7455,7 @@
       },
       "org.hypercerts.claim.getActivity.contributorInformationView": {
         "type": "object",
-        "description": "Contributor-information record matched by the source reference's URI and CID; newer versions are not substituted.",
+        "description": "Current indexed contributor-information record matched by the source reference's AT-URI; its cid may differ from contributorIdentity.cid if the record was edited.",
         "required": [
           "uri",
           "cid",
@@ -7740,7 +7740,7 @@
       },
       "org.hypercerts.collection.getCollection.locationRecordView": {
         "type": "object",
-        "description": "Raw location record view with metadata and no author hydration, used for exact-version collection reference projections.",
+        "description": "Raw location record view with metadata and no author hydration, matched by AT-URI for collection reference projections.",
         "required": [
           "uri",
           "cid",
@@ -7779,7 +7779,7 @@
       },
       "org.hypercerts.collection.getCollection.collectionLocationView": {
         "type": "object",
-        "description": "Original strong-reference URI and CID plus the exact referenced location record view, or null when that version is unavailable.",
+        "description": "Original strong-reference URI and CID plus the current indexed location record view at that URI (record.cid may differ from cid if the location was edited), or null when unindexed.",
         "required": [
           "uri",
           "cid",
@@ -7812,7 +7812,7 @@
       },
       "org.hypercerts.collection.getCollection.vocabTagRecordView": {
         "type": "object",
-        "description": "Raw vocabulary-tag record view with metadata and no author hydration, used for exact-version collection reference projections.",
+        "description": "Raw vocabulary-tag record view with metadata and no author hydration, matched by AT-URI for collection reference projections.",
         "required": [
           "uri",
           "cid",
@@ -7851,7 +7851,7 @@
       },
       "org.hypercerts.collection.getCollection.collectionTagView": {
         "type": "object",
-        "description": "Original strong-reference URI and CID plus the exact referenced vocabulary-tag record view, or null when that version is unavailable.",
+        "description": "Original strong-reference URI and CID plus the current indexed vocabulary-tag record view at that URI (record.cid may differ from cid if the tag was edited), or null when unindexed.",
         "required": [
           "uri",
           "cid",
@@ -7880,7 +7880,7 @@
       },
       "org.hypercerts.collection.getCollection.collectionView": {
         "type": "object",
-        "description": "Collection record with hydrated author and exact-version location and tag projections. Missing author sidecars are null; unavailable referenced versions retain their source URI and CID with a null record. The original record is unchanged.",
+        "description": "Collection record with hydrated author and URI-matched location and tag projections. Missing author sidecars are null; location and tag projections retain their source URI and pinned CID alongside the current indexed record (or null when unindexed). The original record is unchanged.",
         "required": [
           "uri",
           "cid",
@@ -8614,7 +8614,7 @@
       },
       "org.hypercerts.collection.listCollectionItems.collectionItemView": {
         "type": "object",
-        "description": "One embedded collection item in source order, retaining its original strong reference and optional weight. Resolve only an exact URI+CID target one level deep; nested collections use a summary, and unavailable versions or unsupported kinds produce record null.",
+        "description": "One embedded collection item in source order, retaining its original strong reference and optional weight. Resolves the current indexed record at itemIdentifier.uri one level deep, so record.cid may differ from itemIdentifier.cid when the target was edited; nested collections use a summary, and unindexed or unsupported kinds produce record null.",
         "required": [
           "itemIdentifier",
           "record"
@@ -8641,7 +8641,7 @@
                     "$ref": "#/components/schemas/org.hypercerts.collection.listCollectionItems.featureView"
                   }
                 ],
-                "description": "Resolved ActivityView, CollectionSummaryView, or FeatureView using the item strong reference's exact URI+CID; otherwise null."
+                "description": "Resolved ActivityView, CollectionSummaryView, or FeatureView matched by itemIdentifier.uri (its cid may differ from itemIdentifier.cid if the target was edited); otherwise null."
               },
               {
                 "type": "null"
