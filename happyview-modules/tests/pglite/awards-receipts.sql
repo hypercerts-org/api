@@ -1,16 +1,5 @@
--- Mirror HappyView's PostgreSQL text columns and existing lookup indexes.
-CREATE TABLE happyview_records (
-    uri text PRIMARY KEY, did text NOT NULL, collection text NOT NULL,
-    rkey text NOT NULL, record text NOT NULL, cid text NOT NULL,
-    indexed_at text, created_at text NOT NULL
-);
-CREATE INDEX ON happyview_records (did, collection);
-CREATE INDEX ON happyview_records (collection);
-CREATE INDEX ON happyview_records (created_at DESC, uri DESC);
-CREATE INDEX ON happyview_records (collection, indexed_at DESC);
-CREATE SCHEMA hc_validation;
-CREATE TABLE hc_validation.invalid_records (uri text PRIMARY KEY, cid text, collection text);
-
+-- Badge awards, responses and receipts for the indexes in migration 002:
+-- 12,000 rows per indexed collection across 4,000 subjects.
 -- Each subject appears as a bare DID, typed DID and strong ref.
 CREATE TEMP TABLE subjects AS
 SELECT n, 'did:plc:s' || (n % 4000) AS did,
@@ -47,6 +36,6 @@ FROM (SELECT *, CASE WHEN n % 3 = 0 THEN jsonb_build_object('$type','app.certifi
                ELSE jsonb_build_object('$type','com.atproto.repo.strongRef','uri',target) END AS party
       FROM subjects) parties;
 
-INSERT INTO hc_validation.invalid_records
-SELECT uri, cid, collection FROM happyview_records WHERE rkey = '2001';
+INSERT INTO hc_validation.invalid_records (uri, cid, collection, errors, lexicon_rev)
+SELECT uri, cid, collection, '[]', 'test' FROM happyview_records WHERE rkey = '2001';
 ANALYZE;

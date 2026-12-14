@@ -39,13 +39,7 @@ After the deploy, compare query plans and API timings on the real data. Include 
 
 ### Reproduce the plan check
 
-From the repository root, with the workspace installed, Lua 5.4 and PostgreSQL 17 (`initdb`, `pg_ctl`, `psql`) on `PATH`, run as a non-root user:
-
-```sh
-node happyview-modules/tests/query-indexes/check.js
-```
-
-This creates and removes a private Unix-socket cluster. It captures the primary SQL and binds from the generated Lua handlers, prepares generic plans and compares rows and `EXPLAIN ANALYZE` before and after building the indexes from migration 002. Times are illustrative, not HTTP latencies or pass criteria. The dataset has 12,000 rows per indexed collection, distributed across 4,000 subjects. If all responses belong to one DID, a higher estimated lateral join cost can instead lead PostgreSQL to pick a parallel scan for `badgeUris`. Check plans on real distributions rather than forcing index scans.
+`happyview-modules/tests/unit/plans/indexes.test.js` runs in `pnpm test:unit`. It seeds about 54,000 records in 21 collections into PGlite (in-process PostgreSQL 17) with HappyView's tables and the validator's migrations, captures the SQL and binds from the generated Lua handlers and checks their generic plans (`plan_cache_mode=force_generic_plan`) for each index from migrations 002 and 003. It runs `VACUUM ANALYZE` after seeding, as autovacuum would: until then, rows inserted after the trigram index was built wait in its pending list and PostgreSQL avoids the index. The awards, responses and receipts have 12,000 rows per collection, distributed across 4,000 subjects. If all responses belong to one DID, a higher estimated lateral join cost can instead lead PostgreSQL to pick a parallel scan for `badgeUris`. Check plans on real distributions rather than forcing index scans.
 
 ## Audit of the 67 manifest queries
 

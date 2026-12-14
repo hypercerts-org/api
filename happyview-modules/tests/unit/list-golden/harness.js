@@ -72,7 +72,8 @@ function compareIds(a, b) {
 
 // Runs each case against a fresh copy of the bundle with a fake db that
 // records every db.raw call and answers call N with `case.rowsByCall[N]`, else
-// `case.rows`, else no rows. Output is one JSON line per case.
+// `case.rows`, else no rows. A `{ error }` answer raises that error instead.
+// Output is one JSON line per case.
 const RUNNER = String.raw`
 local NULL = setmetatable({}, { __tostring = function() return "null" end })
 local ARRAYS = setmetatable({}, { __mode = "k" })
@@ -133,7 +134,9 @@ local function dec(s)
         if d == "}" then return o elseif d ~= "," then error("json.decode: obj") end
       end
     elseif c == "[" then
+      -- Like HappyView's json.decode, a decoded array stays an array when empty.
       local a = {}
+      ARRAYS[a] = true
       i = i + 1; ws()
       if s:sub(i, i) == "]" then i = i + 1; return a end
       while true do
@@ -177,6 +180,8 @@ for _, case in ipairs(CASES) do
       end
       calls[#calls + 1] = { sql = sql, binds = binds }
       local by_call = case.rowsByCall and case.rowsByCall[#calls]
+      -- A replayed database error, raised the way HappyView's db.raw raises it.
+      if by_call and by_call.error then error(by_call.error, 0) end
       return by_call or case.rows or {}
     end,
   }
@@ -221,12 +226,15 @@ function execute(bundle, cases, scriptVariables) {
   return records;
 }
 
+/** Prefix of HappyView's db.raw failure, which a handler may let escape. */
+export const DB_ERROR = "db.raw query failed: ";
+
 // Handler rejections are `Name: message` (level-0 error, no source location).
 // A located error (`bundle:12: ...`) is kept unstripped so it fails here. Anything else is a
 // Lua runtime error, i.e. the harness or fixture rows are wrong, and a golden
 // that recorded it would pin a crash instead of behavior.
 function assertHandlerOutcome(name, { error }) {
-  if (error === undefined) return;
+  if (error === undefined || error.startsWith(DB_ERROR)) return;
   if (error.startsWith("stdin:") || !/^[A-Z][A-Za-z]+: /.test(error)) {
     throw new Error(`case "${name}" hit a Lua runtime error, not a handler outcome: ${error}`);
   }

@@ -1,0 +1,55 @@
+// The API's own indexes (validator migrations 002 and 003) in the generic
+// plans of the queries they exist for, on a production-sized dataset.
+import { readFileSync } from "node:fs";
+import test, { after } from "node:test";
+import { assertPlan, createPlanDatabase } from "../../pglite/plans.js";
+
+const db = await createPlanDatabase();
+after(() => db.close());
+
+const source = (name) =>
+  readFileSync(new URL(`../../../lua/endpoints/${name}.lua`, import.meta.url), "utf8");
+
+const did = "did:plc:s1";
+const uri = `at://${did}/org.hypercerts.collection/1`;
+const cases = {
+  listBadgeAwards: [
+    [{ subjects: did }, "hc_award_subject_string", "hc_award_subject_did"],
+    [{ subjects: uri }, "hc_award_subject_uri"],
+    [{ badgeUris: "at://did:plc:i/app.certified.badge.definition/1" }, "hc_award_badge_uri"],
+    [{ subjects: [did, uri], includeTotal: true }, "hc_award_subject_uri"],
+  ],
+  listBadgeResponses: [
+    [{ badgeAward: "at://did:plc:i/app.certified.badge.award/1" }, "hc_response_award_uri"],
+    [
+      { badgeAward: "at://did:plc:i/app.certified.badge.award/1", includeTotal: true },
+      "hc_response_award_uri",
+    ],
+  ],
+  listReceipts: [
+    [{ from: did }, "hc_receipt_from_did"],
+    [{ from: uri }, "hc_receipt_from_uri"],
+    [{ to: did }, "hc_receipt_to_did"],
+    [{ to: uri }, "hc_receipt_to_uri"],
+    [{ from: [did, uri], includeTotal: true }, "hc_receipt_from_did", "hc_receipt_from_uri"],
+    [{ forUris: uri }, "hc_receipt_for_uri"],
+    [{ transactionIds: ["tx1", "tx2"] }, "hc_receipt_transaction"],
+  ],
+  searchActivities: [[{ search: "wetland" }, "hc_record_search_trgm"]],
+  searchCollections: [[{ search: "kenya" }, "hc_record_search_trgm"]],
+};
+
+for (const [endpoint, filters] of Object.entries(cases)) {
+  for (const [params, ...indexes] of filters) {
+    test(`${endpoint} ${JSON.stringify(params)} uses ${indexes.join(", ")}`, async () => {
+      await assertPlan(db, source(endpoint), params, { indexes, seqScan: false });
+    });
+  }
+}
+
+// The counted list path parses each candidate record once.
+for (const endpoint of ["listProfiles", "listOrganizations"]) {
+  test(`${endpoint} with includeTotal parses each record once`, async () => {
+    await assertPlan(db, source(endpoint), { includeTotal: true, limit: 5 }, { parsesOnce: true });
+  });
+}

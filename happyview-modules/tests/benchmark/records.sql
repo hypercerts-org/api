@@ -46,6 +46,6 @@ SELECT repo || nsid || '/' || rkey, did, nsid, rkey,
    END)::text, cid, stamp, stamp
 FROM fixtures;
 
-INSERT INTO hc_validation.invalid_records
-SELECT uri, cid, collection FROM happyview_records WHERE cid = 'record500';
+INSERT INTO hc_validation.invalid_records (uri, cid, collection, errors, lexicon_rev)
+SELECT uri, cid, collection, '[]', 'test' FROM happyview_records WHERE cid = 'record500';
 ANALYZE;

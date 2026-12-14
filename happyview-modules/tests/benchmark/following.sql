@@ -26,6 +26,6 @@ SELECT 'at://' || did || '/' || nsid || '/' || key, did, nsid, key,
   'follow' || key, stamp, stamp
 FROM follows;
 
-INSERT INTO hc_validation.invalid_records
-SELECT uri, cid, collection FROM happyview_records WHERE cid IN ('target798', 'followr1000');
+INSERT INTO hc_validation.invalid_records (uri, cid, collection, errors, lexicon_rev)
+SELECT uri, cid, collection, '[]', 'test' FROM happyview_records WHERE cid IN ('target798', 'followr1000');
 ANALYZE;

@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
-import { PGlite } from "@electric-sql/pglite";
-import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
 import { runQuiet } from "../../tooling/task-compose.js";
+import { createDatabase, loadSql } from "../pglite/happyview.js";
 import { hexCursor, runCases } from "../unit/list-golden/harness.js";
 
 const { values, positionals } = parseArgs({
@@ -17,7 +16,8 @@ const base = runQuiet("git", [
   "--end-of-options",
   `${positionals[0] ?? "HEAD"}^{commit}`,
 ]);
-const db = new PGlite({ extensions: { pg_trgm } });
+// HappyView's tables with the validator's indexes, including 002 and 003, as in production.
+const db = await createDatabase();
 
 // Capture the primary SQL and bind values from the actual generated handler.
 // No page rows: the fake db supplies only the count sentinel when needed.
@@ -137,7 +137,7 @@ function countedPage(name, baseParams, expected) {
 }
 
 async function compareFollowing() {
-  await db.exec(readFileSync(new URL("./following.sql", import.meta.url), "utf8"));
+  await loadSql(db, new URL("./following.sql", import.meta.url));
   const actor = "did:web:follower.invalid";
   const follow = (key) => `at://${actor}/app.certified.graph.entityFollow/${key}`;
   const first = { actor, limit: 1 };
@@ -256,22 +256,12 @@ async function compareUris(endpoint, collection) {
 }
 
 try {
-  await db.exec(readFileSync(new URL("./search.sql", import.meta.url), "utf8"));
-  // The validator's migrate runs this outside a transaction, one statement at a time.
-  for (const file of ["002_api_query_indexes.sql", "003_search_trigrams.sql"]) {
-    const migration = new URL(
-      `../../../packages/record-validator/migrations/${file}`,
-      import.meta.url,
-    );
-    for (const statement of readFileSync(migration, "utf8").split(/;[ \t]*$/m)) {
-      if (statement.trim()) await db.exec(statement); // NOSONAR: statements run in order
-    }
-  }
+  await loadSql(db, new URL("./search.sql", import.meta.url));
   process.stdout.write(`PGlite SQL medians, 10 samples: ${base.slice(0, 8)} → working tree\n`);
   await compare("searchActivities", searches);
   await compare("searchCollections", searches);
   await compareFollowing();
-  await db.exec(readFileSync(new URL("./actors.sql", import.meta.url), "utf8"));
+  await loadSql(db, new URL("./actors.sql", import.meta.url));
   await compare("listProfiles", [
     actorPage,
     countedPage("total", actorPage.params, 1999),
@@ -283,7 +273,7 @@ try {
     countedPage("filtered later page", { ...orgFilters, cursor: orgCursor, limit: 5 }, 49),
     countedPage("no matches", { visibility: "absent", limit: 1 }, 0),
   ]);
-  await db.exec(readFileSync(new URL("./records.sql", import.meta.url), "utf8"));
+  await loadSql(db, new URL("./records.sql", import.meta.url));
   for (const [endpoint, filters] of Object.entries(recordFilters)) {
     // One oversized evaluation is omitted by the view, independently of validation.
     const total = endpoint === "listEvaluations" ? 498 : 499;

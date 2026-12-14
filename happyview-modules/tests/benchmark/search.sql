@@ -1,16 +1,4 @@
--- Relevant subset of HappyView's PostgreSQL schema. In particular, record is
--- text, so the cost of each record::jsonb expression is part of the benchmark.
-CREATE TABLE happyview_records (
-  uri text PRIMARY KEY, did text, collection text, rkey text,
-  record text, cid text, indexed_at text, created_at text
-);
-CREATE INDEX ON happyview_records (collection);
-CREATE INDEX ON happyview_records (did, collection);
-CREATE INDEX ON happyview_records (collection, indexed_at DESC);
-CREATE INDEX ON happyview_records (created_at DESC, uri DESC);
-CREATE SCHEMA hc_validation;
-CREATE TABLE hc_validation.invalid_records (uri text PRIMARY KEY, cid text, collection text);
-
+-- Seeds the database createDatabase() in ../pglite/happyview.js creates.
 -- Per collection: 10 title hits, 10 inline hits, 10 Leaflet decoys.
 -- All fit on one page. Half have inline text, a quarter Leaflet, a quarter neither.
 INSERT INTO happyview_records

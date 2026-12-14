@@ -11,7 +11,7 @@ pnpm check
 pnpm build
 ```
 
-`pnpm test:unit` runs the discovered tests under `happyview-modules/tests/unit`; unit tests use local fixtures and fake process/network adapters, and do not seed a database or contact HappyView. `pnpm check` also checks generated-source freshness, JavaScript and Lua lint, types, endpoint tests, and the `@hypercerts-org/api` package in `packages/api/`. `pnpm build` emits Lua handlers declared by the root and module manifests, builds the endpoint explorer, and builds `@hypercerts-org/api`. Shared Lua files are bundled into capability handlers rather than installed independently.
+`pnpm test:unit` runs the discovered tests under `happyview-modules/tests/unit`; unit tests use local fixtures, fake process/network adapters and in-process PGlite databases, and do not contact HappyView. `pnpm check` also checks generated-source freshness, JavaScript and Lua lint, types, endpoint tests, and the `@hypercerts-org/api` package in `packages/api/`. `pnpm build` emits Lua handlers declared by the root and module manifests, builds the endpoint explorer, and builds `@hypercerts-org/api`. Shared Lua files are bundled into capability handlers rather than installed independently.
 
 `pnpm check` also typechecks and unit-tests `packages/record-validator`. Its PostgreSQL integration test is `pnpm test:record-validator`: it needs Docker and the pinned PostgreSQL image pulled or cached (override with `RECORD_VALIDATOR_TEST_POSTGRES_IMAGE`), but no `psql` or HappyView image. See [packages/record-validator/README.md](packages/record-validator/README.md).
 
@@ -43,6 +43,14 @@ Check that a full cursor walk on fixed fixtures agrees with `totalCount`. Cover 
 ## Query plans
 
 For new queries and changes to filtering, joins, ordering or pagination, update the [query audit](happyview-modules/query-paths.md). Provide an index-backed path for selective lookups, added as a new migration in `packages/record-validator/migrations`. A bounded page should not require work proportional to the whole collection without a documented reason. Check `EXPLAIN (ANALYZE, BUFFERS)` on realistic data, including common and rare values, misses, later pages and optional totals. Check generic prepared plans too: a bound collection name can make a partial index ineligible. Keep request data bound. Small-table sequential scans are fine; look at rows visited and buffers, not just the scan name.
+
+## Change gates
+
+Three local checks for query changes. Each runs the generated Lua handlers on PGlite (in-process PostgreSQL 17) with HappyView's tables and every record validator migration, so build the bundles first (`pnpm --filter @hypercerts-org/happyview-modules run build:lua`). They need Lua 5.4, not Docker. Use trusted Git refs only: the gates run the base's Lua locally.
+
+- **Response parity:** `pnpm parity --base <ref>` (default `HEAD`; use the immediate base of a stacked PR). It seeds the HTTP suites' fixtures, including hidden records and malformed dates, and serves them through a local stand-in for HappyView's XRPC queries. It runs the HTTP suites against it, then walks up to three pages of every list without required parameters, in both directions and with totals. Each request runs on the base's handlers and the working tree's, and any difference in result or error fails with a diff (`+` working tree, `-` base). It also fails if no request reaches a manifest query. It takes about two minutes. The stand-in decodes parameters and converts `db.raw` rows as HappyView does, and the HTTP suites pass against it.
+- **Query plans:** `happyview-modules/tests/unit/plans/`, part of `pnpm test:unit`. `createPlanDatabase()` in `tests/pglite/plans.js` seeds about 54,000 records in 21 collections. `assertPlan(db, source, params, { indexes, seqScan: false, parsesOnce: true })` checks the generic plan (`plan_cache_mode=force_generic_plan`) of a handler's query: the indexes it must use, no sequential scan of `happyview_records`, and at most one `record::jsonb` cast per row in any plan node. Pass `generic: false` for a custom plan and `call` for a later query of the handler. `indexes.test.js` covers the indexes from migrations 002 and 003.
+- **SQL timings:** `pnpm bench:sql <ref> [--explain]`, below.
 
 ## Local SQL benchmark
 
