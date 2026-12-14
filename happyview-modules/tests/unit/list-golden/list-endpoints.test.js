@@ -178,6 +178,26 @@ test("activity, collection, and receipt totals are opt-in and preserve page-only
   }
 });
 
+test("trigram searches bind literal patterns and fall back for short or fragmented terms", () => {
+  for (const id of [
+    "org.hypercerts.claim.searchActivities",
+    "org.hypercerts.collection.searchCollections",
+  ]) {
+    const { source } = endpoints.find((endpoint) => endpoint.id === id);
+    const cases = ["  AbC %_!\\  ", "ab", "ab_cd", "%%!", "  "].map((search) => ({
+      name: search,
+      params: { search },
+    }));
+    const [indexed, ...fallback] = runCases(source, cases, { HYPERCERTS_SEARCH_TRIGRAMS: "true" });
+    const [plain, ...rest] = runCases(source, cases);
+    assert.deepEqual(fallback, rest);
+    const { sql, binds } = indexed.calls[0];
+    assert.doesNotMatch(sql, /AbC/);
+    assert.match(sql, /LIKE lower\(\$2\) ESCAPE '!'/);
+    assert.deepEqual(binds, plain.calls[0].binds.with(1, "%AbC !%!_!!\\%"));
+  }
+});
+
 // The "off" switch must emit today's SQL. Collapsing the visible-records
 // expression in the default (filtering) SQL must give exactly the SQL produced
 // with HYPERCERTS_HIDE_INVALID_RECORDS=false, and that SQL must not touch hc_validation.
@@ -193,7 +213,7 @@ test("HYPERCERTS_HIDE_INVALID_RECORDS=false emits the unfiltered SQL for every l
     const cases = casesFor(endpoint);
     const on = runCases(endpoint.source, cases);
     for (const setting of ["false", " FALSE "]) {
-      const off = runCases(endpoint.source, cases, { hideInvalidSetting: setting });
+      const off = runCases(endpoint.source, cases, { HYPERCERTS_HIDE_INVALID_RECORDS: setting });
       assert.equal(off.length, on.length);
       off.forEach((record, index) => {
         const where = `${endpoint.id} [${record.case}] with ${JSON.stringify(setting)}`;

@@ -2,26 +2,27 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { PGlite } from "@electric-sql/pglite";
+import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
 import { runQuiet } from "../../tooling/task-compose.js";
 import { runCases } from "../unit/list-golden/harness.js";
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
-  options: { explain: { type: "boolean" } },
+  options: { explain: { type: "boolean" }, trigrams: { type: "boolean" } },
 });
-assert.ok(positionals.length <= 1, "Usage: pnpm bench:sql [base-ref] [--explain]");
+assert.ok(positionals.length <= 1, "Usage: pnpm bench:sql [base-ref] [--explain] [--trigrams]");
 const base = runQuiet("git", [
   "rev-parse",
   "--verify",
   "--end-of-options",
   `${positionals[0] ?? "HEAD"}^{commit}`,
 ]);
-const db = new PGlite();
+const db = new PGlite({ extensions: { pg_trgm } });
 
 // Capture the primary SQL and bind values from the actual generated handler.
 // The fake db returns no rows, so this intentionally excludes page hydration.
-function queries(source, cases) {
-  return runCases(source, cases).map(({ name, calls, outcome }) => {
+function queries(source, cases, scriptVariables) {
+  return runCases(source, cases, scriptVariables).map(({ name, calls, outcome }) => {
     assert.ok(!outcome.error, `${name}: ${outcome.error}`);
     assert.equal(calls.length, 1, `${name}: expected one primary query`);
     return calls[0];
@@ -48,7 +49,8 @@ async function medians(pair) {
 async function compare(endpoint, cases) {
   const file = `happyview-modules/lua/endpoints/${endpoint}.lua`;
   const before = queries(runQuiet("git", ["show", `${base}:${file}`]), cases);
-  const after = queries(readFileSync(file, "utf8"), cases);
+  const settings = values.trigrams ? { HYPERCERTS_SEARCH_TRIGRAMS: "true" } : undefined;
+  const after = queries(readFileSync(file, "utf8"), cases, settings);
   await Array.fromAsync(cases, async ({ name, check = assert.deepEqual }, index) => {
     const pair = [before[index], after[index]];
     const execute = ({ sql, binds }) => db.query(sql, binds);
@@ -91,10 +93,24 @@ const searches = [
   { name: "inline", params: { search: "kenya" }, check: checkInline },
   { name: "short", params: { search: "ke" }, check: checkInline },
   { name: "common", params: { search: "survey" } },
+  {
+    name: "literal",
+    params: { search: "  rATe %_!\\  " },
+    check: (after, before) => {
+      assert.equal(after.length, 1);
+      assert.deepEqual(after, before);
+    },
+  },
 ];
 
 try {
   await db.exec(readFileSync(new URL("./search.sql", import.meta.url), "utf8"));
+  if (values.trigrams) {
+    await db.exec("CREATE EXTENSION pg_trgm");
+    await db.exec(readFileSync(new URL("../../sql/search-trigrams.sql", import.meta.url), "utf8"));
+    await db.exec("ANALYZE happyview_records");
+    process.stdout.write("Trigram index installed; only the working tree uses indexed search.\n");
+  }
   process.stdout.write(`PGlite SQL medians, 10 samples: ${base.slice(0, 8)} → working tree\n`);
   await compare("searchActivities", searches);
   await compare("searchCollections", searches);

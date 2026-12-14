@@ -18,7 +18,10 @@ SELECT 'at://did:web:bench.invalid/' || nsid || '/' || i, 'did:web:bench.invalid
   jsonb_strip_nulls(jsonb_build_object(
     type_key, nsid, 'createdAt', stamp,
     'title', CASE WHEN i % 200 = 2 THEN 'Wetland survey' ELSE 'Forest survey' END || i,
-    'shortDescription', 'Community monitoring',
+    'shortDescription', CASE i
+      WHEN 3 THEN 'Rate %_!\'
+      WHEN 4 THEN 'Rate ab!\'
+      ELSE 'Community monitoring' END,
     'description', CASE
       WHEN i % 2 = 0 THEN jsonb_build_object(type_key, 'org.hypercerts.defs#descriptionString',
         'value', repeat('Monitoring forest restoration. ', 16) ||

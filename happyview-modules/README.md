@@ -76,6 +76,28 @@ Every query leaves out records listed in `hc_validation.invalid_records`, the ta
 - Exact lookups use `invalid_records`' primary key; lists and counts anti-join through `invalid_records_collection_idx`. The validator keeps the table to records that currently fail, so it stays small.
 - The role in `HYPERCERTS_VALIDATION_DATABASE_URL` needs `USAGE` on schema `hc_validation` and `SELECT` on `hc_validation.invalid_records`.
 
+## Optional search index
+
+`searchActivities` and `searchCollections` normally parse each candidate once for the text filter. If most searches match few records, a PostgreSQL `pg_trgm` GIN index can reduce that work. It covers titles, short descriptions and inline long descriptions only. It costs disk space and additional work on writes, and terms that match most records can be slower. Compare representative searches before enabling it.
+
+1. Have the database administrator enable `pg_trgm` in the HappyView database (`CREATE EXTENSION IF NOT EXISTS pg_trgm;`). As table owner, run the following from the repository root with `psql` connected to that database in autocommit mode. `install:api` does not run this SQL.
+
+   ```sh
+   psql -X -v ON_ERROR_STOP=1 -f happyview-modules/sql/search-trigrams.sql
+   psql -X -v ON_ERROR_STOP=1 -c 'ANALYZE happyview_records'
+   ```
+
+2. Verify the following returns one row with `indisvalid` true and the definition in [search-trigrams.sql](sql/search-trigrams.sql). `IF NOT EXISTS` checks only the name. If a concurrent build was interrupted and left an invalid index, drop it as below and retry.
+
+   ```sql
+   SELECT indisvalid, pg_get_indexdef(indexrelid)
+   FROM pg_index WHERE indexrelid = to_regclass('hc_record_search_trgm');
+   ```
+
+3. Set the HappyView script variable `HYPERCERTS_SEARCH_TRIGRAMS` to exactly `true`. This enables literal, escaped `LIKE` for terms containing at least three consecutive ASCII letters or digits. Other terms keep the default query. Enabling this without the index can slow down searches.
+
+To roll back, remove the script variable first, then run `DROP INDEX CONCURRENTLY IF EXISTS hc_record_search_trgm;` outside a transaction. Other applications can continue using `pg_trgm`.
+
 ## Deploys
 
 Pushing to `main`, `staging` or `production` runs [`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml), which installs this bundle into the matching environment's HappyView with `pnpm install:api --override`, so assets that differ from this repository are replaced (the repository is the source of truth). Branches map to GitHub environments explicitly:

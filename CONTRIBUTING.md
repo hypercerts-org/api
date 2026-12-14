@@ -29,11 +29,14 @@ Run from the root with the dependencies and Lua above. No Docker or live credent
 pnpm --filter @hypercerts-org/happyview-modules run build:lua
 pnpm bench:sql                         # HEAD vs working tree
 pnpm bench:sql origin/main --explain   # or use the immediate base of a stacked PR
+pnpm bench:sql HEAD --trigrams --explain  # default vs opt-in indexed search
 ```
 
 `happyview-modules/tests/benchmark/sql.js` uses the golden harness to capture the primary SQL and binds from each generated Lua bundle. It runs both on one in-memory PGlite database, checks the rows, then alternates execution order for ten samples each. `--explain` adds both plans. Use trusted Git refs only: the harness runs their Lua locally.
 
-The cases search 2,000 activities and 2,000 collections by title, missing text, inline description, a two-letter substring and a common word. To measure another handler, add a `compare` call with `{ name, params }` cases and seed the relevant records and indexes alongside `search.sql`. By default ordered rows must match. Supply `check(after, before)` for an intentional change. These medians include local SQL execution and row decoding, not HTTP, follow-up hydration or production load. Repeat a surprising result and inspect the plans before drawing conclusions.
+The cases search 2,000 activities and 2,000 collections by title, missing text, inline description, a two-letter substring, a common word and literal wildcard characters. `--trigrams` installs the [optional index](happyview-modules/README.md#optional-search-index) in PGlite and enables `HYPERCERTS_SEARCH_TRIGRAMS` only for the working tree. Look for `hc_record_search_trgm` in selective plans and the default scan for the two-letter term.
+
+To measure another handler, add a `compare` call with `{ name, params }` cases and seed the relevant records and indexes alongside `search.sql`. By default ordered rows must match. Supply `check(after, before)` for an intentional change. These medians include local SQL execution and row decoding, not HTTP, follow-up hydration or production load. Repeat a surprising result and inspect the plans before drawing conclusions.
 
 ## API reference snapshots
 
