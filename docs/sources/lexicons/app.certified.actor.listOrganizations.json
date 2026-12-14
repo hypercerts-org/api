@@ -21,6 +21,11 @@
             "type": "string",
             "description": "Exact visibility match; omission is unrestricted, but records with no visibility value do not match."
           },
+          "includeTotal": {
+            "type": "boolean",
+            "default": false,
+            "description": "When true, count all organizations matching the supplied filters before cursor and limit, including organizations without a profile."
+          },
           "sortDirection": {
             "type": "string",
             "default": "desc",
@@ -77,6 +82,11 @@
         "cursor": {
           "type": "string",
           "description": "Opaque cursor for the next page; omitted when there is no next page."
+        },
+        "totalCount": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Exact number of visible indexed organization records matching all filters before cursor and limit. Present only when includeTotal is true, even on an empty page."
         }
       }
     }

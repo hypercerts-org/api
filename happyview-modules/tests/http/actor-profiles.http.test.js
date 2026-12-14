@@ -97,16 +97,20 @@ test("listProfiles paginates tied createdAt keys in both directions without repe
     const expectedUris = expectedUrisByDirection[direction];
     const expectedUriSet = new Set(expectedUris);
     const actorUris = [];
+    const totals = new Set();
+    let walked = 0;
     let cursor;
     let actorPages = 0;
 
     for (let pageNumber = 0; pageNumber < 50; pageNumber += 1) {
-      const params = { sortDirection: direction, limit: 2, ...(cursor ? { cursor } : {}) };
+      const params = { sortDirection: direction, limit: 2, includeTotal: true, cursor };
       const { response, body } = await requestActorEndpoint(
         "app.certified.actor.listProfiles",
         params,
       );
       assert.equal(response.status, 200, JSON.stringify(body));
+      walked += body.profiles.length;
+      totals.add(body.totalCount);
       const pageActorProfiles = body.profiles.filter(({ uri }) => expectedUriSet.has(uri));
       if (pageActorProfiles.length > 0) actorPages += 1;
       assert.ok(
@@ -118,6 +122,7 @@ test("listProfiles paginates tied createdAt keys in both directions without repe
       assert.ok(pageNumber < 49, "profile pagination did not terminate");
     }
 
+    assert.deepEqual([...totals], [walked]);
     assert.deepEqual(actorUris, expectedUris);
     assert.equal(new Set(actorUris).size, expectedUris.length);
     assert.ok(actorPages > 1, `${direction} tied actor profiles must cross a page boundary`);

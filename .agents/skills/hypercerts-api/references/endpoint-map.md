@@ -23,11 +23,11 @@ Inspect the exact operation in the bundled OpenAPI contract before constructing 
 | Load multiple actors by DID | `app.certified.actor.getActors` | Send 1–100 repeated `actors` DIDs. `{ actors }` preserves order and duplicates. Views omit `handle`; use `getActor` if you need one. |
 | Load one Certified profile | `app.certified.actor.getProfile` | `actor` is one DID or handle. Handle resolution is part of this operation. |
 | Load profiles for known actors | `app.certified.actor.getProfiles` | `actors` is a repeated array of DIDs; each result corresponds to an input occurrence and its profile may be null. |
-| Browse indexed profiles | `app.certified.actor.listProfiles` | Use for paged discovery, not free-text search. |
+| Browse or count indexed profiles | `app.certified.actor.listProfiles` | `includeTotal=true` returns the full profile count before pagination, including accounts with organization records. |
 | Find profiles by text | `app.certified.actor.searchProfiles` | `search` is required; optionally constrain by actor DIDs. Check this endpoint's text/filter rules. |
 | Load one actor's organization sidecar | `app.certified.actor.getOrganization` | `actor` is a DID. If no indexed sidecar exists, this single lookup declares `RecordNotFound`; unlike `getOrganizations`, it does not return a nullable organization per actor. |
 | Load organization context for known actors | `app.certified.actor.getOrganizations` | `actors` is a repeated DID array; results preserve request order and an absent organization is null per result. |
-| Browse/filter organizations | `app.certified.actor.listOrganizations` | Use for organization-type/visibility filters and pagination. |
+| Browse, filter or count organizations | `app.certified.actor.listOrganizations` | `includeTotal=true` counts organizations matching the type and visibility filters before pagination, including organizations without profiles. |
 | Find organizations by text | `app.certified.actor.searchOrganizations` | Searches organization legal name and associated profile text, with optional organization filters. |
 
 Use `getProfiles`/`getOrganizations` for known DID sets; use `list` or `search` for discovery. A missing optional profile inside an organization view is not the same as a missing organization record. Organization actor views from these four endpoints include `location` (the resolved, raw indexed location record, or null; `organization.record.location` stays the strong reference); use it instead of a second `getLocation` call. Organization views nested in other endpoints' author or actor views do not include it.

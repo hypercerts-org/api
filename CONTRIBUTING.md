@@ -35,7 +35,9 @@ pnpm bench:sql origin/main --explain   # or use the immediate base of a stacked 
 
 The cases search 2,000 activities and 2,000 collections by title, missing text, inline description, a two-letter substring, a common word and literal wildcard characters. The database also gets the [search index](happyview-modules/query-paths.md#search-index) from the validator's migration 003, as production does. Look for `hc_record_search_trgm` in selective plans and the default scan for the two-letter term.
 
-To measure another handler, add a `compare` call with `{ name, params }` cases and seed the relevant records and indexes alongside `search.sql`. By default ordered rows must match. Supply `check(after, before)` for an intentional change. These medians include local SQL execution and row decoding, not HTTP, follow-up hydration or production load. Repeat a surprising result and inspect the plans before drawing conclusions.
+The actor cases measure list pages over 2,000 profiles and 1,000 organizations. Each `total` case compares a page without a count on the base to the same page with `includeTotal=true` on the working tree. SQL rows include the lookahead row or a count-only row on empty pages.
+
+To measure another handler, add a `compare` call with `{ name, params }` cases and seed the relevant records and indexes alongside `search.sql`. By default ordered rows must match. Supply `check(after, before)` for an intentional change and `baseParams` for a capability the base does not support. These medians include local SQL execution and row decoding, not HTTP, follow-up hydration or production load. Repeat a surprising result and inspect the plans before drawing conclusions.
 
 ## API reference snapshots
 
@@ -84,7 +86,7 @@ The HTTP gate fails if it discovers no suites, executes no `node:test` cases, or
 - Acknowledgement exact retrieval and full-record preservation, hydrated and absent publisher sidecars, repeated author/subject filters, ascending and descending pagination across timestamp ties, and named errors.
 - Badge-query baseline-aware definition feeds and discriminating filters, exact-version award/response lookups, recipient status, opt-in award totals across filters and past-the-end pages, raw response history, bidirectional tied pagination, nullable sidecars, and named runtime errors.
 - Actor lookups by DID, including ordered duplicates, unknown actors, profile and organization projections, raw URI-matched primary locations, and named request errors, plus agreement between the organization endpoints and `getActors` per DID, with every response checked against the shared actor view Lexicon.
-- Profile and organization queries across all four endpoints for each record type, including batch null results, profile-sidecar hydration, filters, `createdAt`/URI pagination ties, and named errors.
+- Profile and organization queries across all four endpoints for each record type, including batch null results, profile-sidecar hydration, filters, opt-in list totals across pages, `createdAt`/URI pagination ties, and named errors.
 - Vocabulary-tag exact-URI retrieval, repeated-author filtering and no-match behavior, hydrated and nullable sidecars, bidirectional pagination ties, unsupported-search rejection, and named errors.
 - Context attachment and evaluation retrieval with publisher/evaluator sidecar hydration, list filters, pagination across tied `createdAt` values, and named runtime errors. Batched comment counts cover per-record counting, CID-independent subject matching, excluded non-comment attachments, and agreement with `listAttachments`.
 - Activity retrieval with contributor-sidecar hydration, author/organization/contributor/URI filters, tied timestamp pagination, and literal wildcard search.

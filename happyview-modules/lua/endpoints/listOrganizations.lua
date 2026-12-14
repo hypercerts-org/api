@@ -373,6 +373,69 @@ local function add_in(where, binds, column, items)
   where[#where + 1] = column .. " IN (" .. table.concat(bind_values(binds, items), ", ") .. ")"
 end
 
+local function parse_include_total(values)
+  local value = values.includeTotal
+  if value == nil then return false end
+  if type(value) == "boolean" then return value end
+  value = scalar(values, "includeTotal")
+  if value == "true" then return true end
+  if value == "false" then return false end
+  invalid("includeTotal must be true or false")
+end
+
+-- Profiles and organizations page by the same (createdAt, URI) tuple.
+-- Leave projection and hydration to the caller, after removing the lookahead.
+local function query_record_page(alias, where, values, limit, cursor, direction, include_total, count_error)
+  local source = visible_records(alias)
+  local sort_key = created_at_sort(alias)
+  local filters = table.concat(where, " AND ")
+  local cursor_sql
+  if cursor then
+    local marks = bind_values(values, { cursor.t, cursor.u })
+    local operator = direction == "asc" and ">" or "<"
+    cursor_sql = "(sorted.sort_at, uri) " .. operator .. " ((" .. marks[1] .. ")::timestamptz, " .. marks[2] .. ")"
+  end
+  values[#values + 1] = limit + 1
+  local ordering = direction == "asc" and "ASC" or "DESC"
+  local page_order = " ORDER BY sorted.sort_at " .. ordering .. ", uri " .. ordering .. " LIMIT $" .. #values
+  local timestamp = "to_char(sorted.sort_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS sort_timestamp"
+  local sql
+  if include_total then
+    -- Share only keys between count and page, fetching records after LIMIT.
+    -- The left joins preserve the count even past the last record.
+    sql = "WITH matching AS (SELECT uri, " .. sort_key .. " AS sort_at FROM " .. source .. " WHERE " .. filters .. "), " ..
+      "total AS (SELECT COUNT(*) AS total_count FROM matching), " ..
+      "page AS (SELECT * FROM matching AS sorted" .. (cursor_sql and " WHERE " .. cursor_sql or "") .. page_order .. ") " ..
+      "SELECT item.uri, item.did, item.cid, item.indexed_at::text AS indexed_at, item.record::text AS record, " ..
+      timestamp .. ", total.total_count FROM total LEFT JOIN page AS sorted ON TRUE " ..
+      "LEFT JOIN " .. visible_records("item") .. " ON item.uri = sorted.uri " ..
+      "ORDER BY sorted.sort_at " .. ordering .. ", sorted.uri " .. ordering
+  else
+    local prefix = alias and alias .. "." or ""
+    local columns = prefix .. "uri, " .. prefix .. "did, " .. prefix .. "cid, " ..
+      prefix .. "indexed_at::text AS indexed_at, " .. prefix .. "record::text AS record, "
+    sql = "SELECT " .. columns .. timestamp .. " FROM " .. source .. " CROSS JOIN LATERAL (SELECT " ..
+      sort_key .. " AS sort_at)" .. (alias and " AS sorted" or " sorted") .. " WHERE " .. filters ..
+      (cursor_sql and " AND " .. cursor_sql or "") .. page_order
+  end
+  local rows = query(sql, values)
+  local count
+  if include_total then
+    count = rows[1] and tonumber(rows[1].total_count)
+    if not count or count < 0 or count > 9007199254740991 or count % 1 ~= 0 then
+      error(count_error, 0)
+    end
+    if rows[1].uri == nil then rows = {} end
+  end
+  local next_cursor
+  if #rows > limit then
+    rows[#rows] = nil
+    local last = rows[#rows]
+    next_cursor = cursor_encode({ v = 1, d = direction, t = last.sort_timestamp, u = last.uri })
+  end
+  return rows, next_cursor, count
+end
+
 -- Hydrates page rows through the shared actor lookup, keeping this API's error
 -- mapping. Rows are unique per DID, so the result keeps row order.
 local function organization_actors(rows)
@@ -412,7 +475,7 @@ local function add_organization_types(where, values, organization_types)
     ") AS organization_type(value) WHERE organization_type.value IN (" .. table.concat(placeholders, ", ") .. "))"
 end
 
-local function query_organizations(actors, organization_types, visibility, search, limit, cursor, direction)
+local function query_organizations(actors, organization_types, visibility, search, limit, cursor, direction, include_total)
   local where, values = { "organization.collection = $1", "organization.rkey = 'self'" }, { ORGANIZATION }
   if actors then add_in(where, values, "organization.did", actors) end
   add_organization_types(where, values, organization_types)
@@ -432,33 +495,9 @@ local function query_organizations(actors, organization_types, visibility, searc
       search_parameter .. ")) > 0 OR strpos(lower(COALESCE(profile.record::jsonb->>'description', '')), lower(" ..
       search_parameter .. ")) > 0)))"
   end
-  if cursor then
-    values[#values + 1] = cursor.t
-    local timestamp = "$" .. #values
-    values[#values + 1] = cursor.u
-    local uri = "$" .. #values
-    local operator = direction == "asc" and ">" or "<"
-    where[#where + 1] = "(sorted.sort_at, uri) " .. operator .. " ((" .. timestamp .. ")::timestamptz, " .. uri .. ")"
-  end
-
-  values[#values + 1] = limit + 1
-  local ordering = direction == "asc" and "ASC" or "DESC"
-  local sort_key = created_at_sort("organization")
-  local sql = "SELECT organization.uri, organization.did, organization.cid, organization.indexed_at::text AS indexed_at, " ..
-    "organization.record::text AS record, to_char(sorted.sort_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS sort_timestamp " ..
-    "FROM " .. visible_records("organization") .. " CROSS JOIN LATERAL (SELECT " .. sort_key .. " AS sort_at) AS sorted WHERE " ..
-    table.concat(where, " AND ") .. " ORDER BY sorted.sort_at " .. ordering .. ", uri " .. ordering .. " LIMIT $" .. #values
-  local rows = query(sql, values)
-  local more = #rows > limit
-  if more then rows[#rows] = nil end
-
-  local actors_result = organization_actors(rows)
-  local next_cursor
-  if more then
-    local last = rows[#rows]
-    next_cursor = cursor_encode({ v = 1, d = direction, t = last.sort_timestamp, u = last.uri })
-  end
-  return actors_result, next_cursor
+  local rows, next_cursor, total_count = query_record_page(
+    "organization", where, values, limit, cursor, direction, include_total, "OrganizationQueryFailed: organization count unavailable")
+  return organization_actors(rows), next_cursor, total_count
 end
 
 local function organizations_response(search_enabled)
@@ -472,6 +511,8 @@ local function organizations_response(search_enabled)
   if search_enabled then
     allowed.actors = true
     allowed.search = true
+  else
+    allowed.includeTotal = true
   end
   keys_only(params, allowed)
 
@@ -487,12 +528,14 @@ local function organizations_response(search_enabled)
     if search == "" then search = nil end
   end
 
+  local include_total = not search_enabled and parse_include_total(params)
   local limit = parse_list_limit(params)
 
   local direction = parse_sort_direction(params)
   local cursor = decode_record_cursor(scalar(params, "cursor"), direction, valid_organization_uri)
-  local actors_result, next_cursor = query_organizations(actors, organization_types, visibility, search, limit, cursor, direction)
-  local response = { actors = toarray(actors_result) }
+  local actors_result, next_cursor, total_count = query_organizations(
+    actors, organization_types, visibility, search, limit, cursor, direction, include_total)
+  local response = { actors = toarray(actors_result), totalCount = total_count }
   if next_cursor then response.cursor = next_cursor end
   return response
 end

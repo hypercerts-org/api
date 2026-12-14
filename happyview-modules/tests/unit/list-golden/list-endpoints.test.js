@@ -126,10 +126,12 @@ test("every cursor-taking manifest query has a cursor fixture", assertEndpointCo
 
 test("fixtures reach real handler paths for every endpoint", assertFixturesReachHandlerPaths);
 
-test("activity, collection, and receipt totals are opt-in and preserve page-only behavior when disabled", () => {
+test("record list totals are opt-in and preserve page-only behavior when disabled", () => {
   const cases = (endpoint, name) =>
     records.find((record) => record.endpoint === endpoint && record.case === name);
   for (const [endpoint, pageKey, queryError] of [
+    ["app.certified.actor.listProfiles", "profiles", "ProfileQueryFailed"],
+    ["app.certified.actor.listOrganizations", "actors", "OrganizationQueryFailed"],
     ["org.hypercerts.claim.listActivities", "activities", "ActivityQueryFailed"],
     ["org.hypercerts.collection.listCollections", "collections", "CollectionQueryFailed"],
     ["org.hypercerts.funding.listReceipts", "receipts", "ReceiptQueryFailed"],
@@ -152,6 +154,7 @@ test("activity, collection, and receipt totals are opt-in and preserve page-only
     assert.deepEqual(pastEnd.outcome.result[pageKey], []);
     assert.equal(pastEnd.outcome.result.totalCount, 12);
     assert.equal(Object.hasOwn(pastEnd.outcome.result, "cursor"), false);
+    assert.equal(pastEnd.calls.length, 1, `${endpoint}: no hydration on an empty page`);
 
     const paged = cases(endpoint, "paged:includeTotal");
     assert.equal(paged.outcome.result[pageKey].length, 2);
@@ -169,6 +172,8 @@ test("activity, collection, and receipt totals are opt-in and preserve page-only
     }
   }
   for (const endpoint of [
+    "app.certified.actor.searchProfiles",
+    "app.certified.actor.searchOrganizations",
     "org.hypercerts.claim.searchActivities",
     "org.hypercerts.collection.searchCollections",
   ]) {

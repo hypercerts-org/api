@@ -97,6 +97,8 @@
         "../../lua/shared/profile.lua",
         "../../lua/shared/createdAtSort.lua",
         "../../lua/shared/listWhere.lua",
+        "../../lua/shared/includeTotal.lua",
+        "../../lua/shared/recordListPage.lua",
         "../../lua/shared/profileList.lua"
       ],
       "config": {
@@ -124,6 +126,8 @@
         "../../lua/shared/profile.lua",
         "../../lua/shared/createdAtSort.lua",
         "../../lua/shared/listWhere.lua",
+        "../../lua/shared/includeTotal.lua",
+        "../../lua/shared/recordListPage.lua",
         "../../lua/shared/profileList.lua"
       ],
       "config": {

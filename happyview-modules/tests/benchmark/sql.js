@@ -4,7 +4,7 @@ import { parseArgs } from "node:util";
 import { PGlite } from "@electric-sql/pglite";
 import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
 import { runQuiet } from "../../tooling/task-compose.js";
-import { runCases } from "../unit/list-golden/harness.js";
+import { hexCursor, runCases } from "../unit/list-golden/harness.js";
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -20,7 +20,7 @@ const base = runQuiet("git", [
 const db = new PGlite({ extensions: { pg_trgm } });
 
 // Capture the primary SQL and bind values from the actual generated handler.
-// The fake db returns no rows, so this intentionally excludes page hydration.
+// No page rows: the fake db supplies only the count sentinel when needed.
 function queries(source, cases) {
   return runCases(source, cases).map(({ name, calls, outcome }) => {
     assert.ok(!outcome.error, `${name}: ${outcome.error}`);
@@ -48,7 +48,11 @@ async function medians(pair) {
 
 async function compare(endpoint, cases) {
   const file = `happyview-modules/lua/endpoints/${endpoint}.lua`;
-  const before = queries(runQuiet("git", ["show", `${base}:${file}`]), cases);
+  const baseline = cases.map(({ name, params, baseParams }) => ({
+    name,
+    params: baseParams ?? params,
+  }));
+  const before = queries(runQuiet("git", ["show", `${base}:${file}`]), baseline);
   const after = queries(readFileSync(file, "utf8"), cases);
   await Array.fromAsync(cases, async ({ name, check = assert.deepEqual }, index) => {
     const pair = [before[index], after[index]];
@@ -102,6 +106,37 @@ const searches = [
   },
 ];
 
+// Measure the extra cost over the same page, including on refs predating includeTotal.
+function countedPage(name, baseParams, expected) {
+  return {
+    name,
+    baseParams,
+    params: { ...baseParams, includeTotal: true },
+    rows: [{ total_count: 0 }],
+    check(after, before) {
+      assert.equal(Number(after[0].total_count), expected);
+      if (!before.length) {
+        assert.equal(after.length, 1);
+        assert.equal(after[0].uri, null);
+      } else {
+        assert.deepEqual(
+          after.map(({ total_count, ...row }) => row),
+          before,
+        );
+      }
+    },
+  };
+}
+
+const actorPage = { name: "page", params: { limit: 1 } };
+const orgFilters = { visibility: "public", organizationTypes: ["association", "cooperative"] };
+const orgCursor = hexCursor({
+  v: 1,
+  d: "desc",
+  t: "2025-01-01T00:00:00.000000Z",
+  u: "at://did:web:actor500.invalid/app.certified.actor.organization/self",
+});
+
 try {
   await db.exec(readFileSync(new URL("./search.sql", import.meta.url), "utf8"));
   // The validator's migrate runs this outside a transaction, one statement at a time.
@@ -115,6 +150,14 @@ try {
   process.stdout.write(`PGlite SQL medians, 10 samples: ${base.slice(0, 8)} → working tree\n`);
   await compare("searchActivities", searches);
   await compare("searchCollections", searches);
+  await db.exec(readFileSync(new URL("./actors.sql", import.meta.url), "utf8"));
+  await compare("listProfiles", [actorPage, countedPage("total", actorPage.params, 1999)]);
+  await compare("listOrganizations", [
+    actorPage,
+    countedPage("total", actorPage.params, 999),
+    countedPage("filtered later page", { ...orgFilters, cursor: orgCursor, limit: 5 }, 49),
+    countedPage("no matches", { visibility: "absent", limit: 1 }, 0),
+  ]);
 } finally {
   await db.close();
 }

@@ -314,19 +314,26 @@ export function buildChecks(get) {
     return "50 counts";
   });
 
-  check("listBadgeAwards: totalCount only when includeTotal=true", async () => {
-    const plain = await getOk(LB, { limit: 5 });
-    expect(!("totalCount" in plain), "totalCount present without includeTotal");
-    const off = await getOk(LB, { limit: 5, includeTotal: "false" });
-    expect(!("totalCount" in off), "totalCount present with includeTotal=false");
-    const on = await getOk(LB, { limit: 1, includeTotal: "true" });
-    expect(
-      Number.isInteger(on.totalCount) && on.totalCount >= on.badgeAwards.length,
-      "includeTotal=true gave no usable totalCount",
-    );
-    s.awardTotal = on.totalCount;
-    return `total ${on.totalCount}`;
-  });
+  for (const [nsid, key] of [
+    [LB, "badgeAwards"],
+    ["app.certified.actor.listProfiles", "profiles"],
+    ["app.certified.actor.listOrganizations", "actors"],
+  ]) {
+    check(`${nsid.split(".").at(-1)}: totalCount only when includeTotal=true`, async () => {
+      const plain = await getOk(nsid, { limit: 5 });
+      expect(!("totalCount" in plain), "totalCount present without includeTotal");
+      const off = await getOk(nsid, { limit: 5, includeTotal: "false" });
+      expect(!("totalCount" in off), "totalCount present with includeTotal=false");
+      const on = await getOk(nsid, { limit: 1, includeTotal: "true" });
+      expect(
+        Number.isSafeInteger(on.totalCount) && on.totalCount >= on[key].length,
+        "includeTotal=true gave no usable totalCount",
+      );
+      const hasMore = on.totalCount > on[key].length;
+      expect(Boolean(on.cursor) === hasMore, "totalCount disagrees with cursor");
+      return `total ${on.totalCount}`;
+    });
+  }
 
   check("listBadgeAwards: unknown author → empty page with totalCount 0", async () => {
     const j = await getOk(LB, { authors: FAKE_DID, includeTotal: "true" });

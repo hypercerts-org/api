@@ -8,6 +8,11 @@
       "parameters": {
         "type": "params",
         "properties": {
+          "includeTotal": {
+            "type": "boolean",
+            "default": false,
+            "description": "When true, count all matching profiles before cursor and limit, including accounts that also have an organization record."
+          },
           "sortDirection": {
             "type": "string",
             "default": "desc",
@@ -40,7 +45,7 @@
       "errors": [
         {
           "name": "InvalidRequest",
-          "description": "A pagination parameter is invalid, repeated where scalar, or unsupported."
+          "description": "A parameter is invalid, repeated or unsupported."
         },
         {
           "name": "ProfileQueryFailed",
@@ -64,6 +69,11 @@
         "cursor": {
           "type": "string",
           "description": "Opaque cursor for the next page; omitted when pagination is complete."
+        },
+        "totalCount": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Exact number of visible indexed profiles before cursor and limit. Present only when includeTotal is true, even on an empty page."
         }
       }
     }

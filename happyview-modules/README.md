@@ -14,6 +14,8 @@ Only `getActor` enriches its view with a handle, with one lookup. After reading 
 
 The primary location matches the strong reference's AT-URI, not its pinned CID. It can return a different version than the one named by the CID, or null when no primary location is indexed. Images, blobs, and additional location references stay as stored. Database errors are not empty projections. Existing organization and embedded author responses are unchanged.
 
+`app.certified.actor.listProfiles` and `app.certified.actor.listOrganizations` accept `includeTotal=true` for an exact `totalCount` before cursor and limit, including on empty pages. The default skips counting. Profile totals include accounts with an organization record. Organization totals apply `organizationTypes` and `visibility` and count each organization once, even without a profile. These sets can overlap. Use `limit=1` if you only need the count.
+
 ## Graph follow capability
 
 `modules/actor-follow/manifest.json` provides `app.certified.graph.getFollows` for checking up to 100 subject DIDs against one actor. `modules/entity-follow/manifest.json` provides `app.certified.graph.getEntityFollows` for checking up to 100 entity AT-URIs against one actor. Supply targets as repeated query parameters; both queries preserve every input position and duplicate, return the original target beside its raw nullable representative, and reject the whole request when any target is invalid. The encoded GET request-target is bounded to 16,384 bytes. A null follow means no indexed relationship; database failures remain errors.

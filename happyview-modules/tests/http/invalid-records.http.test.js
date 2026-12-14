@@ -61,6 +61,22 @@ test("a failure recorded for another version of the record hides nothing", async
   );
 });
 
+for (const [list, key, hidden, visible] of [
+  ["listProfiles", "profiles", hiddenDids.badProfile, hiddenDids.goodProfile],
+  ["listOrganizations", "actors", hiddenDids.badOrganization, hiddenDids.goodOrganization],
+]) {
+  test(`${list} totals exclude invalid records and leave the page unchanged`, async () => {
+    const nsid = `app.certified.actor.${list}`;
+    const plain = await ok(nsid, { limit: 100 });
+    assert.equal(plain.cursor, undefined, "fixture must fit on one page");
+    assert.equal(plain.totalCount, undefined);
+    const dids = plain[key].map(({ did }) => did);
+    assert.ok(!dids.includes(hidden) && dids.includes(visible));
+    const counted = await ok(nsid, { limit: 100, includeTotal: true });
+    assert.deepEqual(counted, { ...plain, totalCount: dids.length });
+  });
+}
+
 test("an invalid author profile is a null sidecar and its valid neighbours stay", async () => {
   const bad = await ok("org.hypercerts.context.getEvaluation", {
     uri: records.evaluationBadProfile.uri,

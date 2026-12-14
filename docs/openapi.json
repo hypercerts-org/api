@@ -412,6 +412,16 @@
             }
           },
           {
+            "name": "includeTotal",
+            "in": "query",
+            "required": false,
+            "description": "When true, count all organizations matching the supplied filters before cursor and limit, including organizations without a profile.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
             "name": "sortDirection",
             "in": "query",
             "required": false,
@@ -485,6 +495,16 @@
         "description": "Lists indexed Certified profiles with pagination. Authentication is not required.",
         "parameters": [
           {
+            "name": "includeTotal",
+            "in": "query",
+            "required": false,
+            "description": "When true, count all matching profiles before cursor and limit, including accounts that also have an organization record.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
             "name": "sortDirection",
             "in": "query",
             "required": false,
@@ -540,7 +560,7 @@
         "x-lexicon-errors": [
           {
             "name": "InvalidRequest",
-            "description": "A pagination parameter is invalid, repeated where scalar, or unsupported."
+            "description": "A parameter is invalid, repeated or unsupported."
           },
           {
             "name": "ProfileQueryFailed",
@@ -5778,6 +5798,11 @@
           "cursor": {
             "type": "string",
             "description": "Opaque cursor for the next page; omitted when there is no next page."
+          },
+          "totalCount": {
+            "type": "integer",
+            "description": "Exact number of visible indexed organization records matching all filters before cursor and limit. Present only when includeTotal is true, even on an empty page.",
+            "minimum": 0
           }
         }
       },
@@ -5796,6 +5821,11 @@
           "cursor": {
             "type": "string",
             "description": "Opaque cursor for the next page; omitted when pagination is complete."
+          },
+          "totalCount": {
+            "type": "integer",
+            "description": "Exact number of visible indexed profiles before cursor and limit. Present only when includeTotal is true, even on an empty page.",
+            "minimum": 0
           }
         }
       },

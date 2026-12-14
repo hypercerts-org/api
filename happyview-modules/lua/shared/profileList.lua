@@ -12,7 +12,7 @@ local function profile_filter_values(params, key)
   end)
 end
 
-local function query_profiles(actors, search, limit, cursor, direction)
+local function query_profiles(actors, search, limit, cursor, direction, include_total)
   local where, values = { "collection = $1", "rkey = 'self'" }, { PROFILE }
   if actors then add_in(where, values, "did", actors) end
   if search then
@@ -21,34 +21,11 @@ local function query_profiles(actors, search, limit, cursor, direction)
     where[#where + 1] = "(strpos(lower(COALESCE(record::jsonb->>'displayName', '')), lower(" .. term
       .. ")) > 0 OR strpos(lower(COALESCE(record::jsonb->>'description', '')), lower(" .. term .. ")) > 0)"
   end
-  if cursor then
-    values[#values + 1] = cursor.t
-    local timestamp = "$" .. #values
-    values[#values + 1] = cursor.u
-    local uri = "$" .. #values
-    local operator = direction == "asc" and ">" or "<"
-    where[#where + 1] = "(sorted.sort_at, uri) " .. operator .. " ((" .. timestamp .. ")::timestamptz, " .. uri .. ")"
-  end
-
-  values[#values + 1] = limit + 1
-  local ordering = direction == "asc" and "ASC" or "DESC"
-  local sort_key = created_at_sort()
-  local sql = "SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record, "
-    .. "to_char(sorted.sort_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS sort_timestamp "
-    .. "FROM " .. visible_records() .. " CROSS JOIN LATERAL (SELECT " .. sort_key .. " AS sort_at) sorted WHERE "
-    .. table.concat(where, " AND ") .. " ORDER BY sorted.sort_at " .. ordering .. ", uri " .. ordering .. " LIMIT $" .. #values
-  local rows = query(sql, values)
-  local more = #rows > limit
-  if more then rows[#rows] = nil end
-
+  local rows, next_cursor, total_count = query_record_page(
+    nil, where, values, limit, cursor, direction, include_total, "ProfileQueryFailed: profile count unavailable")
   local profiles = {}
   for _, row in ipairs(rows) do profiles[#profiles + 1] = record_view(row) end
-  local next_cursor
-  if more then
-    local last = rows[#rows]
-    next_cursor = cursor_encode({ v = 1, d = direction, t = last.sort_timestamp, u = last.uri })
-  end
-  return profiles, next_cursor
+  return profiles, next_cursor, total_count
 end
 
 local function profiles_response(search_enabled)
@@ -56,6 +33,8 @@ local function profiles_response(search_enabled)
   if search_enabled then
     allowed.actors = true
     allowed.search = true
+  else
+    allowed.includeTotal = true
   end
   keys_only(params, allowed)
   local actors
@@ -68,12 +47,13 @@ local function profiles_response(search_enabled)
     if search == "" then search = nil else search = search:lower() end
   end
 
+  local include_total = not search_enabled and parse_include_total(params)
   local limit = parse_list_limit(params)
 
   local direction = parse_sort_direction(params)
   local cursor = decode_record_cursor(scalar(params, "cursor"), direction, valid_profile_uri)
-  local profiles, next_cursor = query_profiles(actors, search, limit, cursor, direction)
-  local response = { profiles = toarray(profiles) }
+  local profiles, next_cursor, total_count = query_profiles(actors, search, limit, cursor, direction, include_total)
+  local response = { profiles = toarray(profiles), totalCount = total_count }
   if next_cursor then response.cursor = next_cursor end
   return response
 end

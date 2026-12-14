@@ -222,7 +222,12 @@ test("profile module installs all four endpoint Lexicons and generated handlers"
 
   const listParameters = listProfiles.defs.main.parameters.properties;
   const searchParameters = searchProfiles.defs.main.parameters.properties;
-  assert.deepEqual(Object.keys(listParameters).sort(), ["cursor", "limit", "sortDirection"]);
+  assert.deepEqual(Object.keys(listParameters).sort(), [
+    "cursor",
+    "includeTotal",
+    "limit",
+    "sortDirection",
+  ]);
   assert.equal(listParameters.actors, undefined, "listing must not expose an actor filter");
   assert.equal(listParameters.search, undefined, "listing must not expose text search");
   assert.deepEqual(searchProfiles.defs.main.parameters.required, ["search"]);

@@ -279,7 +279,7 @@ test("organization Lexicons declare batch lookup results and separate list outpu
   ];
   assert.deepEqual(
     Object.keys(listOrganizations.defs.main.parameters.properties).sort(),
-    expectedListingParams,
+    [...expectedListingParams, "includeTotal"].sort(),
   );
   assert.equal(listOrganizations.defs.main.parameters.properties.actors, undefined);
   assert.deepEqual(

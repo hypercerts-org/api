@@ -22,6 +22,8 @@ test("presentation preserves endpoint contracts and explains unresolved schema r
     "descriptions, requirements, array serialization, and constraints remain available",
   );
   for (const id of [
+    "app.certified.actor.listProfiles",
+    "app.certified.actor.listOrganizations",
     "org.hypercerts.claim.listActivities",
     "org.hypercerts.collection.listCollections",
   ]) {
