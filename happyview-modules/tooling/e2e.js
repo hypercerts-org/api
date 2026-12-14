@@ -88,6 +88,16 @@ export function buildChecks(get) {
     expect(res.status === 200, `${nsid} returned HTTP ${res.status}`);
     return res.json;
   };
+  // Nightly runs main's checks against every environment. One that has not
+  // deployed a parameter yet rejects it as unknown: skip the check there.
+  const getOkIfSupported = async (nsid, params) => {
+    const res = await get(nsid, params);
+    if (res.status !== 200 && String(res.json?.message ?? "").includes("unknown query parameter")) {
+      throw new Skip(`${nsid.split(".").at(-1)} does not accept these parameters here yet`);
+    }
+    expect(res.status === 200, `${nsid} returned HTTP ${res.status}`);
+    return res.json;
+  };
 
   check("discover: recent follows", async () => {
     const w = await walk(get, `${GRAPH}.listRecentFollows`, {}, "follows", 100, 3);
@@ -369,7 +379,7 @@ export function buildChecks(get) {
       expect(!("totalCount" in plain), "totalCount present without includeTotal");
       if (!nsid.startsWith("app.certified.actor.") && plain[key].length) {
         const uris = plain[key].map((record) => record.uri);
-        const batch = await getOk(nsid, {
+        const batch = await getOkIfSupported(nsid, {
           uris: [...uris].reverse().concat(uris[0]),
           includeTotal: "true",
           limit: uris.length,
@@ -380,9 +390,9 @@ export function buildChecks(get) {
           "URI batch did not preserve list order",
         );
       }
-      const off = await getOk(nsid, { limit: 5, includeTotal: "false" });
+      const off = await getOkIfSupported(nsid, { limit: 5, includeTotal: "false" });
       expect(!("totalCount" in off), "totalCount present with includeTotal=false");
-      const on = await getOk(nsid, { limit: 1, includeTotal: "true" });
+      const on = await getOkIfSupported(nsid, { limit: 1, includeTotal: "true" });
       expect(
         Number.isSafeInteger(on.totalCount) && on.totalCount >= on[key].length,
         "includeTotal=true gave no usable totalCount",
@@ -395,6 +405,41 @@ export function buildChecks(get) {
       return `total ${on.totalCount}`;
     });
   }
+
+  check("listBadgeDefinitions: awardCount matches listBadgeAwards totals", async () => {
+    const plain = await getOk("app.certified.badge.listBadgeDefinitions", { limit: 5 });
+    expect(
+      plain.badgeDefinitions.every((definition) => !("awardCount" in definition)),
+      "awardCount present without includeAwardCount",
+    );
+    const { badgeDefinitions } = await getOkIfSupported(
+      "app.certified.badge.listBadgeDefinitions",
+      {
+        limit: 5,
+        includeAwardCount: "true",
+      },
+    );
+    need(badgeDefinitions, "badge definitions");
+    for (const definition of badgeDefinitions) {
+      // Certified's rule: the allowed issuers are the entries' DIDs; none means anyone.
+      const list = definition.record.allowedIssuers;
+      const authors = (Array.isArray(list) ? list : []).flatMap((issuer) =>
+        typeof issuer?.did === "string" ? [issuer.did] : [],
+      );
+      const awards = await getOk(LB, {
+        badgeUris: definition.uri,
+        ...(authors.length > 0 && { authors }),
+        responses: ["accepted", "unanswered"],
+        includeTotal: "true",
+        limit: 1,
+      });
+      expect(
+        near(definition.awardCount, awards.totalCount),
+        `${definition.uri}: awardCount ${definition.awardCount} vs listBadgeAwards ${awards.totalCount}`,
+      );
+    }
+    return `${badgeDefinitions.length} definitions`;
+  });
 
   check("listBadgeAwards: unknown author → empty page with totalCount 0", async () => {
     const j = await getOk(LB, { authors: FAKE_DID, includeTotal: "true" });
