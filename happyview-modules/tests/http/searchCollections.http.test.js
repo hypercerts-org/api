@@ -55,6 +55,18 @@ test("searchCollections trims and matches text while paginating tied createdAt v
   assert.equal(Object.hasOwn(second.body, "cursor"), false);
 });
 
+test("searchCollections matches inline descriptions but skips the same text in Leaflet", async () => {
+  const { response, body } = await searchCollections({
+    search: "  western KENYA  ",
+    types: ["project"],
+  });
+  assert.equal(response.status, 200, JSON.stringify(body));
+  assert.deepEqual(
+    body.collections.map(({ uri }) => uri),
+    [collectionUris.overview],
+  );
+});
+
 test("searchCollections matches collection shortDescription as well as title", async () => {
   const { response, body } = await searchCollections({ search: "COASTAL" });
   assert.equal(response.status, 200, JSON.stringify(body));

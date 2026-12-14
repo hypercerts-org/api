@@ -4,7 +4,7 @@
   "defs": {
     "main": {
       "type": "query",
-      "description": "Searches indexed activities by a case-insensitive literal substring of title or shortDescription. Search and other filters combine with AND; values within each array filter combine with OR, and duplicate values are ignored. Authentication is not required.",
+      "description": "Searches indexed activities by title, shortDescription or inline description.value. Leaflet documents and external descriptions are not searched. Search and other filters combine with AND; values within each array filter combine with OR, and duplicate values are ignored. Authentication is not required.",
       "parameters": {
         "type": "params",
         "required": [
@@ -13,7 +13,7 @@
         "properties": {
           "search": {
             "type": "string",
-            "description": "Literal, case-insensitive substring of title or shortDescription; surrounding whitespace is trimmed, and blank input applies no text filter."
+            "description": "Literal, case-insensitive substring of title, shortDescription or description.value (plain text or Markdown); surrounding whitespace is trimmed, and blank input applies no text filter."
           },
           "authors": {
             "type": "array",

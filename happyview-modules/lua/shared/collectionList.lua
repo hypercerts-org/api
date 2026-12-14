@@ -66,12 +66,7 @@ local function collection_list_filters(filters, search)
         "WHERE tag.value->>'uri' = " .. tag_parameter .. ")"
     end
   end
-  if search ~= nil then
-    values[#values + 1] = search
-    local text = "$" .. #values
-    where[#where + 1] = "(strpos(lower(COALESCE(collection.record::jsonb->>'title', '')), lower(" .. text .. ")) > 0 " ..
-      "OR strpos(lower(COALESCE(collection.record::jsonb->>'shortDescription', '')), lower(" .. text .. ")) > 0)"
-  end
+  add_record_text_search(where, values, "collection", search)
   return where, values
 end
 

@@ -363,6 +363,17 @@ test("listActivities paginates tied createdAt values by URI without repeats or o
   assert.equal(Object.hasOwn(pastEnd.body, "cursor"), false);
 });
 
+test("searchActivities matches inline descriptions but skips the same text in Leaflet", async () => {
+  const result = await get("org.hypercerts.claim.searchActivities", {
+    search: "  MARERENI  ",
+    authors: [httpActivityAuthorDid],
+  });
+  assert.deepEqual(
+    result.activities.map(({ uri }) => uri),
+    [httpActivityUris[1]],
+  );
+});
+
 test("searchActivities trims case, matches percent and underscore literally, and filters authors over HTTP", async () => {
   const wildcardOnlyUri = httpActivityUris[5];
   const otherAuthorLiteralUri =

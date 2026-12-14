@@ -3281,13 +3281,13 @@
         "tags": [
           "org.hypercerts.claim"
         ],
-        "description": "Searches indexed activities by a case-insensitive literal substring of title or shortDescription. Search and other filters combine with AND; values within each array filter combine with OR, and duplicate values are ignored. Authentication is not required.",
+        "description": "Searches indexed activities by title, shortDescription or inline description.value. Leaflet documents and external descriptions are not searched. Search and other filters combine with AND; values within each array filter combine with OR, and duplicate values are ignored. Authentication is not required.",
         "parameters": [
           {
             "name": "search",
             "in": "query",
             "required": true,
-            "description": "Literal, case-insensitive substring of title or shortDescription; surrounding whitespace is trimmed, and blank input applies no text filter.",
+            "description": "Literal, case-insensitive substring of title, shortDescription or description.value (plain text or Markdown); surrounding whitespace is trimmed, and blank input applies no text filter.",
             "schema": {
               "type": "string"
             }
@@ -3705,13 +3705,13 @@
         "tags": [
           "org.hypercerts.collection"
         ],
-        "description": "Searches collection title or shortDescription for the complete trimmed text as a case-insensitive literal substring; blank text adds no search restriction. Other filters combine with search using AND, with OR within arrays except tagUris, which requires every supplied URI. Authentication is not required.",
+        "description": "Searches collections by title, shortDescription or inline description.value. Leaflet documents and external descriptions are not searched. Other filters combine with search using AND, with OR within arrays except tagUris, which requires every supplied URI. Authentication is not required.",
         "parameters": [
           {
             "name": "search",
             "in": "query",
             "required": true,
-            "description": "Case-insensitive literal substring in title or shortDescription; blank trimmed text adds no search restriction.",
+            "description": "Literal, case-insensitive substring of title, shortDescription or description.value (plain text or Markdown); surrounding whitespace is trimmed, and blank input applies no text filter.",
             "schema": {
               "type": "string"
             }

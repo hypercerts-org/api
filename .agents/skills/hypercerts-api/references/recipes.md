@@ -4,7 +4,7 @@ These recipes show endpoint choice and the data to carry between calls. For exac
 
 ## Search or list activities
 
-1. **Choose by the question.** Use `org.hypercerts.claim.searchActivities` for a text search. Its required `search` is currently a case-insensitive literal substring of title or short description. Use `org.hypercerts.claim.listActivities` when the task is structured discovery by author, contributor, involved actor, URI, or organization-record presence and does not need text matching.
+1. **Choose by the question.** Use `org.hypercerts.claim.searchActivities` for a text search. Its required `search` matches a case-insensitive literal substring of `title`, `shortDescription` or inline `description.value` (plain text or Markdown). It skips Leaflet documents and external descriptions. Use `org.hypercerts.claim.listActivities` when the task is structured discovery by author, contributor, involved actor, URI, or organization-record presence and does not need text matching.
 2. **Use the correct actor role.** `authors` means the activity repository-owner DID; `contributors` filters contributor DIDs; `involvedActors` has its own combined meaning. Do not substitute one because the same DID appears in the record.
 3. **Build a bounded page.** Send a moderate `limit` and the exact filters/sort documented for that operation. Array-valued filters use repeated unbracketed query keys where declared. Search/filter combination and array OR/AND semantics are operation-specific.
 4. **Continue consistently.** If the response includes a cursor, carry it forward with the same search, all filters, and sort direction. Stop when the cursor is omitted. A changed filter or direction starts a new traversal; do not attach an old cursor to a new query.

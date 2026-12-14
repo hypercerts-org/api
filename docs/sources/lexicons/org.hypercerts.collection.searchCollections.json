@@ -4,7 +4,7 @@
   "defs": {
     "main": {
       "type": "query",
-      "description": "Searches collection title or shortDescription for the complete trimmed text as a case-insensitive literal substring; blank text adds no search restriction. Other filters combine with search using AND, with OR within arrays except tagUris, which requires every supplied URI. Authentication is not required.",
+      "description": "Searches collections by title, shortDescription or inline description.value. Leaflet documents and external descriptions are not searched. Other filters combine with search using AND, with OR within arrays except tagUris, which requires every supplied URI. Authentication is not required.",
       "parameters": {
         "type": "params",
         "required": [
@@ -13,7 +13,7 @@
         "properties": {
           "search": {
             "type": "string",
-            "description": "Case-insensitive literal substring in title or shortDescription; blank trimmed text adds no search restriction."
+            "description": "Literal, case-insensitive substring of title, shortDescription or description.value (plain text or Markdown); surrounding whitespace is trimmed, and blank input applies no text filter."
           },
           "authors": {
             "type": "array",

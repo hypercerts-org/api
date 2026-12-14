@@ -59,6 +59,7 @@
         "../../lua/shared/listQuery.lua",
         "../../lua/shared/listWhere.lua",
         "../../lua/shared/includeTotal.lua",
+        "../../lua/shared/recordTextSearch.lua",
         "../../lua/shared/activityList.lua"
       ],
       "config": {
@@ -87,6 +88,7 @@
         "../../lua/shared/listQuery.lua",
         "../../lua/shared/listWhere.lua",
         "../../lua/shared/includeTotal.lua",
+        "../../lua/shared/recordTextSearch.lua",
         "../../lua/shared/activityList.lua"
       ],
       "config": {

@@ -53,12 +53,7 @@ local function activity_query(authors, has_organization_record, contributors, in
     end
   end
   if uris then add_in(where, values, "activity.uri", uris) end
-  if search ~= nil then
-    values[#values + 1] = search
-    local pattern = "$" .. #values
-    where[#where + 1] = "(strpos(lower(COALESCE(activity.record::jsonb->>'title', '')), lower(" .. pattern .. ")) > 0 " ..
-      "OR strpos(lower(COALESCE(activity.record::jsonb->>'shortDescription', '')), lower(" .. pattern .. ")) > 0)"
-  end
+  add_record_text_search(where, values, "activity", search)
   local filter_sql = table.concat(where, " AND ")
   if cursor then
     values[#values + 1] = cursor.t

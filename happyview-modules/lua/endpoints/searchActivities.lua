@@ -451,6 +451,20 @@ local function parse_include_total(values)
   invalid("includeTotal must be true or false")
 end
 
+-- Activities and collections share the same inline text fields. Do not search
+-- serialized Leaflet documents, annotations or external references.
+local function add_record_text_search(where, values, alias, search)
+  if search == nil then return end
+  values[#values + 1] = search
+  local term = "lower($" .. #values .. ")"
+  local record = alias .. ".record::jsonb"
+  local description = record .. "->'description'"
+  where[#where + 1] = "(strpos(lower(" .. record .. "->>'title'), " .. term .. ") > 0 " ..
+    "OR strpos(lower(" .. record .. "->>'shortDescription'), " .. term .. ") > 0 " ..
+    "OR (" .. description .. "->>'$type' = 'org.hypercerts.defs#descriptionString' " ..
+    "AND strpos(lower(" .. description .. "->>'value'), " .. term .. ") > 0))"
+end
+
 local function activity_filter_values(key, format)
   local supplied = query_string_values(params, key)
   if not supplied then return nil end
@@ -506,12 +520,7 @@ local function activity_query(authors, has_organization_record, contributors, in
     end
   end
   if uris then add_in(where, values, "activity.uri", uris) end
-  if search ~= nil then
-    values[#values + 1] = search
-    local pattern = "$" .. #values
-    where[#where + 1] = "(strpos(lower(COALESCE(activity.record::jsonb->>'title', '')), lower(" .. pattern .. ")) > 0 " ..
-      "OR strpos(lower(COALESCE(activity.record::jsonb->>'shortDescription', '')), lower(" .. pattern .. ")) > 0)"
-  end
+  add_record_text_search(where, values, "activity", search)
   local filter_sql = table.concat(where, " AND ")
   if cursor then
     values[#values + 1] = cursor.t
