@@ -129,6 +129,23 @@
       "homes": ["lua/shared/actorView.lua"]
     },
     {
+      "id": "collection-literal",
+      "description": "fixed collection names written into SQL",
+      "inline": [
+        {
+          "id": "bound-collection",
+          "pattern": "collection (=|IN \\() ?\\$",
+          "description": "a fixed collection name as a bind parameter"
+        },
+        {
+          "id": "quoted-collection",
+          "pattern": "collection (=|IN \\() ?'\" \\.\\.",
+          "description": "hand-quoted collection names"
+        }
+      ],
+      "homes": ["lua/shared/collectionLiteral.lua"]
+    },
+    {
       "id": "batch-request-target",
       "description": "batch GET request-target size limit",
       "lookalikes": ["^[a-z_]*request_target[a-z_]*$"],

@@ -10,7 +10,13 @@ Migration `002_api_query_indexes.sql` in [`packages/record-validator/migrations`
 - `listBadgeResponses`, `getBadgeAward` and `listBadgeAwards`: the award URI on a response. The lateral join still matches the CID and recipient, filters response status and selects the latest row. For recipients with few responses PostgreSQL may prefer the existing author index.
 - `listReceipts`: sender and recipient (typed DID or strong reference), funding target URI and transaction ID. Text parties are not DIDs.
 
-Only the fixed collection names are SQL literals. Request values remain bound. This lets PostgreSQL prove the partial index predicates even when it reuses a generic plan. Hash indexes are for equality only. They do not sort results, eliminate the cost of large match sets, or make exact counts constant time.
+Only the fixed collection names are SQL literals (see [Fixed collection names](#fixed-collection-names)). Request values remain bound. This lets PostgreSQL prove the partial index predicates even when it reuses a generic plan. Hash indexes are for equality only. They do not sort results, eliminate the cost of large match sets, or make exact counts constant time.
+
+## Fixed collection names
+
+Every query writes the endpoint's fixed collection names as SQL literals through `collection_literal()` in [`lua/shared/collectionLiteral.lua`](lua/shared/collectionLiteral.lua): primary lists and lookups, sidecar and reference hydration, follow and reaction queries, and the `happyview_record_refs` counts. A partial index (`WHERE collection = '...'`) is only usable when PostgreSQL sees the name in the query. Behind a bind parameter, a reused generic plan cannot prove the predicate and skips the index without any error, so the next partial index on a collection would go unused. The helper accepts only NSID characters, so it cannot end the quoted literal, and it takes only constants from handler code. Request values stay bound, including the `collectionTypes` filter of `listEntityFollowing`.
+
+`happyview-modules/tests/unit/plans/literal-collections.test.js` checks this on the seeded plan database: for 22 list and lookup queries it adds a partial probe index on `(did)` for the collection and asserts that the generic plan uses it. With the collection bound, the same plans use `(did, collection)` instead. The change alters SQL text and bind numbering only; responses and the rows each query returns are unchanged.
 
 ## Search index
 
