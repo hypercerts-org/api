@@ -1,3 +1,5 @@
+local PROFILE_LIST_ORGANIZATION = "app.certified.actor.organization"
+
 local function valid_profile_uri(value)
   local valid, collection = valid_record_uri(value)
   -- The record key is the last path segment, so this suffix means rkey == "self".
@@ -17,7 +19,7 @@ end
 -- or no visibility, stay.
 local function add_unlisted_organization_filter(where, did_column)
   where[#where + 1] = "NOT EXISTS (SELECT 1 FROM " .. visible_records("organization") .. " " ..
-    "WHERE organization.collection = 'app.certified.actor.organization' AND organization.rkey = 'self' " ..
+    "WHERE organization.collection = " .. collection_literal(PROFILE_LIST_ORGANIZATION) .. " AND organization.rkey = 'self' " ..
     "AND organization.did = " .. did_column .. " AND organization.record::jsonb->>'visibility' = 'unlisted')"
 end
 

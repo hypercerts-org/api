@@ -1,3 +1,6 @@
+local RECORD_TEXT_SEARCH_ACTIVITY = "org.hypercerts.claim.activity"
+local RECORD_TEXT_SEARCH_COLLECTION = "org.hypercerts.collection"
+
 -- Activities and collections share the same inline text fields. Do not search
 -- serialized Leaflet documents, annotations or external references.
 local function add_record_text_search(where, values, alias, search)
@@ -20,8 +23,10 @@ local function add_record_text_search(where, values, alias, search)
   local predicate = matches(record .. "->>'title'") .. " OR " ..
     matches(record .. "->>'shortDescription'") .. " OR " .. matches(inline)
   if indexed then
-    -- Match the index's partial predicate even in generic plans with a bound collection.
-    where[#where + 1] = alias .. ".collection IN ('org.hypercerts.claim.activity', 'org.hypercerts.collection')"
+    -- Restate the trigram index's partial predicate (migration 003) so the
+    -- planner can prove the index covers this query.
+    where[#where + 1] = alias .. ".collection IN (" .. collection_literal(RECORD_TEXT_SEARCH_ACTIVITY) .. ", " ..
+      collection_literal(RECORD_TEXT_SEARCH_COLLECTION) .. ")"
     where[#where + 1] = "(" .. predicate .. ")"
     return
   end

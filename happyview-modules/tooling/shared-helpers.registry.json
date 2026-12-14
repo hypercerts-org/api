@@ -139,7 +139,7 @@
         },
         {
           "id": "quoted-collection",
-          "pattern": "collection (=|IN \\() ?'\" \\.\\.",
+          "pattern": "collection (=|IN \\() ?'(\" \\.\\.|[a-z])",
           "description": "hand-quoted collection names"
         }
       ],

@@ -1,3 +1,5 @@
+local ACTIVITY_LIST_CONTRIBUTOR_INFORMATION = "org.hypercerts.claim.contributorInformation"
+
 local function activity_filter_values(key, format)
   local supplied = query_string_values(params, key)
   if not supplied then return nil end
@@ -16,7 +18,7 @@ local function activity_contributor_match(values, dids)
   return "EXISTS (SELECT 1 FROM jsonb_array_elements(" ..
     "CASE WHEN jsonb_typeof(activity.record::jsonb->'contributors') = 'array' " ..
     "THEN activity.record::jsonb->'contributors' ELSE '[]'::jsonb END) AS contributor(value) " ..
-    "LEFT JOIN " .. visible_records("ci") .. " ON ci.collection = 'org.hypercerts.claim.contributorInformation' " ..
+    "LEFT JOIN " .. visible_records("ci") .. " ON ci.collection = " .. collection_literal(ACTIVITY_LIST_CONTRIBUTOR_INFORMATION) .. " " ..
     "AND jsonb_typeof(contributor.value->'contributorIdentity'->'cid') = 'string' " ..
     "AND ci.uri = (contributor.value->'contributorIdentity'->>'uri') " ..
     "WHERE (" .. identity .. " IN (" .. set .. ") " ..

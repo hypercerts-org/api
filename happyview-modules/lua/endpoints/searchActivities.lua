@@ -493,6 +493,9 @@ local function parse_include_total(values)
   return parse_query_flag(values, "includeTotal")
 end
 
+local RECORD_TEXT_SEARCH_ACTIVITY = "org.hypercerts.claim.activity"
+local RECORD_TEXT_SEARCH_COLLECTION = "org.hypercerts.collection"
+
 -- Activities and collections share the same inline text fields. Do not search
 -- serialized Leaflet documents, annotations or external references.
 local function add_record_text_search(where, values, alias, search)
@@ -515,8 +518,10 @@ local function add_record_text_search(where, values, alias, search)
   local predicate = matches(record .. "->>'title'") .. " OR " ..
     matches(record .. "->>'shortDescription'") .. " OR " .. matches(inline)
   if indexed then
-    -- Match the index's partial predicate even in generic plans with a bound collection.
-    where[#where + 1] = alias .. ".collection IN ('org.hypercerts.claim.activity', 'org.hypercerts.collection')"
+    -- Restate the trigram index's partial predicate (migration 003) so the
+    -- planner can prove the index covers this query.
+    where[#where + 1] = alias .. ".collection IN (" .. collection_literal(RECORD_TEXT_SEARCH_ACTIVITY) .. ", " ..
+      collection_literal(RECORD_TEXT_SEARCH_COLLECTION) .. ")"
     where[#where + 1] = "(" .. predicate .. ")"
     return
   end
@@ -526,13 +531,15 @@ local function add_record_text_search(where, values, alias, search)
     ".record::jsonb AS doc OFFSET 0) AS parsed WHERE " .. predicate .. ")"
 end
 
+local ORGANIZATION_RECORD_FILTER_ORGANIZATION = "app.certified.actor.organization"
+
 -- Keeps rows whose DID has (true) or lacks (false) a visible organization
 -- record; nil adds no filter. `did_column` names the row's DID column.
 local function add_organization_record_filter(where, has_organization_record, did_column)
   if has_organization_record == nil then return end
   local predicate = has_organization_record and "EXISTS" or "NOT EXISTS"
   where[#where + 1] = predicate .. " (SELECT 1 FROM " .. visible_records("organization") .. " " ..
-    "WHERE organization.collection = 'app.certified.actor.organization' AND organization.rkey = 'self' " ..
+    "WHERE organization.collection = " .. collection_literal(ORGANIZATION_RECORD_FILTER_ORGANIZATION) .. " AND organization.rkey = 'self' " ..
     "AND organization.did = " .. did_column .. ")"
 end
 
@@ -613,6 +620,8 @@ local function record_uri_values(params, collection)
   end)
 end
 
+local ACTIVITY_LIST_CONTRIBUTOR_INFORMATION = "org.hypercerts.claim.contributorInformation"
+
 local function activity_filter_values(key, format)
   local supplied = query_string_values(params, key)
   if not supplied then return nil end
@@ -631,7 +640,7 @@ local function activity_contributor_match(values, dids)
   return "EXISTS (SELECT 1 FROM jsonb_array_elements(" ..
     "CASE WHEN jsonb_typeof(activity.record::jsonb->'contributors') = 'array' " ..
     "THEN activity.record::jsonb->'contributors' ELSE '[]'::jsonb END) AS contributor(value) " ..
-    "LEFT JOIN " .. visible_records("ci") .. " ON ci.collection = 'org.hypercerts.claim.contributorInformation' " ..
+    "LEFT JOIN " .. visible_records("ci") .. " ON ci.collection = " .. collection_literal(ACTIVITY_LIST_CONTRIBUTOR_INFORMATION) .. " " ..
     "AND jsonb_typeof(contributor.value->'contributorIdentity'->'cid') = 'string' " ..
     "AND ci.uri = (contributor.value->'contributorIdentity'->>'uri') " ..
     "WHERE (" .. identity .. " IN (" .. set .. ") " ..

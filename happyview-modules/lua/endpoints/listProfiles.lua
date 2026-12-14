@@ -446,13 +446,15 @@ local function query_record_page(page)
   return rows, next_cursor, count
 end
 
+local ORGANIZATION_RECORD_FILTER_ORGANIZATION = "app.certified.actor.organization"
+
 -- Keeps rows whose DID has (true) or lacks (false) a visible organization
 -- record; nil adds no filter. `did_column` names the row's DID column.
 local function add_organization_record_filter(where, has_organization_record, did_column)
   if has_organization_record == nil then return end
   local predicate = has_organization_record and "EXISTS" or "NOT EXISTS"
   where[#where + 1] = predicate .. " (SELECT 1 FROM " .. visible_records("organization") .. " " ..
-    "WHERE organization.collection = 'app.certified.actor.organization' AND organization.rkey = 'self' " ..
+    "WHERE organization.collection = " .. collection_literal(ORGANIZATION_RECORD_FILTER_ORGANIZATION) .. " AND organization.rkey = 'self' " ..
     "AND organization.did = " .. did_column .. ")"
 end
 
@@ -492,6 +494,8 @@ local function search_rank_for(sort_by, values, search, names)
   return search_rank_sql("lower($" .. #values .. ")", names)
 end
 
+local PROFILE_LIST_ORGANIZATION = "app.certified.actor.organization"
+
 local function valid_profile_uri(value)
   local valid, collection = valid_record_uri(value)
   -- The record key is the last path segment, so this suffix means rkey == "self".
@@ -511,7 +515,7 @@ end
 -- or no visibility, stay.
 local function add_unlisted_organization_filter(where, did_column)
   where[#where + 1] = "NOT EXISTS (SELECT 1 FROM " .. visible_records("organization") .. " " ..
-    "WHERE organization.collection = 'app.certified.actor.organization' AND organization.rkey = 'self' " ..
+    "WHERE organization.collection = " .. collection_literal(PROFILE_LIST_ORGANIZATION) .. " AND organization.rkey = 'self' " ..
     "AND organization.did = " .. did_column .. " AND organization.record::jsonb->>'visibility' = 'unlisted')"
 end
 

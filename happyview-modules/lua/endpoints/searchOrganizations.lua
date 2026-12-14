@@ -576,6 +576,8 @@ local function search_rank_for(sort_by, values, search, names)
   return search_rank_sql("lower($" .. #values .. ")", names)
 end
 
+local ORGANIZATION_LIST_PROFILE = "app.certified.actor.profile"
+
 -- Hydrates page rows through the shared actor lookup, keeping this API's error
 -- mapping. Rows are unique per DID, so the result keeps row order.
 local function organization_actors(rows)
@@ -642,7 +644,7 @@ local function query_organizations(filters, limit, cursor, direction, include_to
   local rank_sql = search_rank_for(filters.sortBy, values, search, {
     "organization.record::jsonb->>'legalName'",
     "(SELECT profile.record::jsonb->>'displayName' FROM " .. visible_records("profile") ..
-      " WHERE profile.collection = 'app.certified.actor.profile' AND profile.did = organization.did" ..
+      " WHERE profile.collection = " .. collection_literal(ORGANIZATION_LIST_PROFILE) .. " AND profile.did = organization.did" ..
       " AND profile.rkey = 'self' LIMIT 1)",
   })
   local rows, next_cursor, total_count = query_record_page({
