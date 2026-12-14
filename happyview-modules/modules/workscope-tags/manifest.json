@@ -59,6 +59,8 @@
         "../../lua/shared/actorView.lua",
         "../../lua/shared/workscopeTag.lua",
         "../../lua/shared/listWhere.lua",
+        "../../lua/shared/includeTotal.lua",
+        "../../lua/shared/recordListPage.lua",
         "../../lua/shared/workscopeTagList.lua"
       ],
       "config": {

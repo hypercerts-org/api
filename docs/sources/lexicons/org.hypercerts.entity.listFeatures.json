@@ -31,6 +31,11 @@
               "description": "Exact case-sensitive feature type."
             }
           },
+          "includeTotal": {
+            "type": "boolean",
+            "default": false,
+            "description": "When true, count matching records before cursor and limit."
+          },
           "sortDirection": {
             "type": "string",
             "enum": [
@@ -80,6 +85,11 @@
             "type": "ref",
             "ref": "org.hypercerts.entity.defs#featureView"
           }
+        },
+        "totalCount": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Exact number of visible records matching all filters before pagination. Present only when includeTotal is true, even on an empty page."
         },
         "cursor": {
           "type": "string",

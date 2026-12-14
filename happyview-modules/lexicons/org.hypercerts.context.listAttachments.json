@@ -32,6 +32,11 @@
             "description": "Exact matches on record.contentType; this is not a file MIME-type filter.",
             "items": { "type": "string" }
           },
+          "includeTotal": {
+            "type": "boolean",
+            "default": false,
+            "description": "When true, count matching records before cursor and limit."
+          },
           "sortDirection": {
             "type": "string",
             "default": "desc",
@@ -67,6 +72,11 @@
         "attachments": {
           "type": "array",
           "items": { "type": "ref", "ref": "org.hypercerts.context.getAttachment#attachmentView" }
+        },
+        "totalCount": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Exact number of visible records matching all filters before pagination. Present only when includeTotal is true, even on an empty page."
         },
         "cursor": { "type": "string", "description": "Opaque cursor for the next page; omitted when there is no next page." }
       }

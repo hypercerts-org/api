@@ -80,6 +80,8 @@
         "../../lua/shared/listCursor.lua",
         "../../lua/shared/listQuery.lua",
         "../../lua/shared/listWhere.lua",
+        "../../lua/shared/includeTotal.lua",
+        "../../lua/shared/recordListPage.lua",
         "../../lua/shared/acknowledgementList.lua"
       ],
       "config": {

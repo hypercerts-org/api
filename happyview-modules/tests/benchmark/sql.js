@@ -143,6 +143,25 @@ const orgCursor = hexCursor({
   u: "at://did:web:actor500.invalid/app.certified.actor.organization/self",
 });
 
+const publisher = "did:web:actor20.invalid";
+const subject = `at://${publisher}/org.hypercerts.claim.activity/selected`;
+const recordFilters = {
+  listBadgeDefinitions: { badgeTypes: ["selected"] },
+  listBadgeResponses: { badgeAward: `at://${publisher}/app.certified.badge.award/selected` },
+  listLocations: { locationTypes: ["point"] },
+  listAttachments: { subjects: [subject], contentTypes: ["comment"] },
+  listAcknowledgements: { subjects: [subject] },
+  listMeasurements: { subjects: [subject] },
+  listEvaluations: { evaluators: [publisher], subjects: [subject] },
+  listFeatures: { types: ["selected"], hasOrganizationRecord: true },
+  listEvmLinks: { actors: [publisher], addresses: [`0x${"a".repeat(40)}`] },
+  listContributions: { authors: [publisher] },
+  listContributorInformation: { authors: [publisher] },
+  listRights: { authors: [publisher] },
+  listVocabTags: { authors: [publisher] },
+  listWorkscopeTags: { authors: [publisher] },
+};
+
 try {
   await db.exec(readFileSync(new URL("./search.sql", import.meta.url), "utf8"));
   // The validator's migrate runs this outside a transaction, one statement at a time.
@@ -168,6 +187,16 @@ try {
     countedPage("filtered later page", { ...orgFilters, cursor: orgCursor, limit: 5 }, 49),
     countedPage("no matches", { visibility: "absent", limit: 1 }, 0),
   ]);
+  await db.exec(readFileSync(new URL("./records.sql", import.meta.url), "utf8"));
+  for (const [endpoint, filters] of Object.entries(recordFilters)) {
+    // One oversized evaluation is omitted by the view, independently of validation.
+    const total = endpoint === "listEvaluations" ? 498 : 499;
+    await compare(endpoint, [
+      actorPage,
+      countedPage("total", actorPage.params, total),
+      countedPage("filtered", { ...filters, limit: 5, sortDirection: "asc" }, 49),
+    ]);
+  }
 } finally {
   await db.close();
 }

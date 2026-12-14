@@ -312,6 +312,84 @@ local function add_in(where, binds, column, items)
   where[#where + 1] = column .. " IN (" .. table.concat(bind_values(binds, items), ", ") .. ")"
 end
 
+local function parse_include_total(values)
+  local value = values.includeTotal
+  if value == nil then return false end
+  if type(value) == "boolean" then return value end
+  value = scalar(values, "includeTotal")
+  if value == "true" then return true end
+  if value == "false" then return false end
+  invalid("includeTotal must be true or false")
+end
+
+-- Standard record lists use the same (timestamp, URI) keyset. The caller
+-- supplies its filters, timestamp fallback and error-mapping query function.
+local function record_page_rows(page)
+  local source = visible_records(page.alias)
+  local prefix = page.alias and page.alias .. "." or ""
+  local filters = table.concat(page.where, " AND ")
+  local values = page.values
+  local uri = page.include_total and "uri" or prefix .. "uri"
+  local cursor_sql
+  if page.cursor then
+    local timestamp, key = #values + 1, #values + 2
+    values[timestamp], values[key] = page.cursor.t, page.cursor.u
+    local operator = page.direction == "asc" and ">" or "<"
+    cursor_sql = "(sorted.sort_at, " .. uri .. ") " .. operator .. " (($" .. timestamp .. ")::timestamptz, $" .. key .. ")"
+  end
+  values[#values + 1] = page.limit + 1
+  local ordering = page.direction == "asc" and "ASC" or "DESC"
+  local page_order = " ORDER BY sorted.sort_at " .. ordering .. ", " .. uri .. " " .. ordering .. " LIMIT $" .. #values
+  local timestamp = "to_char(sorted.sort_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS sort_timestamp"
+  local sql
+  if page.include_total then
+    -- Share only keys between count and page, fetching records after LIMIT.
+    -- Bound each URI lookup even when a generic plan overestimates the page.
+    -- The left join preserves the count even past the last record.
+    local eligibility = page.count_if and ", " .. page.count_if .. " AS eligible" or ""
+    local count_filter = page.count_if and " FILTER (WHERE eligible)" or ""
+    -- Parse record once per match for the timestamp and eligibility checks.
+    -- OFFSET 0 prevents PostgreSQL from inlining the cast at every use.
+    local candidates = "(SELECT uri, indexed_at, created_at, record::jsonb AS record FROM " ..
+      source .. " WHERE " .. filters .. " OFFSET 0) AS " .. (page.alias or "candidate")
+    sql = "WITH matching AS (SELECT uri, " .. page.sort_key .. " AS sort_at" .. eligibility ..
+      " FROM " .. candidates .. "), " ..
+      "total AS (SELECT COUNT(*)" .. count_filter .. " AS total_count FROM matching), " ..
+      "page AS (SELECT * FROM matching AS sorted" .. (cursor_sql and " WHERE " .. cursor_sql or "") .. page_order .. ") " ..
+      "SELECT item.uri, item.did, item.cid, item.indexed_at::text AS indexed_at, item.record::text AS record, " ..
+      timestamp .. ", total.total_count FROM total LEFT JOIN (page AS sorted " ..
+      "CROSS JOIN LATERAL (SELECT uri, did, cid, indexed_at, record FROM " .. visible_records() ..
+      " WHERE uri = sorted.uri LIMIT 1) AS item) ON TRUE " ..
+      "ORDER BY sorted.sort_at " .. ordering .. ", sorted.uri " .. ordering
+  else
+    local columns = prefix .. "uri, " .. prefix .. "did, " .. prefix .. "cid, " ..
+      prefix .. "indexed_at::text AS indexed_at, " .. prefix .. "record::text AS record, "
+    sql = "SELECT " .. columns .. timestamp .. " FROM " .. source .. " CROSS JOIN LATERAL (SELECT " ..
+      page.sort_key .. " AS sort_at)" .. (page.alias and " AS sorted" or " sorted") .. " WHERE " .. filters ..
+      (cursor_sql and " AND " .. cursor_sql or "") .. page_order
+  end
+  local rows = page.query(sql, values)
+  if not page.include_total then return rows end
+  local count = rows[1] and tonumber(rows[1].total_count)
+  if not count or count < 0 or count > 9007199254740991 or count % 1 ~= 0 then
+    error(page.failure .. ": record count unavailable", 0)
+  end
+  if rows[1].uri == nil then rows = {} end
+  return rows, count
+end
+
+-- Only project and hydrate rows after removing the lookahead.
+local function query_record_page(page)
+  local rows, count = record_page_rows(page)
+  local next_cursor
+  if #rows > page.limit then
+    rows[#rows] = nil
+    local last = rows[#rows]
+    next_cursor = cursor_encode({ v = 1, d = page.direction, t = last.sort_timestamp, u = last.uri, f = page.signature })
+  end
+  return rows, next_cursor, count
+end
+
 local function workscope_tag_filter_values(key)
   local supplied = query_string_values(params, key)
   if not supplied then return nil end
@@ -323,7 +401,7 @@ local function workscope_tag_filter_values(key)
 end
 
 local function workscope_tag_list()
-  keys_only(params, { authors = true, sortDirection = true, limit = true, cursor = true })
+  keys_only(params, { authors = true, sortDirection = true, limit = true, includeTotal = true, cursor = true })
   local authors = workscope_tag_filter_values("authors")
   local direction = parse_sort_direction(params)
   local limit = parse_list_limit(params)
@@ -331,18 +409,6 @@ local function workscope_tag_list()
 
   local where, values = { "workscope_tag.collection = $1" }, { WORKSCOPE_TAG }
   if authors then add_in(where, values, "workscope_tag.did", authors) end
-  if cursor then
-    values[#values + 1] = cursor.t
-    local timestamp = "$" .. #values
-    values[#values + 1] = cursor.u
-    local uri = "$" .. #values
-    local operator = direction == "asc" and ">" or "<"
-    where[#where + 1] = "(sorted.sort_at, workscope_tag.uri) " .. operator ..
-      " ((" .. timestamp .. ")::timestamptz, " .. uri .. ")"
-  end
-
-  local ordering = direction == "asc" and "ASC" or "DESC"
-  values[#values + 1] = limit + 1
   local created_at = "workscope_tag.record::jsonb->>'createdAt'"
   local valid_zoned_created_at = created_at .. " ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$' AND " ..
     created_at .. " !~ '-00:00$' AND pg_input_is_valid(" .. created_at .. ", 'timestamp with time zone')"
@@ -353,15 +419,11 @@ local function workscope_tag_list()
   end
   local sort_at = "COALESCE(CASE WHEN " .. valid_zoned_created_at .. " THEN (" .. created_at ..
     ")::timestamptz END, " .. timestamp_fallback(indexed_at) .. ", " .. timestamp_fallback(row_created_at) .. ")"
-  local sql = "SELECT workscope_tag.uri, workscope_tag.did, workscope_tag.cid, " ..
-    "workscope_tag.indexed_at::text AS indexed_at, workscope_tag.record::text AS record, " ..
-    "to_char(sorted.sort_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS sort_timestamp " ..
-    "FROM " .. visible_records("workscope_tag") .. " CROSS JOIN LATERAL (SELECT " .. sort_at ..
-    " AS sort_at) AS sorted WHERE " .. table.concat(where, " AND ") ..
-    " ORDER BY sorted.sort_at " .. ordering .. ", workscope_tag.uri " .. ordering .. " LIMIT $" .. #values
-  local rows = workscope_tag_query(sql, values)
-  local more = #rows > limit
-  if more then rows[#rows] = nil end
+  local rows, next_cursor, total_count = query_record_page({
+    query = workscope_tag_query, failure = "WorkscopeTagQueryFailed",
+    alias = "workscope_tag", sort_key = sort_at, where = where, values = values,
+    limit = limit, cursor = cursor, direction = direction, include_total = parse_include_total(params),
+  })
 
   local views = {}
   local authors_to_hydrate = {}
@@ -372,17 +434,12 @@ local function workscope_tag_list()
   end
   hydrate_actor_views(authors_to_hydrate, workscope_tag_query, record_view_omitting_indexed_at)
 
-  local next_cursor
-  if more then
-    local last = rows[#rows]
-    next_cursor = cursor_encode({ v = 1, d = direction, t = last.sort_timestamp, u = last.uri })
-  end
-  return views, next_cursor
+  return views, next_cursor, total_count
 end
 
 function handle()
-  local workscope_tags, cursor = workscope_tag_list()
-  local response = { workscopeTags = toarray(workscope_tags) }
+  local workscope_tags, cursor, total_count = workscope_tag_list()
+  local response = { workscopeTags = toarray(workscope_tags), totalCount = total_count }
   if cursor then response.cursor = cursor end
   return response
 end

@@ -20,6 +20,11 @@
             "description": "Subject AT-URIs matched against record.subjects[].uri, ignoring CID.",
             "items": { "type": "string", "format": "at-uri" }
           },
+          "includeTotal": {
+            "type": "boolean",
+            "default": false,
+            "description": "When true, count matching records before cursor and limit."
+          },
           "sortDirection": {
             "type": "string",
             "enum": ["asc", "desc"],
@@ -64,6 +69,11 @@
             "type": "ref",
             "ref": "org.hypercerts.context.getMeasurement#measurementView"
           }
+        },
+        "totalCount": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Exact number of visible records matching all filters before pagination. Present only when includeTotal is true, even on an empty page."
         },
         "cursor": {
           "type": "string",

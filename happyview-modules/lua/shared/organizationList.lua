@@ -57,8 +57,10 @@ local function query_organizations(actors, organization_types, visibility, searc
       search_parameter .. ")) > 0 OR strpos(lower(COALESCE(profile.record::jsonb->>'description', '')), lower(" ..
       search_parameter .. ")) > 0)))"
   end
-  local rows, next_cursor, total_count = query_record_page(
-    "organization", where, values, limit, cursor, direction, include_total, "OrganizationQueryFailed: organization count unavailable")
+  local rows, next_cursor, total_count = query_record_page({
+    query = query, failure = "OrganizationQueryFailed", alias = "organization", sort_key = created_at_sort("organization"),
+    where = where, values = values, limit = limit, cursor = cursor, direction = direction, include_total = include_total,
+  })
   return organization_actors(rows), next_cursor, total_count
 end
 

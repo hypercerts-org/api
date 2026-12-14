@@ -211,6 +211,84 @@ local function decode_record_cursor(token, direction, record_uri, valid_t)
 end
 -- luacheck: pop
 
+local function parse_include_total(values)
+  local value = values.includeTotal
+  if value == nil then return false end
+  if type(value) == "boolean" then return value end
+  value = scalar(values, "includeTotal")
+  if value == "true" then return true end
+  if value == "false" then return false end
+  invalid("includeTotal must be true or false")
+end
+
+-- Standard record lists use the same (timestamp, URI) keyset. The caller
+-- supplies its filters, timestamp fallback and error-mapping query function.
+local function record_page_rows(page)
+  local source = visible_records(page.alias)
+  local prefix = page.alias and page.alias .. "." or ""
+  local filters = table.concat(page.where, " AND ")
+  local values = page.values
+  local uri = page.include_total and "uri" or prefix .. "uri"
+  local cursor_sql
+  if page.cursor then
+    local timestamp, key = #values + 1, #values + 2
+    values[timestamp], values[key] = page.cursor.t, page.cursor.u
+    local operator = page.direction == "asc" and ">" or "<"
+    cursor_sql = "(sorted.sort_at, " .. uri .. ") " .. operator .. " (($" .. timestamp .. ")::timestamptz, $" .. key .. ")"
+  end
+  values[#values + 1] = page.limit + 1
+  local ordering = page.direction == "asc" and "ASC" or "DESC"
+  local page_order = " ORDER BY sorted.sort_at " .. ordering .. ", " .. uri .. " " .. ordering .. " LIMIT $" .. #values
+  local timestamp = "to_char(sorted.sort_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS sort_timestamp"
+  local sql
+  if page.include_total then
+    -- Share only keys between count and page, fetching records after LIMIT.
+    -- Bound each URI lookup even when a generic plan overestimates the page.
+    -- The left join preserves the count even past the last record.
+    local eligibility = page.count_if and ", " .. page.count_if .. " AS eligible" or ""
+    local count_filter = page.count_if and " FILTER (WHERE eligible)" or ""
+    -- Parse record once per match for the timestamp and eligibility checks.
+    -- OFFSET 0 prevents PostgreSQL from inlining the cast at every use.
+    local candidates = "(SELECT uri, indexed_at, created_at, record::jsonb AS record FROM " ..
+      source .. " WHERE " .. filters .. " OFFSET 0) AS " .. (page.alias or "candidate")
+    sql = "WITH matching AS (SELECT uri, " .. page.sort_key .. " AS sort_at" .. eligibility ..
+      " FROM " .. candidates .. "), " ..
+      "total AS (SELECT COUNT(*)" .. count_filter .. " AS total_count FROM matching), " ..
+      "page AS (SELECT * FROM matching AS sorted" .. (cursor_sql and " WHERE " .. cursor_sql or "") .. page_order .. ") " ..
+      "SELECT item.uri, item.did, item.cid, item.indexed_at::text AS indexed_at, item.record::text AS record, " ..
+      timestamp .. ", total.total_count FROM total LEFT JOIN (page AS sorted " ..
+      "CROSS JOIN LATERAL (SELECT uri, did, cid, indexed_at, record FROM " .. visible_records() ..
+      " WHERE uri = sorted.uri LIMIT 1) AS item) ON TRUE " ..
+      "ORDER BY sorted.sort_at " .. ordering .. ", sorted.uri " .. ordering
+  else
+    local columns = prefix .. "uri, " .. prefix .. "did, " .. prefix .. "cid, " ..
+      prefix .. "indexed_at::text AS indexed_at, " .. prefix .. "record::text AS record, "
+    sql = "SELECT " .. columns .. timestamp .. " FROM " .. source .. " CROSS JOIN LATERAL (SELECT " ..
+      page.sort_key .. " AS sort_at)" .. (page.alias and " AS sorted" or " sorted") .. " WHERE " .. filters ..
+      (cursor_sql and " AND " .. cursor_sql or "") .. page_order
+  end
+  local rows = page.query(sql, values)
+  if not page.include_total then return rows end
+  local count = rows[1] and tonumber(rows[1].total_count)
+  if not count or count < 0 or count > 9007199254740991 or count % 1 ~= 0 then
+    error(page.failure .. ": record count unavailable", 0)
+  end
+  if rows[1].uri == nil then rows = {} end
+  return rows, count
+end
+
+-- Only project and hydrate rows after removing the lookahead.
+local function query_record_page(page)
+  local rows, count = record_page_rows(page)
+  local next_cursor
+  if #rows > page.limit then
+    rows[#rows] = nil
+    local last = rows[#rows]
+    next_cursor = cursor_encode({ v = 1, d = page.direction, t = last.sort_timestamp, u = last.uri, f = page.signature })
+  end
+  return rows, next_cursor, count
+end
+
 local function parse_sort_direction(params)
   local direction = scalar(params, "sortDirection") or "desc"
   if direction ~= "asc" and direction ~= "desc" then invalid("sortDirection must be 'asc' or 'desc'") end
@@ -327,25 +405,11 @@ local function list_badge_definitions(authors, badge_types, limit, cursor, direc
   local where, values = { "collection = $1" }, { COLLECTION }
   add_badge_definition_filter(where, values, "did", authors)
   add_badge_definition_filter(where, values, "record::jsonb->>'badgeType'", badge_types)
-  if cursor then
-    values[#values + 1] = cursor.t
-    local timestamp = "$" .. #values
-    values[#values + 1] = cursor.u
-    local uri = "$" .. #values
-    local operator = direction == "asc" and ">" or "<"
-    where[#where + 1] = "(sorted.sort_at, uri) " .. operator .. " ((" .. timestamp .. ")::timestamptz, " .. uri .. ")"
-  end
-  values[#values + 1] = limit + 1
-  local ordering = direction == "asc" and "ASC" or "DESC"
-  local sort_expression = created_at_sort()
-  local sql = "SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record, " ..
-    "to_char(sorted.sort_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS sort_timestamp " ..
-    "FROM " .. visible_records() .. " CROSS JOIN LATERAL (SELECT " .. sort_expression .. " AS sort_at) sorted WHERE " ..
-    table.concat(where, " AND ") .. " ORDER BY sorted.sort_at " .. ordering .. ", uri " .. ordering ..
-    " LIMIT $" .. #values
-  local rows = query(sql, values)
-  local more = #rows > limit
-  if more then rows[#rows] = nil end
+  local rows, next_cursor, total_count = query_record_page({
+    query = query, failure = "BadgeDefinitionQueryFailed",
+    sort_key = created_at_sort(), where = where, values = values,
+    limit = limit, cursor = cursor, direction = direction, include_total = parse_include_total(params),
+  })
   local views, authors_to_hydrate = {}, {}
   for _, row in ipairs(rows) do
     local view = record_view(row)
@@ -354,23 +418,18 @@ local function list_badge_definitions(authors, badge_types, limit, cursor, direc
     authors_to_hydrate[#authors_to_hydrate + 1] = view.author
   end
   hydrate_actor_views(authors_to_hydrate, query)
-  local next_cursor
-  if more then
-    local last = rows[#rows]
-    next_cursor = cursor_encode({ v = 1, d = direction, t = last.sort_timestamp, u = last.uri })
-  end
-  return views, next_cursor
+  return views, next_cursor, total_count
 end
 
 local function handle_list_badge_definitions()
-  keys_only(params, { authors = true, badgeTypes = true, limit = true, cursor = true, sortDirection = true })
+  keys_only(params, { authors = true, badgeTypes = true, limit = true, includeTotal = true, cursor = true, sortDirection = true })
   local authors = badge_definition_filter_values(params, "authors", valid_did, "valid DIDs")
   local badge_types = badge_definition_filter_values(params, "badgeTypes", nil, nil, 100)
   local limit = parse_list_limit(params)
   local direction = parse_sort_direction(params)
   local cursor = decode_record_cursor(scalar(params, "cursor"), direction, valid_badge_definition_uri)
-  local views, next_cursor = list_badge_definitions(authors, badge_types, limit, cursor, direction)
-  local response = { badgeDefinitions = toarray(views) }
+  local views, next_cursor, total_count = list_badge_definitions(authors, badge_types, limit, cursor, direction)
+  local response = { badgeDefinitions = toarray(views), totalCount = total_count }
   if next_cursor then response.cursor = next_cursor end
   return response
 end

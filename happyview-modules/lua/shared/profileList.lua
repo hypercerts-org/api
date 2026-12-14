@@ -21,8 +21,10 @@ local function query_profiles(actors, search, limit, cursor, direction, include_
     where[#where + 1] = "(strpos(lower(COALESCE(record::jsonb->>'displayName', '')), lower(" .. term
       .. ")) > 0 OR strpos(lower(COALESCE(record::jsonb->>'description', '')), lower(" .. term .. ")) > 0)"
   end
-  local rows, next_cursor, total_count = query_record_page(
-    nil, where, values, limit, cursor, direction, include_total, "ProfileQueryFailed: profile count unavailable")
+  local rows, next_cursor, total_count = query_record_page({
+    query = query, failure = "ProfileQueryFailed", sort_key = created_at_sort(),
+    where = where, values = values, limit = limit, cursor = cursor, direction = direction, include_total = include_total,
+  })
   local profiles = {}
   for _, row in ipairs(rows) do profiles[#profiles + 1] = record_view(row) end
   return profiles, next_cursor, total_count

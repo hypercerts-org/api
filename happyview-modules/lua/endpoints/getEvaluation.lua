@@ -139,6 +139,7 @@ end
 
 local EVALUATION = "org.hypercerts.context.evaluation"
 local EVALUATOR_HYDRATION_LIMIT = 100
+local EVALUATOR_ARRAY_LIMIT = 1000
 local EVALUATION_NULL = json.decode("null")
 
 local function evaluation_query(sql, values)
@@ -170,7 +171,7 @@ local function evaluation_view(row, skip_invalid)
     error("EvaluationQueryFailed: indexed evaluation has no evaluator array", 0)
   end
   local evaluators = evaluation_evaluator_array(view.record.evaluators)
-  if evaluators and #evaluators > 1000 then
+  if evaluators and #evaluators > EVALUATOR_ARRAY_LIMIT then
     if skip_invalid then return nil end
     error("EvaluationQueryFailed: indexed evaluation exceeds the evaluator limit", 0)
   end

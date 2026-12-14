@@ -317,6 +317,20 @@ export function buildChecks(get) {
   for (const [nsid, key] of [
     [LB, "badgeAwards"],
     ["app.certified.actor.listProfiles", "profiles"],
+    ["app.certified.badge.listBadgeDefinitions", "badgeDefinitions"],
+    ["app.certified.badge.listBadgeResponses", "badgeResponses"],
+    ["app.certified.location.listLocations", "locations"],
+    ["org.hypercerts.context.listAttachments", "attachments"],
+    ["org.hypercerts.context.listEvaluations", "evaluations"],
+    ["org.hypercerts.context.listMeasurements", "measurements"],
+    ["org.hypercerts.context.listAcknowledgements", "acknowledgements"],
+    ["org.hypercerts.entity.listFeatures", "features"],
+    ["org.hypercerts.claim.listContributions", "contributions"],
+    ["org.hypercerts.claim.listContributorInformation", "contributorInformation"],
+    ["org.hypercerts.claim.listRights", "rights"],
+    ["app.certified.link.listEvmLinks", "evmLinks"],
+    ["org.hypercerts.vocab.listVocabTags", "vocabTags"],
+    ["org.hypercerts.workscope.listWorkscopeTags", "workscopeTags"],
     ["app.certified.actor.listOrganizations", "actors"],
   ]) {
     check(`${nsid.split(".").at(-1)}: totalCount only when includeTotal=true`, async () => {
@@ -330,7 +344,10 @@ export function buildChecks(get) {
         "includeTotal=true gave no usable totalCount",
       );
       const hasMore = on.totalCount > on[key].length;
-      expect(Boolean(on.cursor) === hasMore, "totalCount disagrees with cursor");
+      // Evaluations may issue a scan continuation even if all remaining rows are unrepresentable.
+      if (key !== "evaluations" || hasMore) {
+        expect(Boolean(on.cursor) === hasMore, "totalCount disagrees with cursor");
+      }
       return `total ${on.totalCount}`;
     });
   }

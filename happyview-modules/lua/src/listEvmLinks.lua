@@ -43,27 +43,11 @@ local function list_evm_links(actors, addresses, limit, cursor, direction)
   add_filter(where, values, "link.did", actors)
   add_filter(where, values, "lower(link.record::jsonb->>'address')", addresses)
 
-  if cursor then
-    values[#values + 1] = cursor.t
-    local timestamp = "$" .. #values
-    values[#values + 1] = cursor.u
-    local uri = "$" .. #values
-    local operator = direction == "asc" and ">" or "<"
-    where[#where + 1] = "(sorted.sort_at, link.uri) " .. operator ..
-      " ((" .. timestamp .. ")::timestamptz, " .. uri .. ")"
-  end
-
-  values[#values + 1] = limit + 1
-  local ordering = direction == "asc" and "ASC" or "DESC"
-  local sql = "SELECT link.uri, link.did, link.cid, link.indexed_at::text AS indexed_at, " ..
-    "link.record::text AS record, to_char(sorted.sort_at AT TIME ZONE 'UTC', " ..
-    "'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS sort_timestamp " ..
-    "FROM " .. visible_records("link") .. " CROSS JOIN LATERAL (SELECT " .. created_at_sort("link") .. " AS sort_at) sorted WHERE " ..
-    table.concat(where, " AND ") .. " ORDER BY sorted.sort_at " .. ordering ..
-    ", link.uri " .. ordering .. " LIMIT $" .. #values
-  local rows = evm_link_query(sql, values)
-  local more = #rows > limit
-  if more then rows[#rows] = nil end
+  local rows, next_cursor, total_count = query_record_page({
+    query = evm_link_query, failure = "EvmLinkQueryFailed",
+    alias = "link", sort_key = created_at_sort("link"), where = where, values = values,
+    limit = limit, cursor = cursor, direction = direction, include_total = parse_include_total(params),
+  })
 
   local views, actors_to_hydrate = {}, {}
   for _, row in ipairs(rows) do
@@ -75,12 +59,7 @@ local function list_evm_links(actors, addresses, limit, cursor, direction)
   hydrate_actor_views(actors_to_hydrate, evm_link_query)
   normalize_evm_actor_indexed_at(actors_to_hydrate)
 
-  local next_cursor
-  if more then
-    local last = rows[#rows]
-    next_cursor = cursor_encode({ v = 1, d = direction, t = last.sort_timestamp, u = last.uri })
-  end
-  return views, next_cursor
+  return views, next_cursor, total_count
 end
 
 function handle()
@@ -89,6 +68,7 @@ function handle()
     addresses = true,
     sortDirection = true,
     limit = true,
+    includeTotal = true,
     cursor = true,
   })
   local actors = evm_link_filter_values("actors", valid_did, "valid DIDs")
@@ -96,8 +76,8 @@ function handle()
   local limit = parse_list_limit(params)
   local direction = parse_sort_direction(params)
   local cursor = decode_record_cursor(scalar(params, "cursor"), direction, valid_evm_link_uri)
-  local views, next_cursor = list_evm_links(actors, addresses, limit, cursor, direction)
-  local response = { evmLinks = toarray(views) }
+  local views, next_cursor, total_count = list_evm_links(actors, addresses, limit, cursor, direction)
+  local response = { evmLinks = toarray(views), totalCount = total_count }
   if next_cursor then response.cursor = next_cursor end
   return response
 end

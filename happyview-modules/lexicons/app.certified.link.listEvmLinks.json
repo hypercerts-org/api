@@ -20,6 +20,11 @@
             "description": "EVM wallet addresses matched case-insensitively; values within this filter use OR.",
             "items": { "type": "string", "minLength": 42, "maxLength": 42 }
           },
+          "includeTotal": {
+            "type": "boolean",
+            "default": false,
+            "description": "When true, count matching records before cursor and limit."
+          },
           "sortDirection": {
             "type": "string",
             "enum": ["asc", "desc"],
@@ -54,6 +59,11 @@
         "evmLinks": {
           "type": "array",
           "items": { "type": "ref", "ref": "app.certified.link.getEvmLink#evmLinkView" }
+        },
+        "totalCount": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Exact number of visible records matching all filters before pagination. Present only when includeTotal is true, even on an empty page."
         },
         "cursor": {
           "type": "string",

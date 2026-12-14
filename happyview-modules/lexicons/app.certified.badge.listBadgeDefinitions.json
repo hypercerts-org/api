@@ -20,6 +20,11 @@
             "description": "Exact badgeType strings to include.",
             "items": { "type": "string", "maxLength": 100 }
           },
+          "includeTotal": {
+            "type": "boolean",
+            "default": false,
+            "description": "When true, count matching records before cursor and limit."
+          },
           "sortDirection": {
             "type": "string",
             "enum": ["asc", "desc"],
@@ -60,6 +65,11 @@
             "type": "ref",
             "ref": "app.certified.badge.getBadgeDefinition#badgeDefinitionView"
           }
+        },
+        "totalCount": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Exact number of visible records matching all filters before pagination. Present only when includeTotal is true, even on an empty page."
         },
         "cursor": {
           "type": "string",

@@ -61,6 +61,8 @@
         "../../lua/shared/nsidValidation.lua",
         "../../lua/shared/listWhere.lua",
         "../../lua/shared/createdAtSort.lua",
+        "../../lua/shared/includeTotal.lua",
+        "../../lua/shared/recordListPage.lua",
         "../../lua/shared/evaluationList.lua"
       ],
       "config": {

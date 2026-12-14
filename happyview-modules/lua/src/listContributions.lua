@@ -17,45 +17,25 @@ end
 local function query_contributions(authors, limit, cursor, direction)
   local where, values = { "contribution.collection = $1" }, { CONTRIBUTION }
   if authors then add_in(where, values, "contribution.did", authors) end
-  if cursor then
-    values[#values + 1] = cursor.t
-    local timestamp = "$" .. #values
-    values[#values + 1] = cursor.u
-    local uri = "$" .. #values
-    local operator = direction == "asc" and ">" or "<"
-    where[#where + 1] = "(sorted.sort_at, contribution.uri) " .. operator .. " ((" .. timestamp .. ")::timestamptz, " .. uri .. ")"
-  end
-
-  values[#values + 1] = limit + 1
-  local ordering = direction == "asc" and "ASC" or "DESC"
-  local sql = "SELECT contribution.uri, contribution.did, contribution.cid, " ..
-    "contribution.indexed_at::text AS indexed_at, contribution.record::text AS record, " ..
-    "to_char(sorted.sort_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS sort_timestamp " ..
-    "FROM " .. visible_records("contribution") .. " CROSS JOIN LATERAL (SELECT " .. contribution_sort_key() .. " AS sort_at) AS sorted " ..
-    "WHERE " .. table.concat(where, " AND ") .. " ORDER BY sorted.sort_at " .. ordering ..
-    ", contribution.uri " .. ordering .. " LIMIT $" .. #values
-  local rows = contribution_query(sql, values)
-  local more = #rows > limit
-  if more then rows[#rows] = nil end
+  local rows, next_cursor, total_count = query_record_page({
+    query = contribution_query, failure = "ContributionQueryFailed",
+    alias = "contribution", sort_key = contribution_sort_key(), where = where, values = values,
+    limit = limit, cursor = cursor, direction = direction, include_total = parse_include_total(params),
+  })
 
   local contributions = {}
   for _, row in ipairs(rows) do contributions[#contributions + 1] = contribution_view(row) end
-  local next_cursor
-  if more then
-    local last = rows[#rows]
-    next_cursor = cursor_encode({ v = 1, d = direction, t = last.sort_timestamp, u = last.uri })
-  end
-  return contributions, next_cursor
+  return contributions, next_cursor, total_count
 end
 
 function handle()
-  keys_only(params, { authors = true, sortDirection = true, limit = true, cursor = true })
+  keys_only(params, { authors = true, sortDirection = true, limit = true, includeTotal = true, cursor = true })
   local authors = contribution_authors()
   local limit = parse_list_limit(params)
   local direction = parse_sort_direction(params)
   local cursor = decode_record_cursor(scalar(params, "cursor"), direction, valid_contribution_uri)
-  local contributions, next_cursor = query_contributions(authors, limit, cursor, direction)
-  local response = { contributions = toarray(contributions) }
+  local contributions, next_cursor, total_count = query_contributions(authors, limit, cursor, direction)
+  local response = { contributions = toarray(contributions), totalCount = total_count }
   if next_cursor then response.cursor = next_cursor end
   return response
 end

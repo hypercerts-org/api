@@ -161,6 +161,99 @@ local function decode_record_cursor(token, direction, record_uri, valid_t)
 end
 -- luacheck: pop
 
+local CREATED_AT_SORT_PATTERN = "^[0-9]{4}-[0-9]{2}-[0-9]{2}T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]([.][0-9]+)?(Z|[+-]([01][0-9]|2[0-3]):[0-5][0-9])$"
+
+-- Sort key for a happyview_records row: the record's own createdAt when it is a
+-- valid timestamp, otherwise COALESCE(indexed_at, created_at). `alias` is the
+-- table alias; nil selects unqualified columns.
+local function created_at_sort(alias)
+  local prefix = alias and (alias .. ".") or ""
+  local record, indexed_at, created_at = prefix .. "record", prefix .. "indexed_at", prefix .. "created_at"
+  local created = record .. "::jsonb->>'createdAt'"
+  return "CASE WHEN jsonb_typeof(" .. record .. "::jsonb->'createdAt') = 'string' AND " .. created ..
+    " ~ '" .. CREATED_AT_SORT_PATTERN .. "' AND " .. created .. " !~ '-00:00$' AND pg_input_is_valid(" .. created ..
+    ", 'timestamptz') THEN (" .. created .. ")::timestamptz ELSE COALESCE(" .. indexed_at ..
+    "::timestamptz, " .. created_at .. "::timestamptz) END"
+end
+
+local function parse_include_total(values)
+  local value = values.includeTotal
+  if value == nil then return false end
+  if type(value) == "boolean" then return value end
+  value = scalar(values, "includeTotal")
+  if value == "true" then return true end
+  if value == "false" then return false end
+  invalid("includeTotal must be true or false")
+end
+
+-- Standard record lists use the same (timestamp, URI) keyset. The caller
+-- supplies its filters, timestamp fallback and error-mapping query function.
+local function record_page_rows(page)
+  local source = visible_records(page.alias)
+  local prefix = page.alias and page.alias .. "." or ""
+  local filters = table.concat(page.where, " AND ")
+  local values = page.values
+  local uri = page.include_total and "uri" or prefix .. "uri"
+  local cursor_sql
+  if page.cursor then
+    local timestamp, key = #values + 1, #values + 2
+    values[timestamp], values[key] = page.cursor.t, page.cursor.u
+    local operator = page.direction == "asc" and ">" or "<"
+    cursor_sql = "(sorted.sort_at, " .. uri .. ") " .. operator .. " (($" .. timestamp .. ")::timestamptz, $" .. key .. ")"
+  end
+  values[#values + 1] = page.limit + 1
+  local ordering = page.direction == "asc" and "ASC" or "DESC"
+  local page_order = " ORDER BY sorted.sort_at " .. ordering .. ", " .. uri .. " " .. ordering .. " LIMIT $" .. #values
+  local timestamp = "to_char(sorted.sort_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS sort_timestamp"
+  local sql
+  if page.include_total then
+    -- Share only keys between count and page, fetching records after LIMIT.
+    -- Bound each URI lookup even when a generic plan overestimates the page.
+    -- The left join preserves the count even past the last record.
+    local eligibility = page.count_if and ", " .. page.count_if .. " AS eligible" or ""
+    local count_filter = page.count_if and " FILTER (WHERE eligible)" or ""
+    -- Parse record once per match for the timestamp and eligibility checks.
+    -- OFFSET 0 prevents PostgreSQL from inlining the cast at every use.
+    local candidates = "(SELECT uri, indexed_at, created_at, record::jsonb AS record FROM " ..
+      source .. " WHERE " .. filters .. " OFFSET 0) AS " .. (page.alias or "candidate")
+    sql = "WITH matching AS (SELECT uri, " .. page.sort_key .. " AS sort_at" .. eligibility ..
+      " FROM " .. candidates .. "), " ..
+      "total AS (SELECT COUNT(*)" .. count_filter .. " AS total_count FROM matching), " ..
+      "page AS (SELECT * FROM matching AS sorted" .. (cursor_sql and " WHERE " .. cursor_sql or "") .. page_order .. ") " ..
+      "SELECT item.uri, item.did, item.cid, item.indexed_at::text AS indexed_at, item.record::text AS record, " ..
+      timestamp .. ", total.total_count FROM total LEFT JOIN (page AS sorted " ..
+      "CROSS JOIN LATERAL (SELECT uri, did, cid, indexed_at, record FROM " .. visible_records() ..
+      " WHERE uri = sorted.uri LIMIT 1) AS item) ON TRUE " ..
+      "ORDER BY sorted.sort_at " .. ordering .. ", sorted.uri " .. ordering
+  else
+    local columns = prefix .. "uri, " .. prefix .. "did, " .. prefix .. "cid, " ..
+      prefix .. "indexed_at::text AS indexed_at, " .. prefix .. "record::text AS record, "
+    sql = "SELECT " .. columns .. timestamp .. " FROM " .. source .. " CROSS JOIN LATERAL (SELECT " ..
+      page.sort_key .. " AS sort_at)" .. (page.alias and " AS sorted" or " sorted") .. " WHERE " .. filters ..
+      (cursor_sql and " AND " .. cursor_sql or "") .. page_order
+  end
+  local rows = page.query(sql, values)
+  if not page.include_total then return rows end
+  local count = rows[1] and tonumber(rows[1].total_count)
+  if not count or count < 0 or count > 9007199254740991 or count % 1 ~= 0 then
+    error(page.failure .. ": record count unavailable", 0)
+  end
+  if rows[1].uri == nil then rows = {} end
+  return rows, count
+end
+
+-- Only project and hydrate rows after removing the lookahead.
+local function query_record_page(page)
+  local rows, count = record_page_rows(page)
+  local next_cursor
+  if #rows > page.limit then
+    rows[#rows] = nil
+    local last = rows[#rows]
+    next_cursor = cursor_encode({ v = 1, d = page.direction, t = last.sort_timestamp, u = last.uri, f = page.signature })
+  end
+  return rows, next_cursor, count
+end
+
 local function parse_sort_direction(params)
   local direction = scalar(params, "sortDirection") or "desc"
   if direction ~= "asc" and direction ~= "desc" then invalid("sortDirection must be 'asc' or 'desc'") end
@@ -314,14 +407,6 @@ local function decode_vocab_tag_cursor(token, direction, authors)
   return value
 end
 
-local function sort_expression()
-  local created = "record::jsonb->>'createdAt'"
-  local zoned = "^[0-9]{4}-[0-9]{2}-[0-9]{2}T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]([.][0-9]+)?(Z|[+-]([01][0-9]|2[0-3]):[0-5][0-9])$"
-  return "CASE WHEN jsonb_typeof(record::jsonb->'createdAt') = 'string' AND " .. created ..
-    " ~ '" .. zoned .. "' AND " .. created .. " !~ '-00:00$' AND pg_input_is_valid(" .. created ..
-    ", 'timestamptz') THEN (" .. created .. ")::timestamptz ELSE COALESCE(indexed_at::timestamptz, created_at::timestamptz) END"
-end
-
 local function list_vocab_tags(authors, limit, cursor, direction)
   if db.backend() ~= "postgres" then
     error("VocabTagQueryFailed: vocabulary tag API requires PostgreSQL", 0)
@@ -329,26 +414,12 @@ local function list_vocab_tags(authors, limit, cursor, direction)
 
   local where, values = { "collection = $1" }, { COLLECTION }
   add_authors_filter(where, values, authors)
-  if cursor then
-    values[#values + 1] = cursor.t
-    local timestamp = "$" .. #values
-    values[#values + 1] = cursor.u
-    local uri = "$" .. #values
-    local operator = direction == "asc" and ">" or "<"
-    where[#where + 1] = "(sorted.sort_at, uri) " .. operator .. " ((" .. timestamp .. ")::timestamptz, " .. uri .. ")"
-  end
-
-  values[#values + 1] = limit + 1
-  local ordering = direction == "asc" and "ASC" or "DESC"
-  local sort_at = sort_expression()
-  local sql = "SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record, " ..
-    "to_char(sorted.sort_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS sort_timestamp " ..
-    "FROM " .. visible_records() .. " CROSS JOIN LATERAL (SELECT " .. sort_at .. " AS sort_at) sorted WHERE " ..
-    table.concat(where, " AND ") .. " ORDER BY sorted.sort_at " .. ordering .. ", uri " .. ordering ..
-    " LIMIT $" .. #values
-  local rows = query(sql, values)
-  local more = #rows > limit
-  if more then rows[#rows] = nil end
+  local rows, next_cursor, total_count = query_record_page({
+    query = query, failure = "VocabTagQueryFailed",
+    sort_key = created_at_sort(), where = where, values = values,
+    limit = limit, cursor = cursor, direction = direction, include_total = parse_include_total(params),
+    signature = filter_signature(authors),
+  })
 
   local views, authors_to_hydrate = {}, {}
   for _, row in ipairs(rows) do
@@ -360,28 +431,17 @@ local function list_vocab_tags(authors, limit, cursor, direction)
   end
   hydrate_actor_views(authors_to_hydrate, query, record_view_omitting_indexed_at)
 
-  local next_cursor
-  if more then
-    local last = rows[#rows]
-    next_cursor = cursor_encode({
-      v = 1,
-      d = direction,
-      f = filter_signature(authors),
-      t = last.sort_timestamp,
-      u = last.uri,
-    })
-  end
-  return views, next_cursor
+  return views, next_cursor, total_count
 end
 
 local function handle_list_vocab_tags()
-  keys_only(params, { authors = true, sortDirection = true, limit = true, cursor = true })
+  keys_only(params, { authors = true, sortDirection = true, limit = true, includeTotal = true, cursor = true })
   local authors = parse_authors(params.authors)
   local limit = parse_list_limit(params)
   local direction = parse_sort_direction(params)
   local cursor = decode_vocab_tag_cursor(scalar(params, "cursor"), direction, authors)
-  local views, next_cursor = list_vocab_tags(authors, limit, cursor, direction)
-  local response = { vocabTags = toarray(views) }
+  local views, next_cursor, total_count = list_vocab_tags(authors, limit, cursor, direction)
+  local response = { vocabTags = toarray(views), totalCount = total_count }
   if next_cursor then response.cursor = next_cursor end
   return response
 end

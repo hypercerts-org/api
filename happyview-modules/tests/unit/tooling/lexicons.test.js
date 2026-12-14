@@ -398,7 +398,13 @@ test("contribution query Lexicons expose exact lookup and publisher-based paging
   );
 
   const listParams = listContributions.defs.main.parameters.properties;
-  assert.deepEqual(Object.keys(listParams).sort(), ["authors", "cursor", "limit", "sortDirection"]);
+  assert.deepEqual(Object.keys(listParams).sort(), [
+    "authors",
+    "cursor",
+    "includeTotal",
+    "limit",
+    "sortDirection",
+  ]);
   assert.equal(listParams.authors.maxLength, 100);
   assert.equal(listParams.authors.items.format, "did");
   assert.deepEqual(listParams.sortDirection.enum, ["asc", "desc"]);

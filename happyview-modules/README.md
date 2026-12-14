@@ -14,7 +14,11 @@ Only `getActor` enriches its view with a handle, with one lookup. After reading 
 
 The primary location matches the strong reference's AT-URI, not its pinned CID. It can return a different version than the one named by the CID, or null when no primary location is indexed. Images, blobs, and additional location references stay as stored. Database errors are not empty projections. Existing organization and embedded author responses are unchanged.
 
-`app.certified.actor.listProfiles` and `app.certified.actor.listOrganizations` accept `includeTotal=true` for an exact `totalCount` before cursor and limit, including on empty pages. The default skips counting. Profile totals include accounts with an organization record. Organization totals apply `organizationTypes` and `visibility` and count each organization once, even without a profile. These sets can overlap. Use `limit=1` if you only need the count.
+## Record list totals
+
+All 20 standard record lists accept `includeTotal=true` for an exact `totalCount` before cursor and limit, including on empty pages. Omit it or use `false` to skip counting. Use `limit=1` when you only need the total, for example `org.hypercerts.context.listMeasurements?authors=did:web:example.org&limit=1&includeTotal=true`. Counts can change between requests as records are indexed. Search, graph, recent follows and ordered collection items have separate contracts.
+
+Each matching record counts once, even when several subjects, evaluators or organization types match. Missing sidecars do not remove the parent. Profile totals include accounts with an organization record. Organization totals apply `organizationTypes` and `visibility` and include organizations without a profile. These sets can overlap.
 
 ## Graph follow capability
 

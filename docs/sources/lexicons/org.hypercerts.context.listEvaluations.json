@@ -35,6 +35,11 @@
               "format": "at-uri"
             }
           },
+          "includeTotal": {
+            "type": "boolean",
+            "default": false,
+            "description": "When true, count matching records before cursor and limit."
+          },
           "sortDirection": {
             "type": "string",
             "default": "desc",
@@ -83,6 +88,11 @@
             "type": "ref",
             "ref": "org.hypercerts.context.getEvaluation#evaluationView"
           }
+        },
+        "totalCount": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Exact number of visible records matching all filters before pagination. Present only when includeTotal is true, even on an empty page."
         },
         "cursor": {
           "type": "string",

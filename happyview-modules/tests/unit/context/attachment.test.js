@@ -207,6 +207,7 @@ test("attachment module registers one package record and both local query handle
     "authors",
     "contentTypes",
     "cursor",
+    "includeTotal",
     "limit",
     "sortDirection",
     "subjects",

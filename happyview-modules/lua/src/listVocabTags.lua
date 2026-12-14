@@ -79,14 +79,6 @@ local function decode_vocab_tag_cursor(token, direction, authors)
   return value
 end
 
-local function sort_expression()
-  local created = "record::jsonb->>'createdAt'"
-  local zoned = "^[0-9]{4}-[0-9]{2}-[0-9]{2}T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]([.][0-9]+)?(Z|[+-]([01][0-9]|2[0-3]):[0-5][0-9])$"
-  return "CASE WHEN jsonb_typeof(record::jsonb->'createdAt') = 'string' AND " .. created ..
-    " ~ '" .. zoned .. "' AND " .. created .. " !~ '-00:00$' AND pg_input_is_valid(" .. created ..
-    ", 'timestamptz') THEN (" .. created .. ")::timestamptz ELSE COALESCE(indexed_at::timestamptz, created_at::timestamptz) END"
-end
-
 local function list_vocab_tags(authors, limit, cursor, direction)
   if db.backend() ~= "postgres" then
     error("VocabTagQueryFailed: vocabulary tag API requires PostgreSQL", 0)
@@ -94,26 +86,12 @@ local function list_vocab_tags(authors, limit, cursor, direction)
 
   local where, values = { "collection = $1" }, { COLLECTION }
   add_authors_filter(where, values, authors)
-  if cursor then
-    values[#values + 1] = cursor.t
-    local timestamp = "$" .. #values
-    values[#values + 1] = cursor.u
-    local uri = "$" .. #values
-    local operator = direction == "asc" and ">" or "<"
-    where[#where + 1] = "(sorted.sort_at, uri) " .. operator .. " ((" .. timestamp .. ")::timestamptz, " .. uri .. ")"
-  end
-
-  values[#values + 1] = limit + 1
-  local ordering = direction == "asc" and "ASC" or "DESC"
-  local sort_at = sort_expression()
-  local sql = "SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record, " ..
-    "to_char(sorted.sort_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS sort_timestamp " ..
-    "FROM " .. visible_records() .. " CROSS JOIN LATERAL (SELECT " .. sort_at .. " AS sort_at) sorted WHERE " ..
-    table.concat(where, " AND ") .. " ORDER BY sorted.sort_at " .. ordering .. ", uri " .. ordering ..
-    " LIMIT $" .. #values
-  local rows = query(sql, values)
-  local more = #rows > limit
-  if more then rows[#rows] = nil end
+  local rows, next_cursor, total_count = query_record_page({
+    query = query, failure = "VocabTagQueryFailed",
+    sort_key = created_at_sort(), where = where, values = values,
+    limit = limit, cursor = cursor, direction = direction, include_total = parse_include_total(params),
+    signature = filter_signature(authors),
+  })
 
   local views, authors_to_hydrate = {}, {}
   for _, row in ipairs(rows) do
@@ -125,28 +103,17 @@ local function list_vocab_tags(authors, limit, cursor, direction)
   end
   hydrate_actor_views(authors_to_hydrate, query, record_view_omitting_indexed_at)
 
-  local next_cursor
-  if more then
-    local last = rows[#rows]
-    next_cursor = cursor_encode({
-      v = 1,
-      d = direction,
-      f = filter_signature(authors),
-      t = last.sort_timestamp,
-      u = last.uri,
-    })
-  end
-  return views, next_cursor
+  return views, next_cursor, total_count
 end
 
 local function handle_list_vocab_tags()
-  keys_only(params, { authors = true, sortDirection = true, limit = true, cursor = true })
+  keys_only(params, { authors = true, sortDirection = true, limit = true, includeTotal = true, cursor = true })
   local authors = parse_authors(params.authors)
   local limit = parse_list_limit(params)
   local direction = parse_sort_direction(params)
   local cursor = decode_vocab_tag_cursor(scalar(params, "cursor"), direction, authors)
-  local views, next_cursor = list_vocab_tags(authors, limit, cursor, direction)
-  local response = { vocabTags = toarray(views) }
+  local views, next_cursor, total_count = list_vocab_tags(authors, limit, cursor, direction)
+  local response = { vocabTags = toarray(views), totalCount = total_count }
   if next_cursor then response.cursor = next_cursor end
   return response
 end

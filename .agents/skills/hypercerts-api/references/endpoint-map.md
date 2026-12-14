@@ -40,11 +40,11 @@ Use `getProfiles`/`getOrganizations` for known DID sets; use `list` or `search` 
 | Filter/browse activities | `org.hypercerts.claim.listActivities` | Use structured filters such as authors, contributors, involved actors, or exact activity URIs; no text query is required. Set `includeTotal=true` for the exact matching activity count before cursor and limit, including on an empty page. |
 | Search activities by text | `org.hypercerts.claim.searchActivities` | `search` is required. Matches a case-insensitive literal substring of `title`, `shortDescription` or inline `description.value`. Excludes Leaflet and external descriptions. |
 | Load one contribution | `org.hypercerts.claim.getContribution` | Exact record AT-URI in `uri`. |
-| List contributions | `org.hypercerts.claim.listContributions` | Browse/filter by publisher DID. |
+| List contributions | `org.hypercerts.claim.listContributions` | `includeTotal=true` counts matching records. Browse/filter by publisher DID. |
 | Load one contributor-information record | `org.hypercerts.claim.getContributorInformation` | Exact record AT-URI in `uri`. |
-| List contributor-information records | `org.hypercerts.claim.listContributorInformation` | Browse with an optional publisher-DID filter. |
+| List contributor-information records | `org.hypercerts.claim.listContributorInformation` | `includeTotal=true` counts matching records. Browse with an optional publisher-DID filter. |
 | Load one rights record | `org.hypercerts.claim.getRights` | Exact DID-authority record AT-URI in `uri`. |
-| List rights records | `org.hypercerts.claim.listRights` | Browse with an optional publisher-DID filter. |
+| List rights records | `org.hypercerts.claim.listRights` | `includeTotal=true` counts matching records. Browse with an optional publisher-DID filter. |
 
 For activities, distinguish repository-owner `authors` from `contributors`; `involvedActors` has its own documented meaning. Check array combination and search behavior in the exact operation.
 
@@ -64,12 +64,12 @@ Choose `listCollectionItems` when the caller needs the referenced item versions,
 | User task | Query NSID | Practical choice |
 |---|---|---|
 | Load one badge definition | `app.certified.badge.getBadgeDefinition` | Exact definition AT-URI in `uri`. |
-| Browse/filter badge definitions | `app.certified.badge.listBadgeDefinitions` | Use publisher/type filters and pagination. |
+| Browse/filter badge definitions | `app.certified.badge.listBadgeDefinitions` | `includeTotal=true` counts matching records. Use publisher/type filters and pagination. |
 | Search badge definitions | `app.certified.badge.searchBadgeDefinitions` | `search` is required; use for text discovery, not status checking. |
 | Load one award and its response status | `app.certified.badge.getBadgeAward` | Exact award AT-URI in `uri`; includes `responseStatus` (`accepted`, `rejected`, or `unanswered`) and nullable recipient response. |
 | Browse/filter awards | `app.certified.badge.listBadgeAwards` | Use when the award URI is not known or multiple awards are needed; the result includes response status. Set `includeTotal=true` to get `totalCount`: award records matching all filters before cursor and limit, not deduplicated, also on empty pages (use `limit=1` for a count-only request). |
 | Load one raw response record | `app.certified.badge.getBadgeResponse` | Exact response AT-URI in `uri`. |
-| List raw responses for an award | `app.certified.badge.listBadgeResponses` | Optional `badgeAward` filter; use to inspect response records, not as a substitute for the award's derived status. |
+| List raw responses for an award | `app.certified.badge.listBadgeResponses` | `includeTotal=true` counts matching records. Optional `badgeAward` filter; use to inspect response records, not as a substitute for the award's derived status. |
 
 An `unanswered` award is a successful indexed award result, not a not-found response. See [the badge recipe](recipes.md#read-badge-award-response-status).
 
@@ -108,14 +108,14 @@ Paginated reaction-list queries use the earliest record per author/subject URI, 
 | User task | Query NSID | Practical choice |
 |---|---|---|
 | Load one acknowledgement | `org.hypercerts.context.getAcknowledgement` | Exact record AT-URI in `uri`. |
-| List acknowledgements | `org.hypercerts.context.listAcknowledgements` | Filter by publisher or subject as documented. |
+| List acknowledgements | `org.hypercerts.context.listAcknowledgements` | `includeTotal=true` counts matching records. Filter by publisher or subject as documented. |
 | Load one attachment | `org.hypercerts.context.getAttachment` | Exact record AT-URI in `uri`. |
-| List attachments | `org.hypercerts.context.listAttachments` | Filter by publisher, record URI, subject, or content type. |
+| List attachments | `org.hypercerts.context.listAttachments` | `includeTotal=true` counts matching records. Filter by publisher, record URI, subject, or content type. |
 | Count comments for subjects | `org.hypercerts.context.getCommentCounts` | Pass 1–100 full subject record AT-URIs as repeated, unbracketed `subjects`. Counts attachments with `contentType` `comment` whose `subjects` include the URI, ignoring CID. Each comment record counts, so several by one author each count. Results preserve input order and duplicates. |
 | Load one evaluation | `org.hypercerts.context.getEvaluation` | Exact record AT-URI in `uri`; includes publisher and evaluator views and preserves raw records when malformed evaluator entries are omitted. `indexedAt` can be null. |
-| List evaluations | `org.hypercerts.context.listEvaluations` | Filter by publisher, evaluator, or subject; malformed evaluator entries do not hide otherwise valid records. |
+| List evaluations | `org.hypercerts.context.listEvaluations` | `includeTotal=true` counts matching records. Filter by publisher, evaluator, or subject; malformed evaluator entries do not hide otherwise valid records. |
 | Load one measurement | `org.hypercerts.context.getMeasurement` | Exact record AT-URI in `uri`. |
-| List measurements | `org.hypercerts.context.listMeasurements` | Filter by publisher or subject. |
+| List measurements | `org.hypercerts.context.listMeasurements` | `includeTotal=true` counts matching records. Filter by publisher or subject. |
 
 These records are context related to other Hypercert records, not alternate activity or collection search endpoints. Confirm whether each filter expects a DID or AT-URI.
 
@@ -124,11 +124,11 @@ These records are context related to other Hypercert records, not alternate acti
 | User task | Query NSID | Practical choice |
 |---|---|---|
 | Load one location | `app.certified.location.getLocation` | Exact location AT-URI in `uri`. `indexedAt` can be null. |
-| List/filter locations | `app.certified.location.listLocations` | Filter by publisher, URI, or location type. |
+| List/filter locations | `app.certified.location.listLocations` | `includeTotal=true` counts matching records. Filter by publisher, URI, or location type. |
 | Load one feature | `org.hypercerts.entity.getFeature` | Exact feature AT-URI in `uri`; includes author hydration. |
-| List/filter features | `org.hypercerts.entity.listFeatures` | Use publisher, organization-record, or type filters. |
+| List/filter features | `org.hypercerts.entity.listFeatures` | `includeTotal=true` counts matching records. Use publisher, organization-record, or type filters. |
 | Load one EVM link | `app.certified.link.getEvmLink` | Exact EVM-link AT-URI in `uri`. |
-| List EVM links | `app.certified.link.listEvmLinks` | Filter by actor DID or wallet address. |
+| List EVM links | `app.certified.link.listEvmLinks` | `includeTotal=true` counts matching records. Filter by actor DID or wallet address. |
 
 ## Funding receipts and controlled tags (6)
 
@@ -137,8 +137,8 @@ These records are context related to other Hypercert records, not alternate acti
 | Load one funding receipt | `org.hypercerts.funding.getReceipt` | Exact receipt AT-URI in `uri`. |
 | Find/list funding receipts | `org.hypercerts.funding.listReceipts` | Combine publisher, URI, from/to, related-record, or transaction filters. Set `includeTotal=true` to count matching receipts before cursor and limit, including on empty pages. |
 | Load one vocabulary tag | `org.hypercerts.vocab.getVocabTag` | Exact tag AT-URI in `uri`. |
-| List vocabulary tags | `org.hypercerts.vocab.listVocabTags` | Browse by publisher DID. |
+| List vocabulary tags | `org.hypercerts.vocab.listVocabTags` | `includeTotal=true` counts matching records. Browse by publisher DID. |
 | Load one work-scope tag | `org.hypercerts.workscope.getWorkscopeTag` | Exact tag AT-URI in `uri`. |
-| List work-scope tags | `org.hypercerts.workscope.listWorkscopeTags` | Browse by publisher DID. |
+| List work-scope tags | `org.hypercerts.workscope.listWorkscopeTags` | `includeTotal=true` counts matching records. Browse by publisher DID. |
 
 Use the specific tag family required by the calling record. Similar-looking tags are separate record families and are not interchangeable.

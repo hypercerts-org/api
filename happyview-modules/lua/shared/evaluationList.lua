@@ -44,32 +44,6 @@ local function evaluation_list_filters(authors, evaluators, subjects)
   return where, values
 end
 
-local function evaluation_list_page_query(values, where, cursor, limit, direction)
-  local page_values, page_where = {}, {}
-  for _, value in ipairs(values) do page_values[#page_values + 1] = value end
-  for _, clause in ipairs(where) do page_where[#page_where + 1] = clause end
-  if cursor then
-    page_values[#page_values + 1] = cursor.t
-    local timestamp = "$" .. #page_values
-    page_values[#page_values + 1] = cursor.u
-    local uri = "$" .. #page_values
-    local operator = direction == "asc" and ">" or "<"
-    page_where[#page_where + 1] = "(sorted.sort_at, evaluation.uri) " .. operator ..
-      " ((" .. timestamp .. ")::timestamptz, " .. uri .. ")"
-  end
-
-  page_values[#page_values + 1] = limit + 1
-  local ordering = direction == "asc" and "ASC" or "DESC"
-  local sql = "SELECT evaluation.uri, evaluation.did, evaluation.cid, " ..
-    "evaluation.indexed_at::text AS indexed_at, evaluation.record::text AS record, " ..
-    "to_char(sorted.sort_at AT TIME ZONE 'UTC', " ..
-    "'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS sort_timestamp " ..
-    "FROM " .. visible_records("evaluation") .. " CROSS JOIN LATERAL (SELECT " ..
-    created_at_sort("evaluation") .. " AS sort_at) AS sorted WHERE " .. table.concat(page_where, " AND ") ..
-    " ORDER BY sorted.sort_at " .. ordering .. ", evaluation.uri " .. ordering .. " LIMIT $" .. #page_values
-  return sql, page_values
-end
-
 local function evaluation_list_scan_batch(rows, views, limit)
   local last_scanned
   for index = 1, math.min(#rows, limit) do
@@ -84,27 +58,38 @@ end
 
 local function evaluation_list_query(authors, evaluators, subjects, limit, cursor, direction)
   local where, values = evaluation_list_filters(authors, evaluators, subjects)
-  local views, next_cursor = {}, nil
+  local views, next_cursor, total_count = {}, nil, nil
+  local include_total = parse_include_total(params)
+  -- Mirror evaluation_view's skip rules in the count only. Keep the scan
+  -- and cursor positions identical whether or not a total was requested.
+  local count_if = "jsonb_typeof(evaluation.record::jsonb) IN ('object', 'array') AND " ..
+    "CASE WHEN jsonb_typeof(evaluation.record::jsonb->'evaluators') = 'array' THEN " ..
+    "jsonb_array_length(evaluation.record::jsonb->'evaluators') <= " .. EVALUATOR_ARRAY_LIMIT .. " ELSE TRUE END"
   -- Bound work when many indexed rows are unrepresentable; the cursor lets callers continue.
   for batch = 1, 10 do
-    local sql, page_values = evaluation_list_page_query(values, where, cursor, limit, direction)
-    local rows = evaluation_query(sql, page_values)
+    local page_values = {}
+    for i, value in ipairs(values) do page_values[i] = value end
+    local rows, continuation, count = query_record_page({
+      query = evaluation_query, failure = "EvaluationQueryFailed",
+      alias = "evaluation", sort_key = created_at_sort("evaluation"), where = where, values = page_values,
+      limit = limit, cursor = cursor, direction = direction, include_total = include_total and batch == 1,
+      count_if = count_if,
+    })
+    if batch == 1 then total_count = count end
     local last_scanned, limit_reached = evaluation_list_scan_batch(rows, views, limit)
     if not last_scanned then break end
     cursor = { t = last_scanned.sort_timestamp, u = last_scanned.uri }
     if limit_reached then
-      if #rows > limit then
+      if continuation then
         next_cursor = cursor_encode({ v = 1, d = direction, t = cursor.t, u = cursor.u })
       end
       break
     end
-    if #rows <= limit then break end
-    if batch == 10 then
-      next_cursor = cursor_encode({ v = 1, d = direction, t = cursor.t, u = cursor.u })
-    end
+    if not continuation then break end
+    if batch == 10 then next_cursor = continuation end
   end
   hydrate_evaluation_views(views)
-  return views, next_cursor
+  return views, next_cursor, total_count
 end
 
 local function list_evaluations()
@@ -114,6 +99,7 @@ local function list_evaluations()
     subjects = true,
     sortDirection = true,
     limit = true,
+    includeTotal = true,
     cursor = true,
   })
 
@@ -123,9 +109,9 @@ local function list_evaluations()
   local direction = parse_sort_direction(params)
   local limit = parse_list_limit(params)
   local cursor = decode_record_cursor(scalar(params, "cursor"), direction, EVALUATION)
-  local evaluations, next_cursor = evaluation_list_query(authors, evaluators, subjects, limit, cursor, direction)
+  local evaluations, next_cursor, total_count = evaluation_list_query(authors, evaluators, subjects, limit, cursor, direction)
 
-  local response = { evaluations = toarray(evaluations) }
+  local response = { evaluations = toarray(evaluations), totalCount = total_count }
   if next_cursor then response.cursor = next_cursor end
   return response
 end

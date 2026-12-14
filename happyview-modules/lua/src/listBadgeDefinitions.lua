@@ -35,25 +35,11 @@ local function list_badge_definitions(authors, badge_types, limit, cursor, direc
   local where, values = { "collection = $1" }, { COLLECTION }
   add_badge_definition_filter(where, values, "did", authors)
   add_badge_definition_filter(where, values, "record::jsonb->>'badgeType'", badge_types)
-  if cursor then
-    values[#values + 1] = cursor.t
-    local timestamp = "$" .. #values
-    values[#values + 1] = cursor.u
-    local uri = "$" .. #values
-    local operator = direction == "asc" and ">" or "<"
-    where[#where + 1] = "(sorted.sort_at, uri) " .. operator .. " ((" .. timestamp .. ")::timestamptz, " .. uri .. ")"
-  end
-  values[#values + 1] = limit + 1
-  local ordering = direction == "asc" and "ASC" or "DESC"
-  local sort_expression = created_at_sort()
-  local sql = "SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record, " ..
-    "to_char(sorted.sort_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS sort_timestamp " ..
-    "FROM " .. visible_records() .. " CROSS JOIN LATERAL (SELECT " .. sort_expression .. " AS sort_at) sorted WHERE " ..
-    table.concat(where, " AND ") .. " ORDER BY sorted.sort_at " .. ordering .. ", uri " .. ordering ..
-    " LIMIT $" .. #values
-  local rows = query(sql, values)
-  local more = #rows > limit
-  if more then rows[#rows] = nil end
+  local rows, next_cursor, total_count = query_record_page({
+    query = query, failure = "BadgeDefinitionQueryFailed",
+    sort_key = created_at_sort(), where = where, values = values,
+    limit = limit, cursor = cursor, direction = direction, include_total = parse_include_total(params),
+  })
   local views, authors_to_hydrate = {}, {}
   for _, row in ipairs(rows) do
     local view = record_view(row)
@@ -62,23 +48,18 @@ local function list_badge_definitions(authors, badge_types, limit, cursor, direc
     authors_to_hydrate[#authors_to_hydrate + 1] = view.author
   end
   hydrate_actor_views(authors_to_hydrate, query)
-  local next_cursor
-  if more then
-    local last = rows[#rows]
-    next_cursor = cursor_encode({ v = 1, d = direction, t = last.sort_timestamp, u = last.uri })
-  end
-  return views, next_cursor
+  return views, next_cursor, total_count
 end
 
 local function handle_list_badge_definitions()
-  keys_only(params, { authors = true, badgeTypes = true, limit = true, cursor = true, sortDirection = true })
+  keys_only(params, { authors = true, badgeTypes = true, limit = true, includeTotal = true, cursor = true, sortDirection = true })
   local authors = badge_definition_filter_values(params, "authors", valid_did, "valid DIDs")
   local badge_types = badge_definition_filter_values(params, "badgeTypes", nil, nil, 100)
   local limit = parse_list_limit(params)
   local direction = parse_sort_direction(params)
   local cursor = decode_record_cursor(scalar(params, "cursor"), direction, valid_badge_definition_uri)
-  local views, next_cursor = list_badge_definitions(authors, badge_types, limit, cursor, direction)
-  local response = { badgeDefinitions = toarray(views) }
+  local views, next_cursor, total_count = list_badge_definitions(authors, badge_types, limit, cursor, direction)
+  local response = { badgeDefinitions = toarray(views), totalCount = total_count }
   if next_cursor then response.cursor = next_cursor end
   return response
 end

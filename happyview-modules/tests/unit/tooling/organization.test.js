@@ -458,7 +458,7 @@ assert(calls[1].sql:find('organizationType', 1, true) and calls[1].sql:find('vis
 assert(calls[1].sql:find("organization.record::jsonb->'createdAt'", 1, true))
 assert(calls[1].sql:find('COALESCE(organization.indexed_at::timestamptz, organization.created_at::timestamptz)', 1, true))
 assert(not calls[1].sql:find('organization.did IN', 1, true), 'list has no actor request filter')
-assert(calls[1].sql:find('ORDER BY sorted.sort_at ASC, uri ASC', 1, true))
+assert(calls[1].sql:find('ORDER BY sorted.sort_at ASC, organization.uri ASC', 1, true))
 assert(calls[1].values[2] == 'nonprofit' and calls[1].values[3] == 'community' and calls[1].values[4] == 'unlisted')
 assert(calls[1].values[#calls[1].values] == 2)
 local cursorJson = result.cursor:gsub('..', function(pair) return string.char(tonumber(pair, 16)) end)
@@ -496,7 +496,7 @@ assert(#result.actors == 2 and result.actors[1].organization.record.visibility =
 assert(result.actors[2].organization.record.visibility == nil and result.actors[2].profile == NULL)
 assert(not calls[1].sql:find('visibility', 1, true))
 assert(calls[1].sql:find('indexed_at', 1, true) and calls[1].sql:find('created_at', 1, true))
-assert(calls[1].sql:find('ORDER BY sorted.sort_at DESC, uri DESC', 1, true))
+assert(calls[1].sql:find('ORDER BY sorted.sort_at DESC, organization.uri DESC', 1, true))
 assert(calls[1].values[2] == 26)
 `,
   });
@@ -547,8 +547,8 @@ test("organization listing cursors are direction-bound and use a strict keyset p
     tables: { page: [row], organizations: [row] },
     assertions: `
 assert(#result.actors == 1 and result.cursor == nil)
-assert(calls[1].sql:find('(sorted.sort_at, uri) <', 1, true))
-assert(calls[1].sql:find('ORDER BY sorted.sort_at DESC, uri DESC', 1, true))
+assert(calls[1].sql:find('(sorted.sort_at, organization.uri) <', 1, true))
+assert(calls[1].sql:find('ORDER BY sorted.sort_at DESC, organization.uri DESC', 1, true))
 assert(calls[1].values[2] == '2025-01-02T03:04:05.000000Z')
 assert(calls[1].values[3] == 'at://${actor}/${organizationCollection}/self')
 assert(calls[1].values[4] == 2)

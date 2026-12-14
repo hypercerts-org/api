@@ -35,7 +35,7 @@ pnpm bench:sql origin/main --explain   # or use the immediate base of a stacked 
 
 The cases search 2,000 activities and 2,000 collections by title, missing text, inline description, a two-letter substring, a common word and literal wildcard characters. The database also gets the [search index](happyview-modules/query-paths.md#search-index) from the validator's migration 003, as production does. Look for `hc_record_search_trgm` in selective plans and the default scan for the two-letter term.
 
-The actor cases measure list pages over 2,000 profiles and 1,000 organizations. Each `total` case compares a page without a count on the base to the same page with `includeTotal=true` on the working tree. SQL rows include the lookahead row or a count-only row on empty pages.
+The list cases measure 2,000 profiles, 1,000 organizations and 500 records each for 14 other collections. Each `total` or `filtered` case compares a page without a count on the base to the same page with `includeTotal=true` on the working tree. SQL rows include the lookahead row or a count-only row on empty pages.
 
 To measure another handler, add a `compare` call with `{ name, params }` cases and seed the relevant records and indexes alongside `search.sql`. By default ordered rows must match. Supply `check(after, before)` for an intentional change and `baseParams` for a capability the base does not support. These medians include local SQL execution and row decoding, not HTTP, follow-up hydration or production load. Repeat a surprising result and inspect the plans before drawing conclusions.
 

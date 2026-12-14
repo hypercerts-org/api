@@ -289,29 +289,39 @@ local function parse_include_total(values)
   invalid("includeTotal must be true or false")
 end
 
--- Profiles and organizations page by the same (createdAt, URI) tuple.
--- Leave projection and hydration to the caller, after removing the lookahead.
-local function query_record_page(alias, where, values, limit, cursor, direction, include_total, count_error)
-  local source = visible_records(alias)
-  local sort_key = created_at_sort(alias)
-  local filters = table.concat(where, " AND ")
+-- Standard record lists use the same (timestamp, URI) keyset. The caller
+-- supplies its filters, timestamp fallback and error-mapping query function.
+local function record_page_rows(page)
+  local source = visible_records(page.alias)
+  local prefix = page.alias and page.alias .. "." or ""
+  local filters = table.concat(page.where, " AND ")
+  local values = page.values
+  local uri = page.include_total and "uri" or prefix .. "uri"
   local cursor_sql
-  if cursor then
-    local marks = bind_values(values, { cursor.t, cursor.u })
-    local operator = direction == "asc" and ">" or "<"
-    cursor_sql = "(sorted.sort_at, uri) " .. operator .. " ((" .. marks[1] .. ")::timestamptz, " .. marks[2] .. ")"
+  if page.cursor then
+    local timestamp, key = #values + 1, #values + 2
+    values[timestamp], values[key] = page.cursor.t, page.cursor.u
+    local operator = page.direction == "asc" and ">" or "<"
+    cursor_sql = "(sorted.sort_at, " .. uri .. ") " .. operator .. " (($" .. timestamp .. ")::timestamptz, $" .. key .. ")"
   end
-  values[#values + 1] = limit + 1
-  local ordering = direction == "asc" and "ASC" or "DESC"
-  local page_order = " ORDER BY sorted.sort_at " .. ordering .. ", uri " .. ordering .. " LIMIT $" .. #values
+  values[#values + 1] = page.limit + 1
+  local ordering = page.direction == "asc" and "ASC" or "DESC"
+  local page_order = " ORDER BY sorted.sort_at " .. ordering .. ", " .. uri .. " " .. ordering .. " LIMIT $" .. #values
   local timestamp = "to_char(sorted.sort_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS sort_timestamp"
   local sql
-  if include_total then
+  if page.include_total then
     -- Share only keys between count and page, fetching records after LIMIT.
     -- Bound each URI lookup even when a generic plan overestimates the page.
     -- The left join preserves the count even past the last record.
-    sql = "WITH matching AS (SELECT uri, " .. sort_key .. " AS sort_at FROM " .. source .. " WHERE " .. filters .. "), " ..
-      "total AS (SELECT COUNT(*) AS total_count FROM matching), " ..
+    local eligibility = page.count_if and ", " .. page.count_if .. " AS eligible" or ""
+    local count_filter = page.count_if and " FILTER (WHERE eligible)" or ""
+    -- Parse record once per match for the timestamp and eligibility checks.
+    -- OFFSET 0 prevents PostgreSQL from inlining the cast at every use.
+    local candidates = "(SELECT uri, indexed_at, created_at, record::jsonb AS record FROM " ..
+      source .. " WHERE " .. filters .. " OFFSET 0) AS " .. (page.alias or "candidate")
+    sql = "WITH matching AS (SELECT uri, " .. page.sort_key .. " AS sort_at" .. eligibility ..
+      " FROM " .. candidates .. "), " ..
+      "total AS (SELECT COUNT(*)" .. count_filter .. " AS total_count FROM matching), " ..
       "page AS (SELECT * FROM matching AS sorted" .. (cursor_sql and " WHERE " .. cursor_sql or "") .. page_order .. ") " ..
       "SELECT item.uri, item.did, item.cid, item.indexed_at::text AS indexed_at, item.record::text AS record, " ..
       timestamp .. ", total.total_count FROM total LEFT JOIN (page AS sorted " ..
@@ -319,27 +329,30 @@ local function query_record_page(alias, where, values, limit, cursor, direction,
       " WHERE uri = sorted.uri LIMIT 1) AS item) ON TRUE " ..
       "ORDER BY sorted.sort_at " .. ordering .. ", sorted.uri " .. ordering
   else
-    local prefix = alias and alias .. "." or ""
     local columns = prefix .. "uri, " .. prefix .. "did, " .. prefix .. "cid, " ..
       prefix .. "indexed_at::text AS indexed_at, " .. prefix .. "record::text AS record, "
     sql = "SELECT " .. columns .. timestamp .. " FROM " .. source .. " CROSS JOIN LATERAL (SELECT " ..
-      sort_key .. " AS sort_at)" .. (alias and " AS sorted" or " sorted") .. " WHERE " .. filters ..
+      page.sort_key .. " AS sort_at)" .. (page.alias and " AS sorted" or " sorted") .. " WHERE " .. filters ..
       (cursor_sql and " AND " .. cursor_sql or "") .. page_order
   end
-  local rows = query(sql, values)
-  local count
-  if include_total then
-    count = rows[1] and tonumber(rows[1].total_count)
-    if not count or count < 0 or count > 9007199254740991 or count % 1 ~= 0 then
-      error(count_error, 0)
-    end
-    if rows[1].uri == nil then rows = {} end
+  local rows = page.query(sql, values)
+  if not page.include_total then return rows end
+  local count = rows[1] and tonumber(rows[1].total_count)
+  if not count or count < 0 or count > 9007199254740991 or count % 1 ~= 0 then
+    error(page.failure .. ": record count unavailable", 0)
   end
+  if rows[1].uri == nil then rows = {} end
+  return rows, count
+end
+
+-- Only project and hydrate rows after removing the lookahead.
+local function query_record_page(page)
+  local rows, count = record_page_rows(page)
   local next_cursor
-  if #rows > limit then
+  if #rows > page.limit then
     rows[#rows] = nil
     local last = rows[#rows]
-    next_cursor = cursor_encode({ v = 1, d = direction, t = last.sort_timestamp, u = last.uri })
+    next_cursor = cursor_encode({ v = 1, d = page.direction, t = last.sort_timestamp, u = last.uri, f = page.signature })
   end
   return rows, next_cursor, count
 end
@@ -367,8 +380,10 @@ local function query_profiles(actors, search, limit, cursor, direction, include_
     where[#where + 1] = "(strpos(lower(COALESCE(record::jsonb->>'displayName', '')), lower(" .. term
       .. ")) > 0 OR strpos(lower(COALESCE(record::jsonb->>'description', '')), lower(" .. term .. ")) > 0)"
   end
-  local rows, next_cursor, total_count = query_record_page(
-    nil, where, values, limit, cursor, direction, include_total, "ProfileQueryFailed: profile count unavailable")
+  local rows, next_cursor, total_count = query_record_page({
+    query = query, failure = "ProfileQueryFailed", sort_key = created_at_sort(),
+    where = where, values = values, limit = limit, cursor = cursor, direction = direction, include_total = include_total,
+  })
   local profiles = {}
   for _, row in ipairs(rows) do profiles[#profiles + 1] = record_view(row) end
   return profiles, next_cursor, total_count

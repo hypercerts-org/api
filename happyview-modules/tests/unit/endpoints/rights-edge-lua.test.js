@@ -25,6 +25,8 @@ async function endpointSources(name) {
       "lua/shared/listQuery.lua",
       "lua/shared/listWhere.lua",
       "lua/shared/createdAtSort.lua",
+      "lua/shared/includeTotal.lua",
+      "lua/shared/recordListPage.lua",
     );
   return Promise.all([...shared, `lua/src/${name}.lua`].map(read));
 }

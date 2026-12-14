@@ -412,6 +412,22 @@ assert(token.u == '${rows[9].uri}', 'continuation cursor must advance past the l
 `,
   });
   assert.equal(result.status, 0, `${result.stderr}${result.stdout}`);
+  const counted = runLua({
+    endpoint: "listEvaluations",
+    params: { limit: "1", includeTotal: true },
+    queryResults: [
+      queryResults[0].map((row) => ({ ...row, total_count: "0" })),
+      ...queryResults.slice(1),
+    ],
+    assertions: `
+assert(result.totalCount == 0 and #result.evaluations == 0 and result.cursor ~= nil)
+assert(#calls == 10 and calls[1].sql:find('COUNT(*)', 1, true))
+for i = 2, #calls do
+  assert(not calls[i].sql:find('COUNT(*)', 1, true), 'only count in the first batch')
+end
+`,
+  });
+  assert.equal(counted.status, 0, `${counted.stderr}${counted.stdout}`);
 });
 
 test("listEvaluations accepts 100 entries per filter and a 100-record page", () => {

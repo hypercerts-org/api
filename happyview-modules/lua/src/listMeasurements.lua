@@ -28,40 +28,17 @@ local function measurement_list_query(authors, subjects, limit, cursor, directio
     end
   end
 
-  local page_values, page_where = {}, {}
-  for _, value in ipairs(values) do page_values[#page_values + 1] = value end
-  for _, clause in ipairs(where) do page_where[#page_where + 1] = clause end
-  if cursor then
-    page_values[#page_values + 1] = cursor.t
-    local timestamp = "$" .. #page_values
-    page_values[#page_values + 1] = cursor.u
-    local uri = "$" .. #page_values
-    local operator = direction == "asc" and ">" or "<"
-    page_where[#page_where + 1] = "(sorted.sort_at, measurement.uri) " .. operator ..
-      " ((" .. timestamp .. ")::timestamptz, " .. uri .. ")"
-  end
-
-  page_values[#page_values + 1] = limit + 1
-  local ordering = direction == "asc" and "ASC" or "DESC"
-  local sql = "SELECT measurement.uri, measurement.did, measurement.cid, " ..
-    "measurement.indexed_at::text AS indexed_at, measurement.record::text AS record, " ..
-    "to_char(sorted.sort_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS sort_timestamp " ..
-    "FROM " .. visible_records("measurement") .. " CROSS JOIN LATERAL (SELECT " ..
-    created_at_sort("measurement") .. " AS sort_at) AS sorted WHERE " .. table.concat(page_where, " AND ") ..
-    " ORDER BY sorted.sort_at " .. ordering .. ", measurement.uri " .. ordering .. " LIMIT $" .. #page_values
-  local rows = measurement_query(sql, page_values)
+  local rows, next_cursor, total_count = query_record_page({
+    query = measurement_query, failure = "MeasurementQueryFailed",
+    alias = "measurement", sort_key = created_at_sort("measurement"), where = where, values = values,
+    limit = limit, cursor = cursor, direction = direction, include_total = parse_include_total(params),
+  })
 
   local measurements = {}
-  local included = math.min(#rows, limit)
-  for index = 1, included do measurements[#measurements + 1] = measurement_view(rows[index]) end
+  for _, row in ipairs(rows) do measurements[#measurements + 1] = measurement_view(row) end
 
-  local next_cursor
-  if #rows > limit then
-    local last = rows[limit]
-    next_cursor = cursor_encode({ v = 1, d = direction, t = last.sort_timestamp, u = last.uri })
-  end
   hydrate_measurement_views(measurements)
-  return measurements, next_cursor
+  return measurements, next_cursor, total_count
 end
 
 function handle()
@@ -70,6 +47,7 @@ function handle()
     subjects = true,
     sortDirection = true,
     limit = true,
+    includeTotal = true,
     cursor = true,
   })
 
@@ -78,9 +56,9 @@ function handle()
   local direction = parse_sort_direction(params)
   local limit = parse_list_limit(params)
   local cursor = decode_record_cursor(scalar(params, "cursor"), direction, MEASUREMENT)
-  local measurements, next_cursor = measurement_list_query(authors, subjects, limit, cursor, direction)
+  local measurements, next_cursor, total_count = measurement_list_query(authors, subjects, limit, cursor, direction)
 
-  local response = { measurements = toarray(measurements) }
+  local response = { measurements = toarray(measurements), totalCount = total_count }
   if next_cursor then response.cursor = next_cursor end
   return response
 end

@@ -95,17 +95,11 @@ function listCase(arrayKey, seedKey, extra) {
   return {
     phase: 1,
     params: LIST_PARAMS,
+    check: (json) => ("totalCount" in json ? ["unexpected totalCount without includeTotal"] : []),
     collect: (json) => ({
       [seedKey]: json[arrayKey]?.[0]?.uri,
       ...extra?.(json[arrayKey] ?? []),
     }),
-  };
-}
-
-function actorListCase(arrayKey, seedKey, extra) {
-  return {
-    ...listCase(arrayKey, seedKey, extra),
-    check: (json) => ("totalCount" in json ? ["unexpected totalCount without includeTotal"] : []),
   };
 }
 
@@ -152,12 +146,12 @@ function checkActorProjection(actor, did, { handleAllowed }) {
 /** @type {Record<string, SmokeCase>} */
 export const SMOKE_CASES = {
   // ---- phase 1: lists that need no input ----
-  [`${NS.actor}.listProfiles`]: actorListCase("profiles", "profileUri", (items) => ({
+  [`${NS.actor}.listProfiles`]: listCase("profiles", "profileUri", (items) => ({
     actor: items[0]?.did,
     actors: firstTwoDids(items),
     profileTerm: searchTermFrom(items[0]?.record),
   })),
-  [`${NS.actor}.listOrganizations`]: actorListCase("actors", "orgUri", (items) => ({
+  [`${NS.actor}.listOrganizations`]: listCase("actors", "orgUri", (items) => ({
     org: items[0]?.did,
     orgs: firstTwoDids(items),
     orgTerm: searchTermFrom(items[0]?.organization?.record, ["legalName"]),

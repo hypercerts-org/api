@@ -1149,6 +1149,16 @@
             "explode": true
           },
           {
+            "name": "includeTotal",
+            "in": "query",
+            "required": false,
+            "description": "When true, count matching records before cursor and limit.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
             "name": "sortDirection",
             "in": "query",
             "required": false,
@@ -1225,6 +1235,16 @@
             "schema": {
               "type": "string",
               "format": "at-uri"
+            }
+          },
+          {
+            "name": "includeTotal",
+            "in": "query",
+            "required": false,
+            "description": "When true, count matching records before cursor and limit.",
+            "schema": {
+              "type": "boolean",
+              "default": false
             }
           },
           {
@@ -2627,6 +2647,16 @@
             "explode": true
           },
           {
+            "name": "includeTotal",
+            "in": "query",
+            "required": false,
+            "description": "When true, count matching records before cursor and limit.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
             "name": "sortDirection",
             "in": "query",
             "required": false,
@@ -2810,6 +2840,16 @@
             "description": "Opaque keyset cursor; keep all other parameters unchanged between pages. The cursor is bound to sortDirection, and pagination is not snapshot-isolated.",
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "includeTotal",
+            "in": "query",
+            "required": false,
+            "description": "When true, count matching records before cursor and limit.",
+            "schema": {
+              "type": "boolean",
+              "default": false
             }
           },
           {
@@ -3237,6 +3277,16 @@
             "explode": true
           },
           {
+            "name": "includeTotal",
+            "in": "query",
+            "required": false,
+            "description": "When true, count matching records before cursor and limit.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
             "name": "sortDirection",
             "in": "query",
             "required": false,
@@ -3326,6 +3376,16 @@
             "explode": true
           },
           {
+            "name": "includeTotal",
+            "in": "query",
+            "required": false,
+            "description": "When true, count matching records before cursor and limit.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
             "name": "sortDirection",
             "in": "query",
             "required": false,
@@ -3413,6 +3473,16 @@
             },
             "style": "form",
             "explode": true
+          },
+          {
+            "name": "includeTotal",
+            "in": "query",
+            "required": false,
+            "description": "When true, count matching records before cursor and limit.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
           },
           {
             "name": "sortDirection",
@@ -4379,6 +4449,16 @@
             "explode": true
           },
           {
+            "name": "includeTotal",
+            "in": "query",
+            "required": false,
+            "description": "When true, count matching records before cursor and limit.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
             "name": "sortDirection",
             "in": "query",
             "required": false,
@@ -4515,6 +4595,16 @@
             "explode": true
           },
           {
+            "name": "includeTotal",
+            "in": "query",
+            "required": false,
+            "description": "When true, count matching records before cursor and limit.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
             "name": "sortDirection",
             "in": "query",
             "required": false,
@@ -4636,6 +4726,16 @@
             "explode": true
           },
           {
+            "name": "includeTotal",
+            "in": "query",
+            "required": false,
+            "description": "When true, count matching records before cursor and limit.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
             "name": "sortDirection",
             "in": "query",
             "required": false,
@@ -4735,6 +4835,16 @@
             },
             "style": "form",
             "explode": true
+          },
+          {
+            "name": "includeTotal",
+            "in": "query",
+            "required": false,
+            "description": "When true, count matching records before cursor and limit.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
           },
           {
             "name": "sortDirection",
@@ -4895,6 +5005,16 @@
             },
             "style": "form",
             "explode": true
+          },
+          {
+            "name": "includeTotal",
+            "in": "query",
+            "required": false,
+            "description": "When true, count matching records before cursor and limit.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
           },
           {
             "name": "sortDirection",
@@ -5262,6 +5382,16 @@
             "explode": true
           },
           {
+            "name": "includeTotal",
+            "in": "query",
+            "required": false,
+            "description": "When true, count matching records before cursor and limit.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
             "name": "sortDirection",
             "in": "query",
             "required": false,
@@ -5401,6 +5531,16 @@
             },
             "style": "form",
             "explode": true
+          },
+          {
+            "name": "includeTotal",
+            "in": "query",
+            "required": false,
+            "description": "When true, count matching records before cursor and limit.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
           },
           {
             "name": "sortDirection",
@@ -6184,6 +6324,11 @@
               "$ref": "#/components/schemas/app.certified.badge.getBadgeDefinition.badgeDefinitionView"
             }
           },
+          "totalCount": {
+            "type": "integer",
+            "description": "Exact number of visible records matching all filters before pagination. Present only when includeTotal is true, even on an empty page.",
+            "minimum": 0
+          },
           "cursor": {
             "type": "string",
             "description": "Cursor for the next page; omitted when there are no more results."
@@ -6201,6 +6346,11 @@
             "items": {
               "$ref": "#/components/schemas/app.certified.badge.getBadgeResponse.badgeResponseView"
             }
+          },
+          "totalCount": {
+            "type": "integer",
+            "description": "Exact number of visible records matching all filters before pagination. Present only when includeTotal is true, even on an empty page.",
+            "minimum": 0
           },
           "cursor": {
             "type": "string",
@@ -7776,6 +7926,11 @@
               "$ref": "#/components/schemas/app.certified.link.getEvmLink.evmLinkView"
             }
           },
+          "totalCount": {
+            "type": "integer",
+            "description": "Exact number of visible records matching all filters before pagination. Present only when includeTotal is true, even on an empty page.",
+            "minimum": 0
+          },
           "cursor": {
             "type": "string",
             "description": "Opaque cursor for the next page; omitted when there is no next page."
@@ -7848,6 +8003,11 @@
             "items": {
               "$ref": "#/components/schemas/app.certified.location.getLocation.locationView"
             }
+          },
+          "totalCount": {
+            "type": "integer",
+            "description": "Exact number of visible records matching all filters before pagination. Present only when includeTotal is true, even on an empty page.",
+            "minimum": 0
           },
           "cursor": {
             "type": "string",
@@ -8071,6 +8231,11 @@
               "$ref": "#/components/schemas/org.hypercerts.claim.getContribution.contributionView"
             }
           },
+          "totalCount": {
+            "type": "integer",
+            "description": "Exact number of visible records matching all filters before pagination. Present only when includeTotal is true, even on an empty page.",
+            "minimum": 0
+          },
           "cursor": {
             "type": "string",
             "description": "Opaque cursor for the next page; omitted after the last page."
@@ -8089,6 +8254,11 @@
               "$ref": "#/components/schemas/org.hypercerts.claim.getContributorInformation.contributorInformationView"
             }
           },
+          "totalCount": {
+            "type": "integer",
+            "description": "Exact number of visible records matching all filters before pagination. Present only when includeTotal is true, even on an empty page.",
+            "minimum": 0
+          },
           "cursor": {
             "type": "string",
             "description": "Opaque cursor for the next page; omitted when there is no next page."
@@ -8106,6 +8276,11 @@
             "items": {
               "$ref": "#/components/schemas/org.hypercerts.claim.getRights.rightsView"
             }
+          },
+          "totalCount": {
+            "type": "integer",
+            "description": "Exact number of visible records matching all filters before pagination. Present only when includeTotal is true, even on an empty page.",
+            "minimum": 0
           },
           "cursor": {
             "type": "string",
@@ -8583,6 +8758,11 @@
               "$ref": "#/components/schemas/org.hypercerts.api.defs.acknowledgementView"
             }
           },
+          "totalCount": {
+            "type": "integer",
+            "description": "Exact number of visible records matching all filters before pagination. Present only when includeTotal is true, even on an empty page.",
+            "minimum": 0
+          },
           "cursor": {
             "type": "string",
             "description": "Omitted when there is no next page."
@@ -8600,6 +8780,11 @@
             "items": {
               "$ref": "#/components/schemas/org.hypercerts.context.getAttachment.attachmentView"
             }
+          },
+          "totalCount": {
+            "type": "integer",
+            "description": "Exact number of visible records matching all filters before pagination. Present only when includeTotal is true, even on an empty page.",
+            "minimum": 0
           },
           "cursor": {
             "type": "string",
@@ -8619,6 +8804,11 @@
               "$ref": "#/components/schemas/org.hypercerts.context.getEvaluation.evaluationView"
             }
           },
+          "totalCount": {
+            "type": "integer",
+            "description": "Exact number of visible records matching all filters before pagination. Present only when includeTotal is true, even on an empty page.",
+            "minimum": 0
+          },
           "cursor": {
             "type": "string",
             "description": "Opaque cursor for the next page; omitted when there is no next page."
@@ -8636,6 +8826,11 @@
             "items": {
               "$ref": "#/components/schemas/org.hypercerts.context.getMeasurement.measurementView"
             }
+          },
+          "totalCount": {
+            "type": "integer",
+            "description": "Exact number of visible records matching all filters before pagination. Present only when includeTotal is true, even on an empty page.",
+            "minimum": 0
           },
           "cursor": {
             "type": "string",
@@ -8709,6 +8904,11 @@
             "items": {
               "$ref": "#/components/schemas/org.hypercerts.entity.defs.featureView"
             }
+          },
+          "totalCount": {
+            "type": "integer",
+            "description": "Exact number of visible records matching all filters before pagination. Present only when includeTotal is true, even on an empty page.",
+            "minimum": 0
           },
           "cursor": {
             "type": "string",
@@ -8863,6 +9063,11 @@
               "$ref": "#/components/schemas/org.hypercerts.vocab.getVocabTag.vocabTagView"
             }
           },
+          "totalCount": {
+            "type": "integer",
+            "description": "Exact number of visible records matching all filters before pagination. Present only when includeTotal is true, even on an empty page.",
+            "minimum": 0
+          },
           "cursor": {
             "type": "string",
             "description": "Opaque cursor for the next page; omitted when pagination is complete."
@@ -8939,6 +9144,11 @@
             "items": {
               "$ref": "#/components/schemas/org.hypercerts.workscope.getWorkscopeTag.workscopeTagView"
             }
+          },
+          "totalCount": {
+            "type": "integer",
+            "description": "Exact number of visible records matching all filters before pagination. Present only when includeTotal is true, even on an empty page.",
+            "minimum": 0
           },
           "cursor": {
             "type": "string",

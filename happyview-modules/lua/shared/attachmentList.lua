@@ -32,39 +32,17 @@ local function query_attachments(filters, limit, cursor, direction)
     add_in(where, values, "attachment.record::jsonb->>'contentType'", filters.content_types)
   end
 
-  if cursor then
-    values[#values + 1] = cursor.t
-    local timestamp = "$" .. #values
-    values[#values + 1] = cursor.u
-    local uri = "$" .. #values
-    local operator = direction == "asc" and ">" or "<"
-    where[#where + 1] = "(sorted.sort_at, attachment.uri) " .. operator ..
-      " ((" .. timestamp .. ")::timestamptz, " .. uri .. ")"
-  end
-
-  values[#values + 1] = limit + 1
-  local ordering = direction == "asc" and "ASC" or "DESC"
-  local sort_key = created_at_sort("attachment")
-  local sql = "SELECT attachment.uri, attachment.did, attachment.cid, attachment.indexed_at::text AS indexed_at, " ..
-    "attachment.record::text AS record, to_char(sorted.sort_at AT TIME ZONE 'UTC', " ..
-    "'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS sort_timestamp " ..
-    "FROM " .. visible_records("attachment") .. " CROSS JOIN LATERAL (SELECT " .. sort_key .. " AS sort_at) AS sorted " ..
-    "WHERE " .. table.concat(where, " AND ") .. " ORDER BY sorted.sort_at " .. ordering ..
-    ", attachment.uri " .. ordering .. " LIMIT $" .. #values
-  local rows = attachment_query(sql, values)
-  local more = #rows > limit
-  if more then rows[#rows] = nil end
+  local rows, next_cursor, total_count = query_record_page({
+    query = attachment_query, failure = "AttachmentQueryFailed",
+    alias = "attachment", sort_key = created_at_sort("attachment"), where = where, values = values,
+    limit = limit, cursor = cursor, direction = direction, include_total = parse_include_total(params),
+  })
 
   local views = {}
   for _, row in ipairs(rows) do views[#views + 1] = attachment_view(row) end
   hydrate_attachment_views(views)
 
-  local next_cursor
-  if more then
-    local last = rows[#rows]
-    next_cursor = cursor_encode({ v = 1, d = direction, t = last.sort_timestamp, u = last.uri })
-  end
-  return views, next_cursor
+  return views, next_cursor, total_count
 end
 
 local function list_attachments()
@@ -75,6 +53,7 @@ local function list_attachments()
     contentTypes = true,
     sortDirection = true,
     limit = true,
+    includeTotal = true,
     cursor = true,
   })
   local authors = attachment_filter_values(params, "authors", valid_did, "valid DIDs")
@@ -87,13 +66,13 @@ local function list_attachments()
   local limit = parse_list_limit(params)
   local direction = parse_sort_direction(params)
   local cursor = decode_record_cursor(scalar(params, "cursor"), direction, valid_attachment_uri)
-  local attachments, next_cursor = query_attachments({
+  local attachments, next_cursor, total_count = query_attachments({
     authors = authors,
     uris = uris,
     subjects = subjects,
     content_types = content_types,
   }, limit, cursor, direction)
-  local response = { attachments = toarray(attachments) }
+  local response = { attachments = toarray(attachments), totalCount = total_count }
   if next_cursor then response.cursor = next_cursor end
   return response
 end
