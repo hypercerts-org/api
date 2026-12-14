@@ -6,8 +6,9 @@ import { fileURLToPath } from "node:url";
 import { withHttpRuntime } from "../../tooling/run-http-tests.js";
 import { runQuiet } from "../../tooling/task-compose.js";
 import { seedBenchmark } from "./fixtures.js";
-import { measure, report } from "./measure.js";
+import { full, measure, quick, report } from "./measure.js";
 
+const mode = process.env.BENCHMARK_FULL === "1" ? full : quick;
 const scale = Number(process.env.BENCHMARK_SCALE ?? 1);
 assert.ok(scale === 1 || scale === 10, "BENCHMARK_SCALE must be 1 or 10");
 const candidateRoot = fileURLToPath(new URL("../../", import.meta.url));
@@ -23,13 +24,17 @@ async function runCases(baseUrl) {
     process.stdout.write(`Measuring ${name}\n`);
     const url = new URL(`/xrpc/${endpoint}`, baseUrl);
     url.search = new URLSearchParams({ limit: String(limit), ...filters });
-    const { value, stats } = await measure(url, (body) => {
-      assert.ok(Array.isArray(body[field]));
-      assert.equal(body[field].length, limit, name);
-      assert.ok(body.cursor, name);
-      if (expectedTotal !== undefined) assert.equal(body.totalCount, expectedTotal);
-      else assert.ok(!("totalCount" in body));
-    });
+    const { value, stats } = await measure(
+      url,
+      (body) => {
+        assert.ok(Array.isArray(body[field]));
+        assert.equal(body[field].length, limit, name);
+        assert.ok(body.cursor, name);
+        if (expectedTotal !== undefined) assert.equal(body.totalCount, expectedTotal);
+        else assert.ok(!("totalCount" in body));
+      },
+      mode,
+    );
     values[name] = value;
     results[name] = stats;
     return value;
@@ -40,7 +45,7 @@ async function runCases(baseUrl) {
     ["app.certified.actor.listOrganizations", "actors"],
     ["app.certified.badge.listBadgeAwards", "badgeAwards"],
   ]) {
-    for (const limit of [1, 25, 100]) {
+    for (const limit of mode === full ? [1, 25, 100] : [25]) {
       const first = await page(endpoint, field, limit);
       const next = await page(endpoint, field, limit, { cursor: first.cursor }, " page 2");
       assert.notEqual(first.cursor, next.cursor);
@@ -76,7 +81,7 @@ async function benchmark(root) {
 const { values: before, ...base } = await benchmark(baseRoot);
 const { values: after, ...candidate } = await benchmark(candidateRoot);
 assert.deepEqual(after, before, "The same requests returned different results across revisions");
-const comparison = { scale, base, candidate };
+const comparison = { scale, mode, base, candidate };
 const summary = report(comparison);
 process.stdout.write(summary);
 if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY, summary);

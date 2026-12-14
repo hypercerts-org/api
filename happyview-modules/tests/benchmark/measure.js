@@ -1,19 +1,19 @@
 import assert from "node:assert/strict";
 
-const warmups = 5;
-const samples = 50;
+export const quick = { name: "quick", warmups: 0, samples: 7, metric: "median" };
+export const full = { name: "full", warmups: 5, samples: 50, metric: "p95" };
 
 export function summarize(times) {
   const sorted = times.toSorted((a, b) => a - b);
   const mid = Math.floor(sorted.length / 2);
   return {
     median: (sorted[mid] + sorted[Math.floor((sorted.length - 1) / 2)]) / 2,
-    p95: sorted[Math.ceil(sorted.length * 0.95) - 1],
+    ...(times.length >= 20 ? { p95: sorted[Math.ceil(sorted.length * 0.95) - 1] } : {}),
   };
 }
 
 // Time through receipt of the body. Parse and compare outside the timer.
-export async function measure(url, validate) {
+export async function measure(url, validate, { warmups, samples }) {
   const times = [];
   let firstMs;
   let bytes;
@@ -38,22 +38,24 @@ export async function measure(url, validate) {
   return { value: expected, stats: { firstMs, bytes, times, ...summarize(times) } };
 }
 
-export function report({ base, candidate, scale }) {
+export function report({ base, candidate, scale, mode }) {
+  const { metric, warmups, samples } = mode;
+  const tail = metric === "p95";
   const rows = [
-    `## API benchmark: ${base.sha.slice(0, 8)} → ${candidate.sha.slice(0, 8)} (${scale}×)`,
+    `## API benchmark: ${base.sha.slice(0, 8)} → ${candidate.sha.slice(0, 8)} (${mode.name}, ${scale}×)`,
     "",
-    `One initial request, ${warmups} warmups, ${samples} sequential samples per case. Times in ms, bytes from the first response.`,
+    `${samples} sequential samples per case after ${1 + warmups} warmup request(s). Times in ms, bytes from the first response.`,
     "",
-    "| Case | Base median | PR median | Base p95 | PR p95 | Δ p95 | Bytes (base → PR) |",
-    "|---|---:|---:|---:|---:|---:|---:|",
+    `| Case | Base median | PR median |${tail ? " Base p95 | PR p95 |" : ""} Δ ${metric} | Bytes (base → PR) |`,
+    `|---|---:|---:|${tail ? "---:|---:|" : ""}---:|---:|`,
   ];
   for (const [name, before] of Object.entries(base.results)) {
     const after = candidate.results[name];
-    const delta = after.p95 - before.p95;
-    const percent = (100 * delta) / before.p95;
+    const delta = after[metric] - before[metric];
+    const percent = (100 * delta) / before[metric];
     const flag = delta > 10 && percent > 20 ? " **review**" : "";
     rows.push(
-      `| ${name} | ${before.median.toFixed(1)} | ${after.median.toFixed(1)} | ${before.p95.toFixed(1)} | ${after.p95.toFixed(1)} | ${percent.toFixed(1)}%${flag} | ${before.bytes} → ${after.bytes} |`,
+      `| ${name} | ${before.median.toFixed(1)} | ${after.median.toFixed(1)} |${tail ? ` ${before.p95.toFixed(1)} | ${after.p95.toFixed(1)} |` : ""} ${percent.toFixed(1)}%${flag} | ${before.bytes} → ${after.bytes} |`,
     );
   }
   return `${rows.join("\n")}\n`;

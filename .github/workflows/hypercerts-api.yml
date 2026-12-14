@@ -13,6 +13,10 @@ on:
         type: choice
         options: ["1", "10"]
         default: "1"
+      full:
+        description: Run the full 20-case, 50-sample suite instead of the quick comparison
+        type: boolean
+        default: false
   pull_request:
     paths:
       - "**"
@@ -245,7 +249,7 @@ jobs:
     name: Compare API latency
     if: github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[benchmark]'))
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: ${{ (inputs.full || inputs.scale == '10') && 90 || 5 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -268,7 +272,8 @@ jobs:
         id: compare
         env:
           BENCHMARK_SCALE: ${{ inputs.scale || '1' }}
-        timeout-minutes: 65
+          BENCHMARK_FULL: ${{ inputs.full && '1' || '0' }}
+        timeout-minutes: ${{ (inputs.full || inputs.scale == '10') && 65 || 3 }}
         run: node happyview-modules/tests/benchmark/run.js .benchmark-base
       - *cleanup
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

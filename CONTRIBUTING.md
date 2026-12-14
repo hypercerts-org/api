@@ -85,7 +85,9 @@ Include `[benchmark]` in the PR body when opening a PR or before pushing another
 
 The job runs the same driver twice on one runner, base first. Each checkout supplies its own installer and committed bundles. Both get a fresh [HTTP test runtime](#http-runtime-tests) with the candidate's pinned images, validator migrations and deterministic seed. At 1× the fixture has 20,000 profiles, 7,000 organizations, 17,000 awards, one definition and 4,250 responses. It includes missing sidecars, hidden records and tied timestamps. Seeding and `ANALYZE` finish before measurement.
 
-The summary shows HTTP latency through receipt of the body, excluding JSON parsing, for 50 sequential requests after one initial request and five warmups. `api-benchmark` contains the first timing, raw samples, response sizes and both SHAs. Errors and inconsistent responses fail the job. A p95 increase over **both 20% and 10 ms** is marked for review, not a timing gate. Repeat it before concluding a regression. This measures single-client latency on synthetic data, not production throughput.
+The quick PR run measures eight cases: first and second pages of 25 profiles, organizations and badge awards, a filtered organization list and a badge award total. It reports the median of seven requests after one warmup. Select **full** on a manual run for 20 cases (also limits 1 and 100), six warmups and 50 samples with median and p95. The full run can take more than ten minutes.
+
+Times measure HTTP latency through receipt of the body, excluding JSON parsing. `api-benchmark` contains the first timing, raw samples, response sizes and both SHAs. Errors and inconsistent responses fail the job. An increase over **both 20% and 10 ms** in the quick median or full p95 is marked for review, not a timing gate. Repeat it before concluding a regression. This measures single-client latency on synthetic data, not production throughput.
 
 Locally, install dependencies in both checkouts and meet the HTTP prerequisites above. From the candidate root:
 
@@ -93,7 +95,7 @@ Locally, install dependencies in both checkouts and meet the HTTP prerequisites 
 PSQL_PATH="$(command -v psql)" node happyview-modules/tests/benchmark/run.js ../api-base
 ```
 
-Omit the base path to run the current checkout twice and estimate noise. Set `BENCHMARK_SCALE=10` for the larger fixture. Local runs use the files on disk, including uncommitted changes. Rebuild generated Lua after source edits. The runner prints the path to the raw samples.
+Omit the base path to run the current checkout twice and estimate noise. Set `BENCHMARK_FULL=1` for the full suite or `BENCHMARK_SCALE=10` for the larger fixture. Local runs use the files on disk, including uncommitted changes. Rebuild generated Lua after source edits. The runner prints the path to the raw samples.
 
 Add workloads in `happyview-modules/tests/benchmark/run.js` and extend `fixtures.js` when needed. Compare equivalent results. For a new option unsupported on the base, compare with the existing way of obtaining that result rather than timing an error response.
 
