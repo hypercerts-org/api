@@ -247,12 +247,12 @@ export const invalidRecords = [hiddenProject, projectFollows.at(-1)].map((row) =
   collection: row.collection,
 }));
 
-export const seedRows = await Promise.all([
-  ...projectFollows,
-  hiddenProject,
+const graphRows = await Promise.all([
   ...accountFollows,
   ...legacyProjectFollows,
   ...entityFollows,
   ...actorSidecars,
   ...features,
 ]);
+
+export const seedRows = [...projectFollows, hiddenProject, ...graphRows];
