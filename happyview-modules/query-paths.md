@@ -24,12 +24,13 @@ Selective terms become much faster. A term that matches most records can be some
 
 On an existing database, the deploy that first includes a new index migration builds its indexes before it finishes. The migration runs outside a transaction and uses `CREATE INDEX CONCURRENTLY`, so HappyView keeps writing while the indexes build, but that deploy's migrate step takes longer: each build scans the shared table. If a build fails or is interrupted, migrate fails and the next run drops the invalid index and builds it again.
 
-Every record in the three collections must cast to `jsonb`, including records hidden by the validator. HappyView stores records as text. A string containing `\u0000` is valid JSON but `jsonb` rejects it, so such a record makes the index build fail. Once the indexes exist, it also makes later writes of such records fail. On the live stream HappyView logs the failed write and skips only that record. A backfill writes records in multi-row batches, so one such record drops its whole batch, including records from other collections, with only a warning in the log. Before deploying to a large existing database, check for such records, and watch backfill logs for failed batch upserts afterwards:
+Every record in the five indexed collections must cast to `jsonb`, including records hidden by the validator. HappyView stores records as text. A string containing `\u0000` is valid JSON but `jsonb` rejects it, so such a record makes the index build fail. Once the indexes exist, it also makes later writes of such records fail. On the live stream HappyView logs the failed write and skips only that record. A backfill writes records in multi-row batches, so one such record drops its whole batch, including records from other collections, with only a warning in the log. Before deploying to a large existing database, check for such records, and watch backfill logs for failed batch upserts afterwards:
 
 ```sql
 SELECT collection, count(*) FROM happyview_records
 WHERE collection IN ('app.certified.badge.award', 'app.certified.badge.response',
-                     'org.hypercerts.funding.receipt')
+                     'org.hypercerts.funding.receipt', 'org.hypercerts.claim.activity',
+                     'org.hypercerts.collection')
   AND NOT pg_input_is_valid(record, 'jsonb')
 GROUP BY collection;
 ```

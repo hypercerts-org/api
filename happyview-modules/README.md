@@ -65,7 +65,7 @@ For bundles that register `app.certified.actor.getProfile`, handle lookups use `
 
 ## Query performance
 
-The [query paths guide](query-paths.md) covers supported lookup paths and remaining scans. The PostgreSQL indexes for badge and receipt queries are built by the record validator's `migrate`, which every installation already runs before `install:api`.
+The [query paths guide](query-paths.md) covers supported lookup paths and remaining scans. The PostgreSQL indexes for badge, receipt and search queries are built by the record validator's `migrate`, which every installation already runs before `install:api`.
 
 ## Records that fail validation
 
