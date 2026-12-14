@@ -17,6 +17,27 @@ pnpm build
 
 The list-endpoint golden (`happyview-modules/tests/unit/list-golden/`) pins the SQL, binds and outcomes of every cursor-taking query. It reads the _generated_ Lua bundles, not `lua/shared` or `lua/src`, so run `pnpm --filter @hypercerts-org/happyview-modules run build:lua` after editing those before running `pnpm test:unit`. After an intended behavior change, rebuild, then regenerate with `UPDATE_GOLDEN=1 pnpm test:unit` and review the diff.
 
+## Standard record lists
+
+Start with what one result represents. If each result is one current, visible record from a collection, use the conventions below. Hydrating an author or a referenced record does not change that unit. For example, `listBadgeAwards` returns awards, even when several awards have the same recipient.
+
+| Parameter       | Contract                                                                                                                                                                                    |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `authors`       | Filter by the DID of the repository that published the record. A subject, recipient or contributor is a separate filter.                                                                    |
+| `uris`          | Select the listed records by their own full, DID-based AT-URIs. Validate the collection and match independently of CID. Return each visible match once in list order. Omit missing records. |
+| `limit`         | Accept 1–100 (default 25). This is a maximum; a page can be empty.                                                                                                                          |
+| `cursor`        | Return an opaque continuation token. Resume with the same filters and direction, using the record URI to break timestamp ties.                                                              |
+| `sortDirection` | Accept `asc` or `desc` (default). Apply the direction to both the timestamp and URI. Preserve the endpoint's timestamp fallback.                                                            |
+| `includeTotal`  | Omitted or `false`: skip counting and omit `totalCount`. `true`: return the exact count of matching visible records before cursor and limit, including on an empty page.                    |
+
+For `authors` and `uris`, accept up to 100 repeated, unbracketed values per parameter. Check the bound before deduplication. Match any value within a filter and require all supplied filters. For example, `listBadgeAwards` with both `uris` and `badgeUris` selects only the requested awards that reference one of the requested definitions. Several matching values must never multiply rows or inflate totals.
+
+Keep existing contracts compatible when adding filters. `listEvmLinks` uses `actors` for owners, and `listBadgeResponses` filters by `badgeAward` rather than publisher. For account batches use `getProfiles` and `getOrganizations` by DID. Explain any exception in the query Lexicon and PR. Define separate ordering and counting rules for deduplicated relationships, feeds, ordered collection items and search results.
+
+Use the [shared Lua helpers](happyview-modules/lua/shared/) for parsing, visibility and pagination. See [listRights](happyview-modules/lua/src/listRights.lua) for a simple example. Apply filters before pagination and hydrate only the returned page.
+
+Check that a full cursor walk on fixed fixtures agrees with `totalCount`. Cover tied timestamps in both directions, duplicate inputs, hidden and missing records, combined filters, and empty and past-end pages. Verify that omitting new parameters preserves existing results. Run the [local SQL benchmark](#local-sql-benchmark) against the immediate PR base. Compare ordinary and filtered pages with and without totals; for URI batches compare with equivalent individual lookups. Report ordered-row checks, [query plans](#query-plans) and before/after local SQL medians in the PR.
+
 ## Query plans
 
 For new queries and changes to filtering, joins, ordering or pagination, update the [query audit](happyview-modules/query-paths.md). Provide an index-backed path for selective lookups, added as a new migration in `packages/record-validator/migrations`. A bounded page should not require work proportional to the whole collection without a documented reason. Check `EXPLAIN (ANALYZE, BUFFERS)` on realistic data, including common and rare values, misses, later pages and optional totals. Check generic prepared plans too: a bound collection name can make a partial index ineligible. Keep request data bound. Small-table sequential scans are fine; look at rows visited and buffers, not just the scan name.
