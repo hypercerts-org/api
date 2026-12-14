@@ -104,6 +104,7 @@ export function buildChecks(get) {
       0,
       4,
     );
+    s.entityFollower = w.items.find((f) => f.record?.subject?.uri)?.did;
     need(s.actors, "followed accounts");
     return `${s.actors.length} accounts, ${s.entities.length} entities`;
   });
@@ -190,6 +191,33 @@ export function buildChecks(get) {
     );
     return "50 counts";
   });
+
+  check(
+    "listEntityFollowing: all relationships and resolved project totals match walks",
+    async () => {
+      const actor = need(s.entityFollower, "entity follower");
+      const endpoint = `${GRAPH}.listEntityFollowing`;
+      const params = { actor, includeTotal: "true" };
+      const all = await walk(get, endpoint, params, "entities");
+      const projects = await walk(
+        get,
+        endpoint,
+        { ...params, collectionTypes: ["project"] },
+        "entities",
+      );
+      const isProject = ({ entity }) =>
+        entity?.$type === "org.hypercerts.collection.getCollection#collectionView" &&
+        entity.record.type === "project";
+      expect(projects.items.every(isProject), "non-project in filtered walk");
+      expect(all.totals.length && projects.totals.length, "missing entity following totals");
+      if (all.complete && projects.complete)
+        expect(
+          near(all.items.filter(isProject).length, projects.items.length),
+          "project walk disagrees with all follows",
+        );
+      return [all, projects].map((w) => expectConsistentWalk(w, (f) => f.uri, endpoint)).join("; ");
+    },
+  );
 
   check("listEntityFollowers walk vs getFollowerCounts", async () => {
     const entity = need(s.entities, "followed entity")[0];

@@ -10,6 +10,20 @@ const { createPresentationSpec, normalizeBaseUrl } = presentationModule;
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const source = JSON.parse(await readFile(path.join(root, "openapi.json"), "utf8"));
 
+test("entity following exposes repeatable collection types and an optional relationship count", () => {
+  const spec = createPresentationSpec(source);
+  const id = "app.certified.graph.listEntityFollowing";
+  const { parameters } = spec.paths[`/xrpc/${id}`].get;
+  const types = parameters.find(({ name }) => name === "collectionTypes");
+  assert.equal(types.explode, true);
+  assert.equal(types.schema.maxItems, 100);
+  assert.equal(types.schema.items.maxLength, 64);
+  assert.equal(parameters.find(({ name }) => name === "includeTotal").schema.default, false);
+  const output = spec.components.schemas[`${id}.output`];
+  assert.equal(output.properties.totalCount.minimum, 0);
+  assert.deepEqual(output.required, ["entities"]);
+});
+
 test("presentation preserves endpoint contracts and explains unresolved schema references", () => {
   const original = structuredClone(source);
   const presentation = createPresentationSpec(source);

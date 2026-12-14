@@ -10,6 +10,13 @@
         "required": ["actor"],
         "properties": {
           "actor": { "type": "string", "format": "did", "description": "DID whose outgoing entity follows are listed." },
+          "collectionTypes": {
+            "type": "array",
+            "maxLength": 100,
+            "description": "Only follow targets that resolve by URI to a visible org.hypercerts.collection with any of these exact type values (for example, project). Repeat up to 100 times, 1–64 UTF-8 bytes each.",
+            "items": { "type": "string", "minLength": 1, "maxLength": 64 }
+          },
+          "includeTotal": { "type": "boolean", "default": false, "description": "Include the exact number of matching relationships before cursor and limit." },
           "sortDirection": { "type": "string", "default": "desc", "enum": ["asc", "desc"], "description": "Sorts by representative follow createdAt and URI; defaults to desc." },
           "limit": { "type": "integer", "default": 25, "minimum": 1, "maximum": 100, "description": "Maximum relationships per page; defaults to 25." },
           "cursor": { "type": "string", "description": "Opaque next-page cursor bound to sortDirection; keep the other query parameters unchanged between pages." }
@@ -42,6 +49,7 @@
       "required": ["entities"],
       "properties": {
         "entities": { "type": "array", "items": { "type": "ref", "ref": "#entityFollowingItem" } },
+        "totalCount": { "type": "integer", "minimum": 0, "description": "Distinct valid subject URIs among visible matching follows, even on an empty page. Includes unresolved targets unless collectionTypes is supplied. Only returned with includeTotal=true." },
         "cursor": { "type": "string", "description": "Next-page cursor; omitted when no more results are available." }
       }
     }

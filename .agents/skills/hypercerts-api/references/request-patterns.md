@@ -97,7 +97,9 @@ Treat cursors as opaque. Do not decode, synthesize, or reuse one after changing 
 
 ## Request exact list totals
 
-All 20 standard record lists accept optional `includeTotal=true`. Their `totalCount` is the exact number of visible records matching every supplied filter before cursor and limit, including on empty pages. A record matching multiple subjects counts once. Counts are computed per request and can change between pages as indexing continues. Search, graph and feed queries and `listCollectionItems` have separate contracts; do not send this option to them.
+All 20 standard record lists accept optional `includeTotal=true`. Their `totalCount` is the exact number of visible records matching every supplied filter before cursor and limit, including on empty pages. A record matching multiple subjects counts once. Counts are computed per request and can change between pages as indexing continues. Search, feeds and `listCollectionItems` do not accept this option.
+
+`app.certified.graph.listEntityFollowing` also accepts `includeTotal=true`. Use `actor=did:web:example.org&collectionTypes=project&limit=1&includeTotal=true` for the number of followed projects. Repeat `collectionTypes` for up to 100 exact types (1–64 UTF-8 bytes each); only resolved, visible collections of a matching type qualify. Without this filter, valid subjects with `entity: null` count too. Each subject URI counts once before pagination; the earliest visible follow represents it. Keep the same filters when following cursors. `listActorFollowing`, `listActorFollowers` and `listEntityFollowers` always return totals; omit `includeTotal` there.
 
 For a count display or overview, request `includeTotal=true` with the relevant filters and `limit=1`; this returns at most one record but does not reduce the work needed to count all matches. Omit `includeTotal` or send `false` when a count is not needed.
 

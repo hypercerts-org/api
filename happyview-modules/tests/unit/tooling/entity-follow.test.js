@@ -1064,7 +1064,9 @@ test("entity-follow module owns its view Lexicons and declares their shared depe
   assert.deepEqual(followers.defs.output.required, ["followers", "totalCount"]);
   assert.equal(followers.defs.output.properties.totalCount.type, "integer");
   assert.equal(followers.defs.output.properties.totalCount.minimum, 0);
-  assert.equal(Object.hasOwn(followingDoc.defs.output.properties, "totalCount"), false);
+  assert.equal(followingDoc.defs.main.parameters.properties.includeTotal.default, false);
+  assert.equal(followingDoc.defs.main.parameters.properties.collectionTypes.maxLength, 100);
+  assert.equal(followingDoc.defs.output.properties.totalCount.minimum, 0);
   assert.deepEqual(followingDoc.defs.output.required, ["entities"]);
   assert.equal(followingDoc.defs.main.parameters.properties.limit.minimum, 1);
   assert.equal(followingDoc.defs.main.parameters.properties.limit.maximum, 100);

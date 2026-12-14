@@ -59,6 +59,78 @@ local function scalar_or_boolean(values, key)
 end
 -- luacheck: pop
 
+-- Reads a repeated query parameter (?key=a&key=b) as a list of strings, or nil when absent.
+-- A single value counts as a list of one. Rejects non-string entries, keyed or sparse
+-- tables and more than 100 values. Item rules stay with the caller so each endpoint keeps
+-- its own error messages; see unique_query_values.
+local function query_string_values(params, key)
+  local value = params[key]
+  if value == nil then return nil end
+  if type(value) == "string" then return { value } end
+  if type(value) ~= "table" then
+    invalid(key .. " must be a string or repeated string parameter")
+  end
+  local count = 0
+  for index in pairs(value) do
+    if type(index) ~= "number" or index < 1 or index % 1 ~= 0 then
+      invalid(key .. " must use repeated query values")
+    end
+    count = count + 1
+  end
+  if count ~= #value then invalid(key .. " must use repeated query values") end
+  local values = {}
+  for index = 1, count do
+    if type(value[index]) ~= "string" then invalid(key .. " entries must be strings") end
+    values[index] = value[index]
+  end
+  if #values > 100 then invalid(key .. " accepts at most 100 values") end
+  return values
+end
+
+-- Runs check(item, index) on every value in order, then returns the distinct results in
+-- first-seen order. check raises its own error for a bad item and may return a normalized
+-- replacement; returning nothing keeps the item.
+local function unique_query_values(values, check)
+  local unique, seen = {}, {}
+  for index, item in ipairs(values) do
+    local value = check and check(item, index) or item
+    if not seen[value] then
+      seen[value] = true
+      unique[#unique + 1] = value
+    end
+  end
+  return unique
+end
+
+-- Appends each item to binds and returns its "$n" placeholders, in order.
+local function bind_values(binds, items)
+  local placeholders = {}
+  for _, item in ipairs(items) do
+    binds[#binds + 1] = item
+    placeholders[#placeholders + 1] = "$" .. #binds
+  end
+  return placeholders
+end
+
+-- Adds `column IN ($n, ...)` to where, binding items; an empty list matches nothing.
+local function add_in(where, binds, column, items)
+  if #items == 0 then
+    where[#where + 1] = "FALSE"
+    return
+  end
+  where[#where + 1] = column .. " IN (" .. table.concat(bind_values(binds, items), ", ") .. ")"
+end
+
+local function parse_include_total(values)
+  local value = values.includeTotal
+  if value == nil then return false end
+  if type(value) == "boolean" then return value end
+  value = scalar(values, "includeTotal")
+  if value == "true" then return true end
+  if value == "false" then return false end
+  invalid("includeTotal must be true or false")
+end
+
 local function valid_record_key(value)
   return #value >= 1 and #value <= 512 and value ~= "." and value ~= ".."
     and not value:find("[^%w_~%.:%-]")
@@ -78,6 +150,16 @@ local function valid_bounded_record_uri(value)
   return valid_record_uri(value)
 end
 -- luacheck: pop
+
+-- SQL counterpart of valid_record_uri for counts that must exclude malformed
+-- subjects before pagination. Keep the collection segment open: unsupported
+-- collections still identify relationships. The column is a trusted SQL name.
+local function record_uri_predicate(column)
+  local key = "split_part(" .. column .. ", '/', 5)"
+  return column .. [[ COLLATE "C" ~ '^at://did:[a-z]+:[A-Za-z0-9._:%-]*[A-Za-z0-9._-]/[^/?#]+/[A-Za-z0-9_~.:-]+$']] ..
+    " AND octet_length(split_part(" .. column .. ", '/', 3)) <= 2048" ..
+    " AND octet_length(" .. key .. ") <= 512 AND " .. key .. " NOT IN ('.', '..')"
+end
 
 local function valid_datetime(value)
   if type(value) ~= "string" then return false end
@@ -639,14 +721,28 @@ local function created_at_sort(alias)
     "::timestamptz, " .. created_at .. "::timestamptz) END"
 end
 
-local function entity_follow_query_page(mode, identity, limit, cursor, direction)
+local function entity_follow_query_page(mode, identity, limit, cursor, direction, include_total, subject_filter)
   local filters, values = { "collection = $1" }, { ENTITY_FOLLOW, identity }
   if mode == "followers" then
+    include_total = true
     filters[#filters + 1] = "record::jsonb->'subject'->>'uri' = $2"
   else
     filters[#filters + 1] = "did = $2"
   end
 
+  local subject_uri = "record::jsonb->'subject'->>'uri'"
+  local source = visible_records()
+  local record, subject_column, eligibility = "record::text", "", ""
+  if subject_filter then
+    -- Parse each actor-scoped record once for ranking and subject validation.
+    -- Keep the original text for the response and filter only representatives.
+    source = "(SELECT uri, did, cid, indexed_at, created_at, record AS raw_record, record::jsonb AS record FROM " ..
+      source .. " WHERE " .. table.concat(filters, " AND ") .. " OFFSET 0) AS candidates"
+    filters = { "TRUE" }
+    record = "raw_record"
+    subject_column = subject_uri .. " AS subject_uri, "
+    eligibility = " AND " .. subject_filter(values)
+  end
   local cursor_filter = ""
   if cursor then
     values[#values + 1] = cursor.t
@@ -659,12 +755,14 @@ local function entity_follow_query_page(mode, identity, limit, cursor, direction
 
   values[#values + 1] = limit + 1
   local ordering = direction == "asc" and "ASC" or "DESC"
-  local subject_uri = "record::jsonb->'subject'->>'uri'"
-  local ranked_follows = "ranked_follows AS (SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record, sorted.sort_at, ROW_NUMBER() OVER (PARTITION BY did, " .. subject_uri .. " ORDER BY sorted.sort_at ASC, uri ASC) AS relationship_rank FROM " .. visible_records() .. " CROSS JOIN LATERAL (SELECT " .. created_at_sort() .. " AS sort_at) sorted WHERE " .. table.concat(filters, " AND ") .. ")"
-  local representatives = "representatives AS (SELECT uri, did, cid, indexed_at, record, sort_at FROM ranked_follows WHERE relationship_rank = 1)"
+  local ranked_follows = "ranked_follows AS (SELECT uri, did, cid, indexed_at::text AS indexed_at, " .. record ..
+    " AS record, " .. subject_column .. "sorted.sort_at, ROW_NUMBER() OVER (PARTITION BY did, " .. subject_uri ..
+    " ORDER BY sorted.sort_at ASC, uri ASC) AS relationship_rank FROM " .. source ..
+    " CROSS JOIN LATERAL (SELECT " .. created_at_sort() .. " AS sort_at) sorted WHERE " .. table.concat(filters, " AND ") .. ")"
+  local representatives = "representatives AS (SELECT uri, did, cid, indexed_at, record, sort_at FROM ranked_follows WHERE relationship_rank = 1" .. eligibility .. ")"
   local page = "page AS (SELECT uri, did, cid, indexed_at, record, sort_at FROM representatives" .. cursor_filter .. " ORDER BY sort_at " .. ordering .. ", uri " .. ordering .. " LIMIT $" .. #values .. ")"
   local sql
-  if mode == "followers" then
+  if include_total then
     sql = "WITH " .. ranked_follows .. ", " .. representatives .. ", total AS (SELECT COUNT(*) AS total_count FROM representatives), " .. page .. " " ..
       "SELECT page.uri, page.did, page.cid, page.indexed_at, page.record, total.total_count, to_char(page.sort_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS sort_timestamp FROM total LEFT JOIN page ON TRUE ORDER BY page.sort_at " .. ordering .. ", page.uri " .. ordering
   else
@@ -673,9 +771,9 @@ local function entity_follow_query_page(mode, identity, limit, cursor, direction
   end
   local rows = entity_follow_query(sql, values)
   local total_count
-  if mode == "followers" then
+  if include_total then
     total_count = rows[1] and tonumber(rows[1].total_count)
-    if not total_count or total_count < 0 or total_count % 1 ~= 0 then
+    if not total_count or total_count < 0 or total_count > 9007199254740991 or total_count % 1 ~= 0 then
       error("EntityFollowQueryFailed: entity-follow count unavailable", 0)
     end
     if rows[1].uri == nil then rows = {} end
@@ -781,13 +879,38 @@ local function entity_follow_resolve_entities(rows, subjects_by_row)
   return entities
 end
 
-local function list_entity_following_page(actor, limit, cursor, direction)
+local function following_subject_filter(include_total)
+  local supplied = query_string_values(params, "collectionTypes")
+  if not supplied and not include_total then return nil end
+  local types = supplied and unique_query_values(supplied, function(item)
+    if #item == 0 or #item > 64 then invalid("collectionTypes entries must be 1–64 UTF-8 bytes") end
+  end)
+  return function(values)
+    local where = { record_uri_predicate("subject_uri") }
+    if types then
+      values[#values + 1] = ENTITY_FOLLOW_COLLECTION
+      local collection = "$" .. #values
+      where[#where + 1] = "split_part(subject_uri, '/', 4) = " .. collection
+      -- One current row per URI. Check only its type, not the follow's CID.
+      local kind = "(SELECT target.record::jsonb->>'type' FROM " .. visible_records("target") ..
+        " WHERE target.uri = subject_uri AND target.collection = " .. collection .. " LIMIT 1)"
+      add_in(where, values, kind, types)
+    end
+    return table.concat(where, " AND ")
+  end
+end
+
+local function list_entity_following_page(actor, limit, cursor, direction, include_total)
   local candidates, subjects_by_row = {}, {}
   local scan_cursor = cursor
   local scan_limit = limit + 1
+  local subject_filter = following_subject_filter(include_total)
+  local total_count
 
   while #candidates < limit + 1 do
-    local batch, batch_cursor = entity_follow_query_page("following", actor, scan_limit, scan_cursor, direction)
+    local batch, batch_cursor, count = entity_follow_query_page("following", actor, scan_limit, scan_cursor,
+      direction, include_total and total_count == nil, subject_filter)
+    total_count = total_count or count
     for _, row in ipairs(batch) do
       local uri, collection = entity_follow_subject_uri(row)
       if uri then
@@ -812,19 +935,21 @@ local function list_entity_following_page(actor, limit, cursor, direction)
     end
     next_cursor = cursor_encode({ v = 1, d = direction, t = last.sort_timestamp, u = last.uri })
   end
-  return rows, next_cursor, subjects_by_row
+  return rows, next_cursor, subjects_by_row, total_count
 end
 
 local function list_entity_following()
-  keys_only(params, { actor = true, sortDirection = true, limit = true, cursor = true }, "unknown query parameter: ")
+  keys_only(params, { actor = true, sortDirection = true, limit = true, cursor = true,
+    includeTotal = true, collectionTypes = true }, "unknown query parameter: ")
   local actor = scalar(params, "actor")
   if not actor or not valid_did(actor) then invalid("actor must be a valid DID") end
 
   local limit = parse_list_limit(params)
   local direction = parse_sort_direction(params)
   local cursor = decode_record_cursor(scalar(params, "cursor"), direction, ENTITY_FOLLOW)
-  local rows, next_cursor, subjects_by_row = list_entity_following_page(actor, limit, cursor, direction)
-  local response = { entities = toarray(entity_follow_resolve_entities(rows, subjects_by_row)) }
+  local rows, next_cursor, subjects_by_row, total_count = list_entity_following_page(actor, limit, cursor,
+    direction, parse_include_total(params))
+  local response = { entities = toarray(entity_follow_resolve_entities(rows, subjects_by_row)), totalCount = total_count }
   if next_cursor then response.cursor = next_cursor end
   return response
 end

@@ -157,6 +157,7 @@ const NAMED_STRINGS = {
   locationTypes: ["coordinate-decimal", "geojson", "address"],
   contentTypes: ["image/png", "application/pdf", "text/plain"],
   types: ["project", "portfolio", "theme"],
+  collectionTypes: ["project", "program", "list"],
   addresses: [0, 1, 2].map((n) => `0x${String(n + 1).repeat(40)}`),
   transactionIds: [0, 1, 2].map((n) => `0x${String(n + 1).repeat(64)}`),
   before: ["2025-06-01T00:00:00Z"],

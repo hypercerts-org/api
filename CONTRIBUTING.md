@@ -33,6 +33,8 @@ pnpm bench:sql origin/main --explain   # or use the immediate base of a stacked 
 
 `happyview-modules/tests/benchmark/sql.js` uses the golden harness to capture the primary SQL and binds from each generated Lua bundle. It runs both on one in-memory PGlite database, checks the rows, then alternates execution order for ten samples each. `--explain` adds both plans. Use trusted Git refs only: the harness runs their Lua locally.
 
+`listEntityFollowing` uses 1,000 subjects with duplicates, malformed and hidden records, and missing targets. Type-filtered cases check expected follow URIs and totals independently against fixed fixtures. Their timing baseline is an unfiltered page, since the base predates `collectionTypes`.
+
 The cases search 2,000 activities and 2,000 collections by title, missing text, inline description, a two-letter substring, a common word and literal wildcard characters. The database also gets the [search index](happyview-modules/query-paths.md#search-index) from the validator's migration 003, as production does. Look for `hc_record_search_trgm` in selective plans and the default scan for the two-letter term.
 
 The list cases measure 2,000 profiles, 1,000 organizations and 500 records each for 14 other collections. Each `total` or `filtered` case compares a page without a count on the base to the same page with `includeTotal=true` on the working tree. SQL rows include the lookahead row or a count-only row on empty pages.

@@ -294,6 +294,8 @@ export const SMOKE_CASES = {
   })),
   [`${NS.graph}.listEntityFollowing`]: withSeed((s) => ({
     actor: need(s.entityFollower ?? s.follower),
+    includeTotal: "true",
+    collectionTypes: ["project"],
     limit: 5,
   })),
   [`${NS.graph}.getEntityFollow`]: withSeed((s) => ({

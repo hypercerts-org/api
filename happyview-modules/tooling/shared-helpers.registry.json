@@ -30,7 +30,7 @@
           "description": "the AT-URI parsing pattern"
         }
       ],
-      "homes": ["lua/shared/recordIdentifier.lua"]
+      "homes": ["lua/shared/recordIdentifier.lua", "lua/shared/recordUriSql.lua"]
     },
     {
       "id": "datetime-validation",

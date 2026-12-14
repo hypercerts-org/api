@@ -128,6 +128,45 @@ function countedPage(name, baseParams, expected) {
   };
 }
 
+async function compareFollowing() {
+  await db.exec(readFileSync(new URL("./following.sql", import.meta.url), "utf8"));
+  const actor = "did:web:follower.invalid";
+  const follow = (key) => `at://${actor}/app.certified.graph.entityFollow/${key}`;
+  const first = { actor, limit: 1 };
+  const cursor = hexCursor({
+    v: 1,
+    d: "desc",
+    t: "2025-01-01T00:00:00.000000Z",
+    u: follow("r0500"),
+  });
+  // The base has no type filter. Compare its unfiltered page cost and check
+  // the new ordered rows (including the two scan lookaheads) independently.
+  const filtered = (name, baseParams, kind, expected, keys) => ({
+    name,
+    baseParams,
+    params: { ...baseParams, collectionTypes: [kind], includeTotal: expected !== undefined },
+    rows: expected === undefined ? [] : [{ total_count: 0 }],
+    check(after) {
+      if (expected !== undefined) assert.equal(Number(after[0].total_count), expected);
+      else assert.ok(!("total_count" in after[0]));
+      assert.deepEqual(
+        after.map(({ uri }) => uri),
+        keys.length ? keys.map(follow) : [null],
+      );
+    },
+  });
+  const projects = ["r0797", "r0796", "r0794"];
+  await compare("listEntityFollowing", [
+    { name: "page", params: first },
+    countedPage("total", first, 999),
+    filtered("projects", first, "project", undefined, projects),
+    filtered("projects + total", first, "project", 638, projects),
+    filtered("later projects", { ...first, cursor }, "project", 638, ["r0499", "r0498", "r0497"]),
+    filtered("rare", first, "program", 1, ["r0799"]),
+    filtered("miss", first, "absent", 0, []),
+  ]);
+}
+
 const actorPage = { name: "page", params: { limit: 1 } };
 const pastProfiles = hexCursor({
   v: 1,
@@ -175,6 +214,7 @@ try {
   process.stdout.write(`PGlite SQL medians, 10 samples: ${base.slice(0, 8)} → working tree\n`);
   await compare("searchActivities", searches);
   await compare("searchCollections", searches);
+  await compareFollowing();
   await db.exec(readFileSync(new URL("./actors.sql", import.meta.url), "utf8"));
   await compare("listProfiles", [
     actorPage,

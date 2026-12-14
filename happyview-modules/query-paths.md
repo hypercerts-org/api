@@ -49,6 +49,8 @@ This creates and removes a private Unix-socket cluster. It captures the primary 
 
 ## Audit of the 67 manifest queries
 
+**Outgoing entity follows.** `listEntityFollowing` ranks the actor's visible follows via `(did, collection)` and keeps one representative per subject URI. With `includeTotal=true` or `collectionTypes`, SQL validates subjects before paging. Filtering by type probes the current visible target by URI primary key for collection subjects only. Counting shares those representatives with the page, including when the cursor is past the end. Exact totals require visiting the actor's matches; full target hydration is limited to returned rows. The default query retains its Lua subject check and page refill.
+
 This is a source review of the paths in `lua/src` and `lua/shared`. The badge and receipt cases above and the record totals below have been plan-tested. An indexed candidate lookup does not imply indexed ordering or pagination.
 
 **Opt-in record totals.** The 16 lists using `recordListPage.lua` share visible matching URIs and sort timestamps between the count and page. Only the page applies the cursor. Evaluation counts also check which records can be projected, without moving the scan cursor. Exact counts visit every match, even past the last page. Author filters can use `(did, collection)`; JSON fields and array membership can still require a collection scan. Existing `EXISTS` filters count a matching record only once.

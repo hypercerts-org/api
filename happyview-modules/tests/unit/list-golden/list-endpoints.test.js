@@ -126,12 +126,13 @@ test("every cursor-taking manifest query has a cursor fixture", assertEndpointCo
 
 test("fixtures reach real handler paths for every endpoint", assertFixturesReachHandlerPaths);
 
-test("record list totals are opt-in and preserve page-only behavior when disabled", () => {
+test("opt-in totals preserve page-only behavior when disabled", () => {
   const cases = (endpoint, name) =>
     records.find((record) => record.endpoint === endpoint && record.case === name);
   for (const [endpoint, pageKey, queryError] of [
     ["app.certified.actor.listProfiles", "profiles", "ProfileQueryFailed"],
     ["app.certified.actor.listOrganizations", "actors", "OrganizationQueryFailed"],
+    ["app.certified.graph.listEntityFollowing", "entities", "EntityFollowQueryFailed"],
     ["app.certified.badge.listBadgeDefinitions", "badgeDefinitions", "BadgeDefinitionQueryFailed"],
     ["app.certified.badge.listBadgeResponses", "badgeResponses", "BadgeResponseQueryFailed"],
     ["app.certified.location.listLocations", "locations", "LocationQueryFailed"],
