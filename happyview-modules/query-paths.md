@@ -18,6 +18,20 @@ Every query writes the endpoint's fixed collection names as SQL literals through
 
 `happyview-modules/tests/unit/plans/literal-collections.test.js` checks this on the seeded plan database: for 22 list and lookup queries it adds a partial probe index on `(did)` for the collection and asserts that the generic plan uses it. With the collection bound, the same plans use `(did, collection)` instead. The change alters SQL text and bind numbering only; responses and the rows each query returns are unchanged.
 
+## Parsing each record once
+
+HappyView stores records as text, so every `record::jsonb` in a query is a separate JSON parse. Before this change a list's default query parsed each candidate 4 to 10 times (17 times in `listBadgeAwards`): once for each field of the sort timestamp, deduplication key or join. Every list now reads its candidates through `parsed_records()` in [`lua/shared/parsedRecords.lua`](lua/shared/parsedRecords.lua): a subquery with `OFFSET 0` that returns the row's columns, the record as `jsonb` (`record`) and the stored text (`raw_record`). `OFFSET 0` keeps PostgreSQL from flattening the subquery and copying the cast into every expression. Responses use the stored text, because `jsonb::text` would reformat it.
+
+Filters stay inside the subquery, on the stored row, so the `(did, collection)`, URI and expression indexes still apply. The sort timestamp, relevance rank, deduplication and later conditions read the parsed record. A filter on a JSON field therefore parses each row it scans once to test it, and the matching rows once more.
+
+- **Standard lists and searches.** All lists using `recordListPage.lua`, now including `listActivities`, `listCollections`, `listReceipts` and `searchBadgeDefinitions`. A default page keeps the stored text with each candidate: the top-N sort holds only the page's rows, so no second lookup is needed. A counted page keeps sharing only `(uri, sort_at)` keys and fetches the page by URI (see [Opt-in record totals](#audit-of-the-67-manifest-queries)).
+- **Badge awards.** `listBadgeAwards` joins the badge definition and the recipient's response to the page's awards only, unless `badgeTypes` or `responses` filter on them. The recipient response lookup (shared with `getBadgeAward` and award counts) keeps the award URI condition on the stored row for `hc_response_award_uri` and reads the rest of each response parsed once.
+- **Relationships.** Account and entity follows, likes, reposts and recent follows parse each record before ranking and deduplicating relationships. The legacy project-follow exclusion reads the parsed record.
+
+`happyview-modules/tests/unit/plans/parse-once.test.js` checks the generic plan of every list's default query, and of the counted query of the four lists that moved to `recordListPage.lua`, on the seeded plan database: no plan node casts `record::jsonb` more than once per row. Every case fails on the queries before this change. SQL text changes; the golden snapshot's binds and outcomes and the [parity gate](../CONTRIBUTING.md#change-gates) are unchanged.
+
+On the [local SQL benchmark](../CONTRIBUTING.md#local-sql-benchmark), default 25-row pages took 30 to 45% less time for the actor, activity, collection, follow, like and repost lists, and 60% less for `listReceipts` on 12,000 receipts. `listBadgeAwards` went from 23 to 5 ms on 500 awards and from 363 to 31 ms on 12,000. Counted pages of the lists already on the shared counted shape are unchanged.
+
 ## Search index
 
 Migration `003_search_trigrams.sql` enables PostgreSQL's `pg_trgm` extension and builds `hc_record_search_trgm`, a GIN trigram index on the titles, short descriptions and inline long descriptions of activities and collections. `searchActivities` and `searchCollections` use it for terms with at least three consecutive ASCII letters or digits, as an escaped, literal `LIKE` that matches the same records as the default filter. Shorter or fragmented terms keep the default filter, which parses each candidate record once.
@@ -55,7 +69,7 @@ After the deploy, compare query plans and API timings on the real data. Include 
 
 This is a source review of the paths in `lua/src` and `lua/shared`. The badge and receipt cases above and the record totals below have been plan-tested. An indexed candidate lookup does not imply indexed ordering or pagination.
 
-**Opt-in record totals.** The 16 lists using `recordListPage.lua` share visible matching URIs and sort timestamps between the count and page. Only the page applies the cursor. Evaluation counts also check which records can be projected, without moving the scan cursor. Exact counts visit every match, even past the last page. Author filters can use `(did, collection)`; JSON fields and array membership can still require a collection scan. Existing `EXISTS` filters count a matching record only once.
+**Opt-in record totals.** The 19 lists with `includeTotal` that use `recordListPage.lua` share visible matching URIs and sort timestamps between the count and page. Only the page applies the cursor. Evaluation counts also check which records can be projected, without moving the scan cursor. Exact counts visit every match, even past the last page. Author filters can use `(did, collection)`; JSON fields and array membership can still require a collection scan. Existing `EXISTS` filters count a matching record only once.
 
 A lateral lookup with `LIMIT 1` fetches each selected record by URI after pagination. Without that bound, a generic PostgreSQL plan scanned all 27,000 actor fixture records again to fetch two rows. On PostgreSQL 17 with `force_generic_plan`, the bounded lookup used the URI primary key twice for `limit=1` (including lookahead) and never ran on empty pages. The default and explicit `false` paths skip the count and extra lookup. Reproduce the page and count comparisons with the [local SQL benchmark](../CONTRIBUTING.md#local-sql-benchmark).
 
