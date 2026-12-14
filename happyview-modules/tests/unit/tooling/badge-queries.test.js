@@ -757,7 +757,7 @@ assert(sql:find("response.record::jsonb->'badgeAward'->>'uri' =", 1, true))
 assert(not sql:find("response.record::jsonb->'badgeAward'->>'cid'", 1, true), 'raw history filtering ignores the award CID')
 assert(sql:find('ORDER BY sorted.sort_at DESC, response.uri DESC', 1, true))
 assert(not sql:find('JOIN happyview_records AS award', 1, true), 'listing does not expand referenced awards')
-assert(calls[1].values[2] == '${awardUri}' and calls[1].values[#calls[1].values] == 3)
+assert(calls[1].values[1] == '${awardUri}' and calls[1].values[#calls[1].values] == 3)
 `,
   });
 });
@@ -1066,7 +1066,7 @@ local next_page = handle()
 assert(#next_page.badgeAwards == 0)
 local cursor_sql = calls[4].sql
 assert(cursor_sql:find('(sorted.sort_at, award.uri) <', 1, true))
-assert(calls[4].values[2] == '${fallbackTimestamp}' and calls[4].values[3] == '${first.uri}')
+assert(calls[4].values[1] == '${fallbackTimestamp}' and calls[4].values[2] == '${first.uri}')
 `,
   });
 });
@@ -1112,7 +1112,7 @@ local next_page = handle()
 assert(#next_page.badgeResponses == 0)
 local cursor_sql = calls[4].sql
 assert(cursor_sql:find('(sorted.sort_at, response.uri) <', 1, true))
-assert(calls[4].values[2] == '${fallbackTimestamp}' and calls[4].values[3] == '${first.uri}')
+assert(calls[4].values[1] == '${fallbackTimestamp}' and calls[4].values[2] == '${first.uri}')
 `,
   });
 });

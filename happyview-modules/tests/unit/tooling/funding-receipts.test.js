@@ -305,7 +305,7 @@ test("listReceipts applies mixed party variants and other filters with OR within
     assertions: `
 assert(#result.receipts == 1 and result.receipts[1].uri == '${matching.uri}')
 assert(result.receipts[1].record.amount == '1.000000000000000001')
-assert(calls[1].values[1] == '${collection}')
+assert(calls[1].sql:find("receipt.collection = '${collection}'", 1, true))
 assert(calls[1].sql:find("receipt.record::jsonb->'from'->>'$type' = 'app.certified.defs#did'", 1, true), calls[1].sql)
 assert(calls[1].sql:find("receipt.record::jsonb->'from'->>'$type' = 'com.atproto.repo.strongRef'", 1, true), calls[1].sql)
 assert(calls[1].sql:find("receipt.record::jsonb->'to'->>'$type' = 'app.certified.defs#did'", 1, true), calls[1].sql)
@@ -314,11 +314,11 @@ assert(calls[1].sql:find("receipt.record::jsonb->'for'->>'uri'", 1, true), calls
 assert(calls[1].sql:find("receipt.record::jsonb->>'transactionId'", 1, true), calls[1].sql)
 assert(calls[1].sql:find('receipt.did IN', 1, true) and calls[1].sql:find('receipt.uri IN', 1, true))
 assert(calls[1].sql:find('ORDER BY sorted.sort_at ASC, receipt.uri ASC', 1, true))
-assert(calls[1].values[2] == '${author}' and calls[1].values[3] == '${matching.uri}')
-assert(calls[1].values[4] == '${senderDid}' and calls[1].values[5] == '${fromUri}')
-assert(calls[1].values[6] == '${recipientDid}' and calls[1].values[7] == '${toUri}')
-assert(calls[1].values[8] == '${targetUri}' and calls[1].values[9] == 'Tx-CaseSensitive')
-assert(#calls[1].values == 10 and calls[1].values[10] == 2, 'duplicates must be removed before binding')
+assert(calls[1].values[1] == '${author}' and calls[1].values[2] == '${matching.uri}')
+assert(calls[1].values[3] == '${senderDid}' and calls[1].values[4] == '${fromUri}')
+assert(calls[1].values[5] == '${recipientDid}' and calls[1].values[6] == '${toUri}')
+assert(calls[1].values[7] == '${targetUri}' and calls[1].values[8] == 'Tx-CaseSensitive')
+assert(#calls[1].values == 9 and calls[1].values[9] == 2, 'duplicates must be removed before binding')
 assert(calls[2].values[1] == 'app.certified.actor.profile' and calls[2].values[2] == '${author}')
 assert(calls[3].values[1] == 'app.certified.actor.organization' and calls[3].values[2] == '${author}')
 assert(#calls == 3, 'the lookahead receipt must not trigger author hydration')
@@ -347,9 +347,9 @@ test("listReceipts rejects invalid mixed party entries before querying and binds
     assertions: `
 assert(calls[1].sql:find('(sorted.sort_at, receipt.uri) <', 1, true))
 assert(calls[1].sql:find('ORDER BY sorted.sort_at DESC, receipt.uri DESC', 1, true))
-assert(calls[1].values[2] == '2025-01-02T03:04:05.000000Z')
-assert(calls[1].values[3] == 'at://${author}/${collection}/cursor')
-assert(calls[1].values[4] == 2)
+assert(calls[1].values[1] == '2025-01-02T03:04:05.000000Z')
+assert(calls[1].values[2] == 'at://${author}/${collection}/cursor')
+assert(calls[1].values[3] == 2)
 `,
   });
   runLua({

@@ -462,7 +462,8 @@ end
 
 local function list_badge_awards(authors, badge_uris, badge_types, subjects, responses, limit, cursor, direction,
   include_total)
-  local where, values = { "award.collection = $1" }, { AWARD }
+  -- Keep the fixed collection literal so generic plans can use its partial indexes.
+  local where, values = { "award.collection = '" .. AWARD .. "'" }, {}
   add_filter(where, values, "award.did", authors)
   if badge_uris then
     local uri_expression = "award.record::jsonb->'badge'->>'uri'"

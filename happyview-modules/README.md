@@ -63,6 +63,10 @@ pnpm install:api
 
 For bundles that register `app.certified.actor.getProfile`, handle lookups use `https://slingshot.microcosm.blue` by default. To use another resolver, set the HappyView script variable `HYPERCERTS_HANDLE_RESOLVER_URL` to an HTTPS origin without credentials, path, query, or fragment, directly in HappyView. The installer does not prompt for, read, create or change it, so an existing value is kept. If the variable is set but invalid, `getProfile` fails with `HandleResolverConfigError` for handle lookups; remove or fix it. See [CONTRIBUTING.md](../CONTRIBUTING.md) for release-note requirements and installer safety details.
 
+## Query performance
+
+The [query audit and index runbook](sql/README.md) covers supported lookup paths, remaining scans and optional PostgreSQL indexes for badge and receipt queries. These are separate from validator migrations and `install:api`.
+
 ## Records that fail validation
 
 Every query leaves out records listed in `hc_validation.invalid_records`, the table the [record validator](../packages/record-validator/README.md) fills with records that fail their Lexicon. A record is hidden only when a row there has the same `uri`, `cid` and collection, so a newer version shows until it is checked. A hidden record behaves as if HappyView never indexed it: exact lookups return `RecordNotFound`, lists, `totalCount` and the follower, reaction and comment counts skip it, and a hidden related record (author profile, organization, location, contributor information) is a null sidecar, a skipped item or an unresolved reference, as for any unindexed one. Its parent records stay.

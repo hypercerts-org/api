@@ -21,7 +21,8 @@ local function query(sql, values)
 end
 
 local function list_badge_responses(badge_award, limit, cursor, direction)
-  local where, values = { "response.collection = $1" }, { RESPONSE }
+  -- Keep the fixed collection literal so generic plans can use its partial index.
+  local where, values = { "response.collection = '" .. RESPONSE .. "'" }, {}
   if badge_award then
     values[#values + 1] = badge_award
     where[#where + 1] = "response.record::jsonb->'badgeAward'->>'uri' = $" .. #values
