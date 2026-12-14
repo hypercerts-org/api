@@ -441,6 +441,34 @@ export function buildChecks(get) {
     return `${badgeDefinitions.length} definitions`;
   });
 
+  check(
+    "listProfiles: hasOrganizationRecord splits the total, excludeUnlisted never adds",
+    async () => {
+      const profiles = "app.certified.actor.listProfiles";
+      const count = async (params) =>
+        (await getOkIfSupported(profiles, { ...params, includeTotal: "true", limit: 1 }))
+          .totalCount;
+      const all = await count({});
+      const withOrganization = await count({ hasOrganizationRecord: "true" });
+      const without = await count({ hasOrganizationRecord: "false" });
+      const listed = await count({ excludeUnlisted: "true" });
+      expect(
+        near(all, withOrganization + without),
+        `${all} profiles vs ${withOrganization} + ${without}`,
+      );
+      expect(listed <= all, `excludeUnlisted counted ${listed} of ${all}`);
+      const { actors } = await getOkIfSupported("app.certified.actor.listOrganizations", {
+        excludeUnlisted: "true",
+        limit: 100,
+      });
+      expect(
+        actors.every((actor) => actor.organization?.record.visibility !== "unlisted"),
+        "excludeUnlisted returned an unlisted organization",
+      );
+      return `${all} profiles: ${withOrganization} with an organization record, ${listed} listed`;
+    },
+  );
+
   check("listBadgeAwards: unknown author → empty page with totalCount 0", async () => {
     const j = await getOk(LB, { authors: FAKE_DID, includeTotal: "true" });
     expect(
