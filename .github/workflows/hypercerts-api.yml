@@ -1,6 +1,18 @@
 name: CI
 
 on:
+  workflow_dispatch:
+    inputs:
+      base:
+        description: Benchmark base branch or commit (compare against the selected workflow ref)
+        default: main
+        required: true
+        type: string
+      scale:
+        description: Benchmark fixture scale
+        type: choice
+        options: ["1", "10"]
+        default: "1"
   pull_request:
     paths:
       - "**"
@@ -15,12 +27,13 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   checks:
     name: API validation and build
+    if: github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -78,6 +91,7 @@ jobs:
 
   record-validator-integration:
     name: Record validator integration (PostgreSQL)
+    if: github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -108,6 +122,7 @@ jobs:
 
   runtime-contracts:
     name: HTTP tests (HappyView + PostgreSQL)
+    if: github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 50
     permissions:
@@ -139,7 +154,8 @@ jobs:
       - name: Install Node dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Install PostgreSQL client
+      - &postgres-client
+        name: Install PostgreSQL client
         run: |
           set -euo pipefail
           sudo apt-get update
@@ -148,7 +164,8 @@ jobs:
           test -x "$psql_path"
           printf 'PSQL_PATH=%s\n' "$psql_path" >> "$GITHUB_ENV"
 
-      - name: Pull pinned HTTP test images
+      - &pull-images
+        name: Pull pinned HTTP test images
         timeout-minutes: 10
         run: |
           docker pull postgres:17.6-alpine@sha256:ef257d85f76e48da1c64832459b59fcaba1a4dac97bf5d7450c77753542eee94
@@ -158,7 +175,8 @@ jobs:
         timeout-minutes: 20
         run: pnpm test:http
 
-      - name: Remove any remaining task-owned HTTP services
+      - &cleanup
+        name: Remove any remaining task-owned HTTP services
         if: always()
         timeout-minutes: 5
         run: |
@@ -222,3 +240,40 @@ jobs:
           env_dir="${env_file%/compose.env}"
           rm -f "$env_file"
           rmdir "$env_dir"
+
+  benchmark:
+    name: Compare API latency
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[benchmark]'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha || inputs.base }}
+          path: .benchmark-base
+          persist-credentials: false
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .nvmrc
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+        working-directory: .benchmark-base
+      - *postgres-client
+      - *pull-images
+      - name: Compare installed handlers on identical disposable fixtures
+        id: compare
+        env:
+          BENCHMARK_SCALE: ${{ inputs.scale || '1' }}
+        timeout-minutes: 65
+        run: node happyview-modules/tests/benchmark/run.js .benchmark-base
+      - *cleanup
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: api-benchmark
+          path: ${{ steps.compare.outputs.samples }}
+          if-no-files-found: error
+          retention-days: 14

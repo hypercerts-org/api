@@ -31,7 +31,7 @@ const proxyBlock = "http://127.0.0.1:9";
 /** @typedef {import('./task-compose.js').ComposeRunner} ComposeRunner */
 /** @typedef {{ services?: Record<string, { image?: unknown } | undefined> }} ComposeConfig */
 /** @typedef {{ ownsProject: boolean; retainCredentials: boolean; failure: unknown }} LifecycleState */
-/** @typedef {{ psqlPath: string; suites: string[]; httpSeedRows: SeedRow[]; httpInvalidRecords: InvalidRecord[]; dockerEnv: NodeJS.ProcessEnv; dockerContext: string; projectName: string; postgresUser: string; postgresPassword: string; postgresDatabase: string; adminToken: string; composeEnv: NodeJS.ProcessEnv; tempRoot: string; envFile: string; compose: ComposeRunner; lifecycleState: LifecycleState }} RunContext */
+/** @typedef {{ psqlPath: string; dockerEnv: NodeJS.ProcessEnv; dockerContext: string; projectName: string; postgresUser: string; postgresPassword: string; postgresDatabase: string; adminToken: string; composeEnv: NodeJS.ProcessEnv; tempRoot: string; envFile: string; compose: ComposeRunner; lifecycleState: LifecycleState }} RunContext */
 
 /** @param {string} command @param {string[]} args @param {SpawnOptions} [options] */
 const spawn = (command, args, options = {}) =>
@@ -292,16 +292,6 @@ function runHttpCases(files, env) {
 /** @returns {Promise<RunContext>} */
 async function prepareRun() {
   const psqlPath = requirePsqlPath();
-  const suites = await findFiles(httpTestRoot, ".http.test.js");
-  if (suites.length === 0) {
-    throw new Error(
-      "No HTTP suites found under tests/http; add at least one *.http.test.js suite.",
-    );
-  }
-  const fixtureModules = await findFiles(fixtureRoot, ".fixture.js");
-  const { rows: httpSeedRows, invalidRecords: httpInvalidRecords } =
-    await loadFixtureRows(fixtureModules);
-
   const dockerEnv = dockerEnvironment();
   const dockerContext = assertLocalDocker(dockerEnv);
 
@@ -343,9 +333,6 @@ async function prepareRun() {
     runQuiet("docker", composeArgs(projectName, envFile, args), { env: composeEnv });
   return {
     psqlPath,
-    suites,
-    httpSeedRows,
-    httpInvalidRecords,
     dockerEnv,
     dockerContext,
     projectName,
@@ -451,8 +438,8 @@ function invalidRecordsSql(invalidRecords) {
   return `INSERT INTO hc_validation.invalid_records (uri, cid, collection, errors, lexicon_rev)\nVALUES ${values};\n`;
 }
 
-/** @param {RunContext} context @returns {Promise<{ baseUrl: string; pgEnv: NodeJS.ProcessEnv }>} */
-async function installAndSeedApi(context) {
+/** @param {RunContext} context @param {string} modulesRoot */
+async function installApi(context, modulesRoot) {
   const postgresPort = publishedPort(context.compose, "postgres", 5432, context.dockerEnv);
   const happyviewPort = publishedPort(context.compose, "happyview", 3000, context.dockerEnv);
   const baseUrl = `http://127.0.0.1:${happyviewPort}`;
@@ -477,15 +464,18 @@ async function installAndSeedApi(context) {
     HYPERCERTS_VALIDATION_DATABASE_URL: databaseUrl(context, postgresPort),
   };
   run("pnpm", ["--filter", "@hypercerts-org/happyview-modules", "run", "install:api"], {
+    cwd: modulesRoot,
     env: installerEnv,
     timeoutMs: 180_000,
     label: "Checkout API manifest install into disposable HappyView",
   });
 
-  psql(context.psqlPath, pgEnv, buildSeedInput(pgEnv));
-  psql(context.psqlPath, pgEnv, buildSeedInput(pgEnv, context.httpSeedRows));
-  psql(context.psqlPath, pgEnv, invalidRecordsSql(context.httpInvalidRecords));
-  return { baseUrl, pgEnv };
+  /** @param {string} sql */
+  const execute = (sql) => psql(context.psqlPath, pgEnv, sql);
+  /** @param {SeedRow[]} [rows] @param {InvalidRecord[]} [invalidRecords] */
+  const seed = (rows, invalidRecords = []) =>
+    execute(`BEGIN;\n${buildSeedInput(pgEnv, rows)}\n${invalidRecordsSql(invalidRecords)}COMMIT;`);
+  return { baseUrl, seed, execute };
 }
 
 // Suites named *.switch-off.http.test.js run last, after the script variable
@@ -493,33 +483,23 @@ async function installAndSeedApi(context) {
 // the default (filtering on).
 const SWITCH_OFF_SUFFIX = ".switch-off.http.test.js";
 
-/** @param {RunContext} context @param {string} baseUrl @param {NodeJS.ProcessEnv} pgEnv */
-function runHttpSuites(context, baseUrl, pgEnv) {
+/** @param {string[]} suites @param {Awaited<ReturnType<typeof installApi>>} runtime */
+function runHttpSuites(suites, { baseUrl, execute }) {
   const testEnv = {
     ...localProxyEnvironment(process.env),
     HAPPYVIEW_BASE_URL: baseUrl,
   };
-  const switchOff = context.suites.filter((file) => file.endsWith(SWITCH_OFF_SUFFIX));
-  const filtering = context.suites.filter((file) => !switchOff.includes(file));
+  const switchOff = suites.filter((file) => file.endsWith(SWITCH_OFF_SUFFIX));
+  const filtering = suites.filter((file) => !switchOff.includes(file));
   process.stdout.write(`Running ${filtering.length} HTTP suite files against ${baseUrl}.\n`);
   runHttpCases(filtering, testEnv);
   if (switchOff.length === 0) return;
   const now = new Date().toISOString();
-  psql(
-    context.psqlPath,
-    pgEnv,
+  execute(
     `INSERT INTO happyview_script_variables (key, value, created_at, updated_at) VALUES ('HYPERCERTS_HIDE_INVALID_RECORDS', 'false', ${sqlString(now)}, ${sqlString(now)}) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = EXCLUDED.updated_at;`,
   );
   process.stdout.write(`Running ${switchOff.length} switch-off HTTP suite files.\n`);
   runHttpCases(switchOff, testEnv);
-}
-
-/** @param {RunContext} context */
-async function runHttpLifecycle(context) {
-  await validateTaskProject(context);
-  startTaskServices(context);
-  const { baseUrl, pgEnv } = await installAndSeedApi(context);
-  runHttpSuites(context, baseUrl, pgEnv);
 }
 
 /** @param {unknown} error @param {RunContext} context */
@@ -589,18 +569,43 @@ async function cleanupRun(context) {
   }
 }
 
-async function main() {
+/**
+ * Keep the Compose project, migrations and seed helpers fixed when comparing
+ * two checkouts. Only the installed API comes from modulesRoot.
+ * @template T
+ * @param {string} modulesRoot
+ * @param {(runtime: Awaited<ReturnType<typeof installApi>>) => Promise<T>} task
+ */
+export async function withHttpRuntime(modulesRoot, task) {
   const context = await prepareRun();
+  let result;
   try {
-    await runHttpLifecycle(context);
+    await validateTaskProject(context);
+    startTaskServices(context);
+    result = await task(await installApi(context, modulesRoot));
   } catch (error) {
     context.lifecycleState.failure = error;
     reportRunFailure(error, context);
+    throw error;
   } finally {
     await cleanupRun(context);
   }
-
-  if (context.lifecycleState.failure) process.exitCode = 1;
+  if (context.lifecycleState.failure) throw context.lifecycleState.failure;
+  return result;
 }
 
-await main();
+if (import.meta.main) {
+  const suites = await findFiles(httpTestRoot, ".http.test.js");
+  if (suites.length === 0) {
+    throw new Error(
+      "No HTTP suites found under tests/http; add at least one *.http.test.js suite.",
+    );
+  }
+  const fixtureModules = await findFiles(fixtureRoot, ".fixture.js");
+  const { rows, invalidRecords } = await loadFixtureRows(fixtureModules);
+  await withHttpRuntime(apiRoot, async (runtime) => {
+    runtime.seed();
+    runtime.seed(rows, invalidRecords);
+    runHttpSuites(suites, runtime);
+  });
+}

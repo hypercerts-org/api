@@ -79,6 +79,28 @@ The HTTP gate fails if it discovers no suites, executes no `node:test` cases, or
 
 For the pinned HappyView release, ordinary Lua `error()` exceptions return HTTP 500 JSON with `error: "script_error"` and `errorType: "runtime"`; the error name appears in `message`. Negative HTTP tests assert this observed behavior. It is not a statement of the ideal public HTTP status contract, and does not guarantee 4xx mapping for `RecordNotFound` or `InvalidRequest`.
 
+## Compare API performance
+
+Include `[benchmark]` in the PR body when opening a PR or before pushing another commit. The optional **Compare API latency** job compares the PR's immediate base with GitHub's test merge commit, so stacked PRs measure one change at a time. Editing the body alone does not start CI. For a one-off comparison, use **Actions → CI → Run workflow**, select the candidate branch, enter a base branch or SHA and choose 1× or 10×. A manual run executes only the benchmark.
+
+The job runs the same driver twice on one runner, base first. Each checkout supplies its own installer and committed bundles. Both get a fresh [HTTP test runtime](#http-runtime-tests) with the candidate's pinned images, validator migrations and deterministic seed. At 1× the fixture has 20,000 profiles, 7,000 organizations, 17,000 awards, one definition and 4,250 responses. It includes missing sidecars, hidden records and tied timestamps. Seeding and `ANALYZE` finish before measurement.
+
+The summary shows HTTP latency through receipt of the body, excluding JSON parsing, for 50 sequential requests after one initial request and five warmups. `api-benchmark` contains the first timing, raw samples, response sizes and both SHAs. Errors and inconsistent responses fail the job. A p95 increase over **both 20% and 10 ms** is marked for review, not a timing gate. Repeat it before concluding a regression. This measures single-client latency on synthetic data, not production throughput.
+
+Locally, install dependencies in both checkouts and meet the HTTP prerequisites above. From the candidate root:
+
+```sh
+PSQL_PATH="$(command -v psql)" node happyview-modules/tests/benchmark/run.js ../api-base
+```
+
+Omit the base path to run the current checkout twice and estimate noise. Set `BENCHMARK_SCALE=10` for the larger fixture. Local runs use the files on disk, including uncommitted changes. Rebuild generated Lua after source edits. The runner prints the path to the raw samples.
+
+Add workloads in `happyview-modules/tests/benchmark/run.js` and extend `fixtures.js` when needed. Compare equivalent results. For a new option unsupported on the base, compare with the existing way of obtaining that result rather than timing an error response.
+
+## Record list conventions
+
+For ordinary record lists, consider optional `includeTotal` and repeated `uris` as in `listCollections`. Count visible, filtered records before pagination only on request. Match the listed record's own URI, not a referenced record or CID. Check existing batch lookups and relationship semantics before adding either option. Include default-path and opt-in measurements for expensive changes.
+
 ## Smoke and e2e checks against a live API
 
 Two read-only runners check a deployed API. They send anonymous `GET` requests only and never write.
