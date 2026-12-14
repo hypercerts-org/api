@@ -95,7 +95,7 @@ const searches = [
   { name: "common", params: { search: "survey" } },
   {
     name: "literal",
-    params: { search: "  rATe %_!\\  " },
+    params: { search: String.raw`  rATe %_!\  ` },
     check: (after, before) => {
       assert.equal(after.length, 1);
       assert.deepEqual(after, before);
