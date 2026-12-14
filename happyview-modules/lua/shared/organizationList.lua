@@ -37,14 +37,18 @@ local function add_organization_types(where, values, organization_types)
     ") AS organization_type(value) WHERE organization_type.value IN (" .. table.concat(placeholders, ", ") .. "))"
 end
 
-local function query_organizations(actors, organization_types, visibility, search, limit, cursor, direction, include_total)
+local function query_organizations(filters, limit, cursor, direction, include_total)
   local where, values = { "organization.collection = $1", "organization.rkey = 'self'" }, { ORGANIZATION }
-  if actors then add_in(where, values, "organization.did", actors) end
-  add_organization_types(where, values, organization_types)
-  if visibility ~= nil then
-    values[#values + 1] = visibility
+  if filters.actors then add_in(where, values, "organization.did", filters.actors) end
+  add_organization_types(where, values, filters.organizationTypes)
+  if filters.visibility ~= nil then
+    values[#values + 1] = filters.visibility
     where[#where + 1] = "organization.record::jsonb->>'visibility' = $" .. #values
   end
+  if filters.excludeUnlisted then
+    where[#where + 1] = "(organization.record::jsonb->>'visibility') IS DISTINCT FROM 'unlisted'"
+  end
+  local search = filters.search
   if search then
     values[#values + 1] = search
     local search_parameter = "$" .. #values
@@ -68,6 +72,7 @@ local function organizations_response(search_enabled)
   local allowed = {
     organizationTypes = true,
     visibility = true,
+    excludeUnlisted = true,
     sortDirection = true,
     limit = true,
     cursor = true,
@@ -97,8 +102,18 @@ local function organizations_response(search_enabled)
 
   local direction = parse_sort_direction(params)
   local cursor = decode_record_cursor(scalar(params, "cursor"), direction, valid_organization_uri)
-  local actors_result, next_cursor, total_count = query_organizations(
-    actors, organization_types, visibility, search, limit, cursor, direction, include_total)
+  local exclude_unlisted = parse_query_flag(params, "excludeUnlisted")
+  if exclude_unlisted and visibility == "unlisted" then
+    invalid("excludeUnlisted cannot be combined with visibility=unlisted")
+  end
+  local filters = {
+    actors = actors,
+    organizationTypes = organization_types,
+    visibility = visibility,
+    excludeUnlisted = exclude_unlisted,
+    search = search,
+  }
+  local actors_result, next_cursor, total_count = query_organizations(filters, limit, cursor, direction, include_total)
   local response = { actors = toarray(actors_result), totalCount = total_count }
   if next_cursor then response.cursor = next_cursor end
   return response

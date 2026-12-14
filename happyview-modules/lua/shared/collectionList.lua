@@ -37,12 +37,7 @@ local function collection_list_filters(filters, search)
   local where, values = { "collection.collection = $1" }, { COLLECTION }
 
   if filters.authors then add_in(where, values, "collection.did", filters.authors) end
-  if filters.hasOrganizationRecord ~= nil then
-    local predicate = filters.hasOrganizationRecord and "EXISTS" or "NOT EXISTS"
-    where[#where + 1] = predicate .. " (SELECT 1 FROM " .. visible_records("organization") .. " " ..
-      "WHERE organization.collection = 'app.certified.actor.organization' AND organization.rkey = 'self' " ..
-      "AND organization.did = collection.did)"
-  end
+  add_organization_record_filter(where, filters.hasOrganizationRecord, "collection.did")
   if filters.types then add_in(where, values, "collection.record::jsonb->>'type'", filters.types) end
   if filters.uris then add_in(where, values, "collection.uri", filters.uris) end
   if filters.itemUris then

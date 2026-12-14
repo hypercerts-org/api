@@ -147,6 +147,7 @@ async function runListFeatures(
       "lua/shared/createdAtSort.lua",
       "lua/shared/queryFlag.lua",
       "lua/shared/includeTotal.lua",
+      "lua/shared/organizationRecordFilter.lua",
       "lua/shared/recordListPage.lua",
       "lua/shared/recordUriFilter.lua",
       "lua/shared/featureValidation.lua",

@@ -492,6 +492,16 @@ local function add_record_text_search(where, values, alias, search)
     ".record::jsonb AS doc OFFSET 0) AS parsed WHERE " .. predicate .. ")"
 end
 
+-- Keeps rows whose DID has (true) or lacks (false) a visible organization
+-- record; nil adds no filter. `did_column` names the row's DID column.
+local function add_organization_record_filter(where, has_organization_record, did_column)
+  if has_organization_record == nil then return end
+  local predicate = has_organization_record and "EXISTS" or "NOT EXISTS"
+  where[#where + 1] = predicate .. " (SELECT 1 FROM " .. visible_records("organization") .. " " ..
+    "WHERE organization.collection = 'app.certified.actor.organization' AND organization.rkey = 'self' " ..
+    "AND organization.did = " .. did_column .. ")"
+end
+
 local function collection_filter_values(key, kind)
   local supplied = query_string_values(params, key)
   if not supplied then return nil end
@@ -531,12 +541,7 @@ local function collection_list_filters(filters, search)
   local where, values = { "collection.collection = $1" }, { COLLECTION }
 
   if filters.authors then add_in(where, values, "collection.did", filters.authors) end
-  if filters.hasOrganizationRecord ~= nil then
-    local predicate = filters.hasOrganizationRecord and "EXISTS" or "NOT EXISTS"
-    where[#where + 1] = predicate .. " (SELECT 1 FROM " .. visible_records("organization") .. " " ..
-      "WHERE organization.collection = 'app.certified.actor.organization' AND organization.rkey = 'self' " ..
-      "AND organization.did = collection.did)"
-  end
+  add_organization_record_filter(where, filters.hasOrganizationRecord, "collection.did")
   if filters.types then add_in(where, values, "collection.record::jsonb->>'type'", filters.types) end
   if filters.uris then add_in(where, values, "collection.uri", filters.uris) end
   if filters.itemUris then

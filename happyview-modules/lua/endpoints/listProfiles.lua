@@ -359,6 +359,16 @@ local function query_record_page(page)
   return rows, next_cursor, count
 end
 
+-- Keeps rows whose DID has (true) or lacks (false) a visible organization
+-- record; nil adds no filter. `did_column` names the row's DID column.
+local function add_organization_record_filter(where, has_organization_record, did_column)
+  if has_organization_record == nil then return end
+  local predicate = has_organization_record and "EXISTS" or "NOT EXISTS"
+  where[#where + 1] = predicate .. " (SELECT 1 FROM " .. visible_records("organization") .. " " ..
+    "WHERE organization.collection = 'app.certified.actor.organization' AND organization.rkey = 'self' " ..
+    "AND organization.did = " .. did_column .. ")"
+end
+
 local function valid_profile_uri(value)
   local valid, collection = valid_record_uri(value)
   -- The record key is the last path segment, so this suffix means rkey == "self".
@@ -373,9 +383,22 @@ local function profile_filter_values(params, key)
   end)
 end
 
-local function query_profiles(actors, search, limit, cursor, direction, include_total)
+-- Leaves out accounts whose visible organization record is marked unlisted.
+-- Accounts without an organization record, and organizations with any other
+-- or no visibility, stay.
+local function add_unlisted_organization_filter(where, did_column)
+  where[#where + 1] = "NOT EXISTS (SELECT 1 FROM " .. visible_records("organization") .. " " ..
+    "WHERE organization.collection = 'app.certified.actor.organization' AND organization.rkey = 'self' " ..
+    "AND organization.did = " .. did_column .. " AND organization.record::jsonb->>'visibility' = 'unlisted')"
+end
+
+local function query_profiles(filters, limit, cursor, direction, include_total)
   local where, values = { "collection = $1", "rkey = 'self'" }, { PROFILE }
-  if actors then add_in(where, values, "did", actors) end
+  if filters.actors then add_in(where, values, "did", filters.actors) end
+  -- Without an alias, filters apply to happyview_records on every query path.
+  add_organization_record_filter(where, filters.hasOrganizationRecord, "happyview_records.did")
+  if filters.excludeUnlisted then add_unlisted_organization_filter(where, "happyview_records.did") end
+  local search = filters.search
   if search then
     values[#values + 1] = search
     local term = "$" .. #values
@@ -392,7 +415,9 @@ local function query_profiles(actors, search, limit, cursor, direction, include_
 end
 
 local function profiles_response(search_enabled)
-  local allowed = { limit = true, cursor = true, sortDirection = true }
+  local allowed = {
+    limit = true, cursor = true, sortDirection = true, hasOrganizationRecord = true, excludeUnlisted = true,
+  }
   if search_enabled then
     allowed.actors = true
     allowed.search = true
@@ -415,7 +440,13 @@ local function profiles_response(search_enabled)
 
   local direction = parse_sort_direction(params)
   local cursor = decode_record_cursor(scalar(params, "cursor"), direction, valid_profile_uri)
-  local profiles, next_cursor, total_count = query_profiles(actors, search, limit, cursor, direction, include_total)
+  local filters = {
+    actors = actors,
+    search = search,
+    hasOrganizationRecord = parse_optional_flag(params, "hasOrganizationRecord"),
+    excludeUnlisted = parse_query_flag(params, "excludeUnlisted"),
+  }
+  local profiles, next_cursor, total_count = query_profiles(filters, limit, cursor, direction, include_total)
   local response = { profiles = toarray(profiles), totalCount = total_count }
   if next_cursor then response.cursor = next_cursor end
   return response

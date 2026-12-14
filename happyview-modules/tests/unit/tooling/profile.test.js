@@ -224,6 +224,8 @@ test("profile module installs all four endpoint Lexicons and generated handlers"
   const searchParameters = searchProfiles.defs.main.parameters.properties;
   assert.deepEqual(Object.keys(listParameters).sort(), [
     "cursor",
+    "excludeUnlisted",
+    "hasOrganizationRecord",
     "includeTotal",
     "limit",
     "sortDirection",
@@ -234,6 +236,8 @@ test("profile module installs all four endpoint Lexicons and generated handlers"
   assert.deepEqual(Object.keys(searchParameters).sort(), [
     "actors",
     "cursor",
+    "excludeUnlisted",
+    "hasOrganizationRecord",
     "limit",
     "search",
     "sortDirection",

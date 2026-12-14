@@ -272,6 +272,7 @@ test("organization Lexicons declare batch lookup results and separate list outpu
 
   const expectedListingParams = [
     "cursor",
+    "excludeUnlisted",
     "limit",
     "organizationTypes",
     "sortDirection",

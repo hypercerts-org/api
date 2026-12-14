@@ -53,6 +53,7 @@
         "../../lua/shared/queryFlag.lua",
         "../../lua/shared/includeTotal.lua",
         "../../lua/shared/recordTextSearch.lua",
+        "../../lua/shared/organizationRecordFilter.lua",
         "../../lua/shared/collectionList.lua"
       ],
       "config": {
@@ -94,6 +95,7 @@
         "../../lua/shared/queryFlag.lua",
         "../../lua/shared/includeTotal.lua",
         "../../lua/shared/recordTextSearch.lua",
+        "../../lua/shared/organizationRecordFilter.lua",
         "../../lua/shared/collectionList.lua"
       ],
       "config": {

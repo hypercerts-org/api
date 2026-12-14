@@ -431,6 +431,16 @@ local function feature_projection_hydrate(views)
   end
 end
 
+-- Keeps rows whose DID has (true) or lacks (false) a visible organization
+-- record; nil adds no filter. `did_column` names the row's DID column.
+local function add_organization_record_filter(where, has_organization_record, did_column)
+  if has_organization_record == nil then return end
+  local predicate = has_organization_record and "EXISTS" or "NOT EXISTS"
+  where[#where + 1] = predicate .. " (SELECT 1 FROM " .. visible_records("organization") .. " " ..
+    "WHERE organization.collection = 'app.certified.actor.organization' AND organization.rkey = 'self' " ..
+    "AND organization.did = " .. did_column .. ")"
+end
+
 local FEATURE_VIEW_TYPE = "org.hypercerts.entity.defs#featureView"
 
 local function feature_filter_values(params, key, validate, description, max_bytes)
@@ -483,12 +493,7 @@ local function feature_list_rows(filters, limit, cursor, direction)
   if uris then add_in(where, binds, "feature.uri", uris) end
   if filters.authors then add_in(where, binds, "feature.did", filters.authors) end
   feature_add_types(where, filters.types, binds)
-  if filters.hasOrganizationRecord ~= nil then
-    local predicate = filters.hasOrganizationRecord and "EXISTS" or "NOT EXISTS"
-    where[#where + 1] = predicate .. " (SELECT 1 FROM " .. visible_records("organization") .. " " ..
-      "WHERE organization.collection = 'app.certified.actor.organization' " ..
-      "AND organization.rkey = 'self' AND organization.did = feature.did)"
-  end
+  add_organization_record_filter(where, filters.hasOrganizationRecord, "feature.did")
   return query_record_page({
     query = feature_query_rows, failure = "FeatureQueryFailed",
     alias = "feature", sort_key = created_at_sort("feature"), where = where, values = binds,

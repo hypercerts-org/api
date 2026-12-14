@@ -448,6 +448,16 @@
             }
           },
           {
+            "name": "excludeUnlisted",
+            "in": "query",
+            "required": false,
+            "description": "When true, leave out organizations whose visibility is unlisted. Organizations with another or no visibility stay. Cannot be combined with visibility=unlisted.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
             "name": "cursor",
             "in": "query",
             "required": false,
@@ -528,6 +538,25 @@
               "default": 25,
               "minimum": 1,
               "maximum": 100
+            }
+          },
+          {
+            "name": "hasOrganizationRecord",
+            "in": "query",
+            "required": false,
+            "description": "Filter by whether the account has an app.certified.actor.organization/self record. false keeps accounts without one; it does not prove the account is a person.",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "excludeUnlisted",
+            "in": "query",
+            "required": false,
+            "description": "When true, leave out accounts whose organization record has visibility unlisted. Accounts without an organization record, and organizations with another or no visibility, stay.",
+            "schema": {
+              "type": "boolean",
+              "default": false
             }
           },
           {
@@ -654,6 +683,16 @@
             }
           },
           {
+            "name": "excludeUnlisted",
+            "in": "query",
+            "required": false,
+            "description": "When true, leave out organizations whose visibility is unlisted. Organizations with another or no visibility stay. Cannot be combined with visibility=unlisted.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
             "name": "cursor",
             "in": "query",
             "required": false,
@@ -749,6 +788,25 @@
               "default": 25,
               "minimum": 1,
               "maximum": 100
+            }
+          },
+          {
+            "name": "hasOrganizationRecord",
+            "in": "query",
+            "required": false,
+            "description": "Filter by whether the account has an app.certified.actor.organization/self record. false keeps accounts without one; it does not prove the account is a person.",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "excludeUnlisted",
+            "in": "query",
+            "required": false,
+            "description": "When true, leave out accounts whose organization record has visibility unlisted. Accounts without an organization record, and organizations with another or no visibility, stay.",
+            "schema": {
+              "type": "boolean",
+              "default": false
             }
           },
           {

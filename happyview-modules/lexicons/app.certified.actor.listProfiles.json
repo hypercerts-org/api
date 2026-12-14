@@ -15,6 +15,15 @@
           },
           "sortDirection": { "type": "string", "default": "desc", "description": "Sort by a valid zoned createdAt, otherwise indexedAt, falling back to row creation time; URI breaks ties. Default desc.", "enum": ["asc", "desc"] },
           "limit": { "type": "integer", "default": 25, "description": "Page size; default 25.", "minimum": 1, "maximum": 100 },
+          "hasOrganizationRecord": {
+            "type": "boolean",
+            "description": "Filter by whether the account has an app.certified.actor.organization/self record. false keeps accounts without one; it does not prove the account is a person."
+          },
+          "excludeUnlisted": {
+            "type": "boolean",
+            "default": false,
+            "description": "When true, leave out accounts whose organization record has visibility unlisted. Accounts without an organization record, and organizations with another or no visibility, stay."
+          },
           "cursor": { "type": "string", "description": "Opaque cursor bound to sortDirection; keep parameters unchanged between pages. Pages are not a snapshot." }
         }
       },

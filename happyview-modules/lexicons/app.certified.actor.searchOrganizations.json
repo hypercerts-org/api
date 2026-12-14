@@ -42,6 +42,11 @@
             "maximum": 100,
             "description": "Page size; default 25."
           },
+          "excludeUnlisted": {
+            "type": "boolean",
+            "default": false,
+            "description": "When true, leave out organizations whose visibility is unlisted. Organizations with another or no visibility stay. Cannot be combined with visibility=unlisted."
+          },
           "cursor": {
             "type": "string",
             "description": "Opaque cursor bound to sortDirection; keep other parameters unchanged between pages."

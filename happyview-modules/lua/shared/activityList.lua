@@ -33,12 +33,7 @@ end
 local function activity_query(authors, has_organization_record, contributors, involved_actors, uris, search, limit, cursor, direction, include_total)
   local where, values = { "activity.collection = $1" }, { ACTIVITY }
   if authors then add_in(where, values, "activity.did", authors) end
-  if has_organization_record ~= nil then
-    local predicate = has_organization_record and "EXISTS" or "NOT EXISTS"
-    where[#where + 1] = predicate .. " (SELECT 1 FROM " .. visible_records("organization") .. " " ..
-      "WHERE organization.collection = 'app.certified.actor.organization' AND organization.rkey = 'self' " ..
-      "AND organization.did = activity.did)"
-  end
+  add_organization_record_filter(where, has_organization_record, "activity.did")
   if contributors then
     if #contributors == 0 then where[#where + 1] = "FALSE"
     else where[#where + 1] = activity_contributor_match(values, contributors) end

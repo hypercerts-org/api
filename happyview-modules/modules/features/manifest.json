@@ -72,7 +72,8 @@
         "../../lua/shared/listWhere.lua",
         "../../lua/shared/featureValidation.lua",
         "../../lua/shared/recordView.lua",
-        "../../lua/shared/featureProjection.lua"
+        "../../lua/shared/featureProjection.lua",
+        "../../lua/shared/organizationRecordFilter.lua"
       ],
       "config": {
         "script_type": "lua",
