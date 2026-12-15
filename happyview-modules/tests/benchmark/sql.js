@@ -245,8 +245,14 @@ async function compareRelationships() {
   for (const endpoint of ["getActorLikes", "getActorReposts"]) {
     await compare(endpoint, [{ name: "default", params: { actor } }]);
   }
+  // Popular, single-reaction and missing subjects.
+  const missingSubject = `at://${missing}/org.hypercerts.claim.activity/1`;
   for (const endpoint of ["getLikes", "getReposts"]) {
-    await compare(endpoint, [counted("default", { subject })]);
+    await compare(endpoint, [
+      counted("default", { subject }),
+      counted("one", { subject: project }),
+      counted("miss", { subject: missingSubject }),
+    ]);
   }
 }
 const pastProfiles = hexCursor({

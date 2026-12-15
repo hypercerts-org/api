@@ -1,4 +1,4 @@
-// The API's own indexes (validator migrations 002 to 004) in the plans of the
+// The API's own indexes (validator migrations 002 to 005) in the plans of the
 // queries they exist for, on a production-sized dataset.
 import { readFileSync } from "node:fs";
 import test, { after } from "node:test";
@@ -14,6 +14,7 @@ const did = "did:plc:s1";
 const uri = `at://${did}/org.hypercerts.collection/1`;
 const followed = "did:web:star.invalid";
 const project = "at://did:web:targets.invalid/org.hypercerts.collection/5";
+const reacted = "at://did:web:account5.invalid/org.hypercerts.claim.activity/1";
 const cases = {
   listBadgeAwards: [
     [{ subjects: did }, "hc_award_subject_string", "hc_award_subject_did"],
@@ -47,6 +48,8 @@ const cases = {
       "happyview_record_refs_target_uri_collection_idx",
     ],
   ],
+  getLikes: [[{ subject: reacted }, "hc_like_subject_uri"]],
+  getReposts: [[{ subject: reacted }, "hc_repost_subject_uri"]],
   searchActivities: [[{ search: "wetland" }, "hc_record_search_trgm"]],
   searchCollections: [[{ search: "kenya" }, "hc_record_search_trgm"]],
 };
@@ -60,7 +63,8 @@ for (const [endpoint, filters] of Object.entries(cases)) {
 }
 
 // HappyView plans each prepared statement for its values (a custom plan) for the
-// first executions. Follower lookups of a popular account and project stay indexed.
+// first executions. Follower lookups of a popular account and project, and the
+// likes and reposts of a popular record, stay indexed.
 const popularProject = "at://did:web:star.invalid/org.hypercerts.claim.activity/1";
 const customCases = {
   listActorFollowers: [[{ actor: followed }, "hc_follow_subject"]],
@@ -68,6 +72,8 @@ const customCases = {
   getFollowerCounts: [
     [{ subjects: [followed, popularProject] }, "hc_follow_subject", "hc_entity_follow_subject_uri"],
   ],
+  getLikes: [[{ subject: popularProject }, "hc_like_subject_uri"]],
+  getReposts: [[{ subject: popularProject }, "hc_repost_subject_uri"]],
 };
 
 for (const [endpoint, filters] of Object.entries(customCases)) {
