@@ -34,7 +34,7 @@ local function other_record(collection, columns, kind, found)
   }, columns) .. " AS other_" .. kind .. " ON TRUE"
 end
 
--- One row per matching account: its DID, the earlier of its two records'
+-- One row per matching account: its DID as `uri` (the keyset key), the earlier of its two records'
 -- createdAt, and with sortBy=relevance the rank of its better name. Each name
 -- half uses its trigram index (migration 006); a full join merges them by DID.
 -- Without a term both halves hold every record, so no lookups are needed.
@@ -72,7 +72,7 @@ local function matching_accounts(filters, values)
   if filters.excludeUnlisted then
     where[#where + 1] = column("organization", "visibility") .. " IS DISTINCT FROM 'unlisted'"
   end
-  return "SELECT COALESCE(matched_profile.did, matched_organization.did) AS did, LEAST(" ..
+  return "SELECT COALESCE(matched_profile.did, matched_organization.did) AS uri, LEAST(" ..
     column("profile", "sort_at") .. ", " .. column("organization", "sort_at") .. ") AS sort_at" ..
     (rank and ", " .. rank .. " AS search_rank" or "") .. " FROM " .. from ..
     (#where > 0 and " WHERE " .. table.concat(where, " AND ") or "")
@@ -84,20 +84,13 @@ local function actor_page_rows(filters, limit, cursor, direction, include_total)
   local values = {}
   local matching = matching_accounts(filters, values)
   local rank = filters.sortBy == "relevance" and "sorted.search_rank" or nil
-  local cursor_sql
-  if cursor then
-    values[#values + 1] = cursor.t
-    values[#values + 1] = cursor.u
-    local operator = direction == "asc" and ">" or "<"
-    cursor_sql = ranked_cursor_sql(values, cursor, "(sorted.sort_at, sorted.did) " .. operator ..
-      " (($" .. (#values - 1) .. ")::timestamptz, $" .. #values .. ")")
-  end
+  local cursor_sql = cursor and ranked_cursor_sql(values, cursor, keyset_after_sql(values, cursor, direction))
   values[#values + 1] = limit + 1
   local ordering = direction == "asc" and "ASC" or "DESC"
   local page = " FROM %s AS sorted" .. ranked_join(rank) .. (cursor_sql and " WHERE " .. cursor_sql or "") ..
-    " ORDER BY " .. ranked_order(rank) .. "sorted.sort_at " .. ordering .. ", sorted.did " .. ordering ..
+    " ORDER BY " .. ranked_order(rank) .. "sorted.sort_at " .. ordering .. ", sorted.uri " .. ordering ..
     " LIMIT $" .. #values
-  local columns = "sorted.did AS uri, to_char(sorted.sort_at AT TIME ZONE 'UTC', " ..
+  local columns = "sorted.uri, to_char(sorted.sort_at AT TIME ZONE 'UTC', " ..
     "'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS sort_timestamp"
   if not include_total then
     return actor_query("SELECT " .. columns .. ranked_column(rank) .. page:format("(" .. matching .. ")"), values)
@@ -106,7 +99,7 @@ local function actor_page_rows(filters, limit, cursor, direction, include_total)
   local sql = "WITH matching AS (" .. matching .. "), total AS (SELECT COUNT(*) AS total_count FROM matching), " ..
     "page AS (SELECT sorted.*" .. page:format("matching") .. ") SELECT " .. columns ..
     (rank and ", sorted.search_rank" or "") .. ", total.total_count FROM total LEFT JOIN page AS sorted ON TRUE ORDER BY " ..
-    (rank and "sorted.search_rank DESC, " or "") .. "sorted.sort_at " .. ordering .. ", sorted.did " .. ordering
+    (rank and "sorted.search_rank DESC, " or "") .. "sorted.sort_at " .. ordering .. ", sorted.uri " .. ordering
   return counted_page_rows(actor_query(sql, values), "ActorQueryFailed: account count unavailable")
 end
 
