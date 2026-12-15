@@ -13,7 +13,7 @@
         "properties": {
           "search": {
             "type": "string",
-            "description": "Literal, case-insensitive substring of title, shortDescription or description.value (plain text or Markdown); surrounding whitespace is trimmed, and blank input applies no text filter."
+            "description": "Literal, case-insensitive substring of title, shortDescription or description.value (plain text or Markdown); surrounding whitespace is trimmed, blank input applies no text filter, and a multi-word term matches as one phrase."
           },
           "authors": {
             "type": "array",
@@ -62,7 +62,7 @@
               "asc",
               "desc"
             ],
-            "description": "Sort by activity createdAt, then URI; defaults to desc."
+            "description": "Order of createdAt, then URI, and with sortBy=relevance of ties within a rank; defaults to desc. createdAt is the record's valid zoned createdAt, otherwise indexedAt, falling back to row creation time."
           },
           "limit": {
             "type": "integer",
@@ -70,6 +70,11 @@
             "minimum": 1,
             "maximum": 100,
             "description": "Maximum activities per page; defaults to 25."
+          },
+          "includeTotal": {
+            "type": "boolean",
+            "default": false,
+            "description": "When true, include totalCount: the exact number of visible records matching the search and all filters, before cursor and limit, also on an empty page. Omit or set to false to skip counting. A total reads every match, so a broad term, or one without three consecutive letters or digits, costs more."
           },
           "sortBy": {
             "type": "string",
@@ -83,7 +88,7 @@
           "cursor": {
             "type": "string",
             "maxLength": 8192,
-            "description": "Opaque cursor for the next page, bound to sortDirection. Keep all other query parameters unchanged between pages."
+            "description": "Opaque next-page cursor bound to sortBy and sortDirection; keep all other query parameters unchanged between pages."
           }
         }
       },
@@ -120,7 +125,12 @@
         },
         "cursor": {
           "type": "string",
-          "description": "Next-page cursor; absent when pagination is complete."
+          "description": "Next-page cursor; omitted when pagination is complete."
+        },
+        "totalCount": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Exact number of visible records matching the search and all filters before pagination. Present only when includeTotal is true, even on an empty page."
         }
       }
     }

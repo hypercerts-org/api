@@ -534,12 +534,9 @@ end
 -- Standard record lists use the same (timestamp, URI) keyset. The caller
 -- supplies its filters, timestamp fallback and error-mapping query function.
 -- page.rank_sql, for searches sorted by relevance, puts a rank ahead of the
--- keyset (see rankedKeyset.lua); counted pages are never ranked.
+-- keyset (see rankedKeyset.lua), on counted pages too.
 -- page.record_name names the records in a count error ("record" by default).
 local function record_page_rows(page)
-  if page.include_total and page.rank_sql then
-    error(page.failure .. ": a ranked page cannot be counted", 0)
-  end
   local rank = page.rank_sql
   local alias = page.alias or "candidate"
   -- Filters read the stored row; the sort key and rank read the parsed record.
@@ -566,15 +563,22 @@ local function record_page_rows(page)
     -- The left join preserves the count even past the last record.
     local eligibility = page.count_if and ", " .. page.count_if .. " AS eligible" or ""
     local count_filter = page.count_if and " FILTER (WHERE eligible)" or ""
-    sql = "WITH matching AS (SELECT uri, " .. page.sort_key .. " AS sort_at" .. eligibility ..
+    -- A ranked page keeps each match's rank, joined as ranked.search_rank again
+    -- for the shared order and cursor conditions.
+    local rank_column = rank and ", " .. rank .. " AS search_rank" or ""
+    local page_rows = rank and "sorted.*" or "*"
+    local page_rank = rank and ", sorted.search_rank" or ""
+    sql = "WITH matching AS (SELECT uri, " .. page.sort_key .. " AS sort_at" .. rank_column .. eligibility ..
       " FROM " .. candidates .. "), " ..
       "total AS (SELECT COUNT(*)" .. count_filter .. " AS total_count FROM matching), " ..
-      "page AS (SELECT * FROM matching AS sorted" .. (cursor_sql and " WHERE " .. cursor_sql or "") .. page_order .. ") " ..
+      "page AS (SELECT " .. page_rows .. " FROM matching AS sorted" .. ranked_join(rank and "sorted.search_rank") ..
+      (cursor_sql and " WHERE " .. cursor_sql or "") .. page_order .. ") " ..
       "SELECT item.uri, item.did, item.cid, item.indexed_at::text AS indexed_at, item.record::text AS record, " ..
-      timestamp .. ", total.total_count FROM total LEFT JOIN (page AS sorted " ..
+      timestamp .. page_rank .. ", total.total_count FROM total LEFT JOIN (page AS sorted " ..
       "CROSS JOIN LATERAL (SELECT uri, did, cid, indexed_at, record FROM " .. visible_records() ..
       " WHERE uri = sorted.uri LIMIT 1) AS item) ON TRUE " ..
-      "ORDER BY sorted.sort_at " .. ordering .. ", sorted.uri " .. ordering
+      "ORDER BY " .. (rank and "sorted.search_rank DESC, " or "") .. "sorted.sort_at " .. ordering .. ", sorted.uri " ..
+      ordering
   else
     -- A top-N sort keeps only the page's rows, so carry the stored text along.
     sql = "SELECT " .. uri .. ", " .. alias .. ".did, " .. alias .. ".cid, " .. alias .. ".indexed_at::text AS indexed_at, " ..
@@ -597,6 +601,16 @@ local function query_record_page(page)
     next_cursor = keyset_cursor_encode(page.direction, last, page.rank_sql ~= nil, page.signature)
   end
   return rows, next_cursor, count
+end
+
+-- The required search term of a search endpoint, trimmed, or nil when it is
+-- blank: a blank term applies no text filter.
+local function parse_search_term(values)
+  local search = scalar(values, "search")
+  if search == nil then invalid("search is required") end
+  search = search:match("^%s*(.-)%s*$")
+  if search == "" then return nil end
+  return search
 end
 
 -- sortBy for search endpoints: "createdAt" (default) or "relevance".
@@ -721,7 +735,7 @@ local function badge_definition_search_fields(record)
   return { record .. "->>'title'", record .. "->>'description'" }
 end
 
-local function query_badge_definitions(authors, badge_types, uris, search, limit, cursor, direction, sort_by)
+local function query_badge_definitions(authors, badge_types, uris, search, page)
   local where, values = { "collection = " .. collection_literal(COLLECTION) }, {}
   if uris then add_in(where, values, "uri", uris) end
   add_badge_definition_filter(where, values, "did", authors)
@@ -730,10 +744,11 @@ local function query_badge_definitions(authors, badge_types, uris, search, limit
     -- Migration 006's hc_badge_definition_search_trgm covers these fields.
     where[#where + 1] = text_search_matcher(values, search)("happyview_records", badge_definition_search_fields)
   end
-  local rank_sql = search_rank_for(sort_by, values, search, { "record::jsonb->>'title'" })
-  local rows, next_cursor = query_record_page({
-    query = query, failure = "BadgeDefinitionQueryFailed", sort_key = created_at_sort(), rank_sql = rank_sql,
-    where = where, values = values, limit = limit, cursor = cursor, direction = direction,
+  local rank_sql = search_rank_for(page.sort_by, values, search, { "record::jsonb->>'title'" })
+  local rows, next_cursor, total_count = query_record_page({
+    query = query, failure = "BadgeDefinitionQueryFailed", record_name = "badge definition", sort_key = created_at_sort(),
+    rank_sql = rank_sql, where = where, values = values, limit = page.limit, cursor = page.cursor,
+    direction = page.direction, include_total = page.include_total,
   })
   local views, authors_to_hydrate = {}, {}
   for _, row in ipairs(rows) do
@@ -752,18 +767,15 @@ local function query_badge_definitions(authors, badge_types, uris, search, limit
       author.organization.indexedAt = author.organization.indexedAt or NULL
     end
   end
-  return views, next_cursor
+  return views, next_cursor, total_count
 end
 
 local function handle_search_badge_definitions()
   keys_only(params, {
     search = true, uris = true, authors = true, badgeTypes = true, sortDirection = true, limit = true, cursor = true,
-    includeAwardCount = true, sortBy = true,
+    includeAwardCount = true, sortBy = true, includeTotal = true,
   })
-  local search = scalar(params, "search")
-  if search == nil then invalid("search is required") end
-  search = search:match("^%s*(.-)%s*$")
-  if search == "" then search = nil end
+  local search = parse_search_term(params)
   local authors = badge_definition_filter_values("authors", valid_did, "valid DIDs")
   local badge_types = badge_definition_filter_values("badgeTypes", nil, nil, 100)
   local uris = record_uri_values(params, COLLECTION)
@@ -772,10 +784,14 @@ local function handle_search_badge_definitions()
   local sort_by = parse_search_sort(params)
   local cursor = decode_keyset_cursor(scalar(params, "cursor"), direction, sort_by == "relevance", valid_badge_definition_uri)
   local include_award_count = parse_query_flag(params, "includeAwardCount")
-  local views, next_cursor = query_badge_definitions(authors, badge_types, uris, search, limit, cursor, direction, sort_by)
+  local include_total = parse_include_total(params)
+  local views, next_cursor, total_count = query_badge_definitions(authors, badge_types, uris, search, {
+    limit = limit, cursor = cursor, direction = direction, sort_by = sort_by, include_total = include_total,
+  })
   if include_award_count then add_badge_award_counts(views, query) end
   local response = { badgeDefinitions = toarray(views) }
   if next_cursor then response.cursor = next_cursor end
+  if include_total then response.totalCount = total_count end
   return response
 end
 

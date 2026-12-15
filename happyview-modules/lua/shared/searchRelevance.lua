@@ -1,3 +1,13 @@
+-- The required search term of a search endpoint, trimmed, or nil when it is
+-- blank: a blank term applies no text filter.
+local function parse_search_term(values)
+  local search = scalar(values, "search")
+  if search == nil then invalid("search is required") end
+  search = search:match("^%s*(.-)%s*$")
+  if search == "" then return nil end
+  return search
+end
+
 -- sortBy for search endpoints: "createdAt" (default) or "relevance".
 local function parse_search_sort(values)
   local value = scalar(values, "sortBy")

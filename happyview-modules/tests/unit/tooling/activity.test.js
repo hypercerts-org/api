@@ -177,8 +177,11 @@ test("activity API manifests and Lexicons declare the implemented endpoint contr
   assert.equal(Object.hasOwn(listSchema.defs.main.parameters.properties, "types"), false);
   assert.equal(listSchema.defs.output.properties.totalCount.type, "integer");
   assert.equal(listSchema.defs.output.properties.totalCount.minimum, 0);
-  assert.equal(Object.hasOwn(searchSchema.defs.main.parameters.properties, "includeTotal"), false);
-  assert.equal(Object.hasOwn(searchSchema.defs.output.properties, "totalCount"), false);
+  for (const schema of [listSchema, searchSchema]) {
+    assert.equal(schema.defs.main.parameters.properties.includeTotal.type, "boolean");
+    assert.equal(schema.defs.main.parameters.properties.includeTotal.default, false);
+    assert.equal(schema.defs.output.properties.totalCount.minimum, 0);
+  }
   assert.deepEqual(searchSchema.defs.main.parameters.required, ["search"]);
   assert.equal(searchSchema.defs.main.parameters.properties.contributors.maxLength, 100);
   for (const schema of [listSchema, searchSchema]) {

@@ -828,16 +828,13 @@ export function casesFor(endpoint) {
       })),
     );
   }
-  if (
-    endpoint.id === "app.certified.actor.searchProfiles" ||
-    endpoint.id === "app.certified.actor.searchOrganizations" ||
-    endpoint.id === "app.certified.badge.searchBadgeDefinitions" ||
-    endpoint.id === "org.hypercerts.claim.searchActivities" ||
-    endpoint.id === "org.hypercerts.collection.searchCollections"
-  ) {
+  if (endpoint.properties.includeTotal && endpoint.properties.sortBy) {
+    // A counted search page ranked by relevance: its cursor carries the rank.
+    const ranked = (rows) => rows.map((row) => (row.uri ? { ...row, search_rank: "3" } : row));
     cases.push({
-      name: "error:includeTotal-on-search",
-      params: { ...base, includeTotal: true },
+      name: "paged:includeTotal:relevance",
+      params: { ...base, sortBy: "relevance", limit: PAGE_ROWS - 1, includeTotal: true },
+      rowsByCall: pagedRowsByCall(endpoint, directions[0] ?? "desc").map(ranked),
     });
   }
   if (endpoint.id !== "org.hypercerts.collection.listCollectionItems") {

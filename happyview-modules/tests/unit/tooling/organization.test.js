@@ -286,7 +286,7 @@ test("organization Lexicons declare batch lookup results and separate list outpu
   assert.equal(listOrganizations.defs.main.parameters.properties.actors, undefined);
   assert.deepEqual(
     Object.keys(searchOrganizations.defs.main.parameters.properties).sort(),
-    [...expectedListingParams, "actors", "search", "sortBy"].sort(),
+    [...expectedListingParams, "actors", "includeTotal", "search", "sortBy"].sort(),
   );
   assert.deepEqual(searchOrganizations.defs.main.parameters.required, ["search"]);
   assert.equal(searchOrganizations.defs.main.parameters.properties.actors.maxLength, 100);
@@ -296,7 +296,7 @@ test("organization Lexicons declare batch lookup results and separate list outpu
     assert.equal(properties.sortDirection.enum.join(","), "asc,desc");
     assert.equal(properties.limit.minimum, 1);
     assert.equal(properties.limit.maximum, 100);
-    assert.match(properties.limit.description, /default 25/i);
+    assert.match(properties.limit.description, /defaults? (to )?25/i);
   }
 });
 

@@ -238,6 +238,7 @@ test("profile module installs all four endpoint Lexicons and generated handlers"
     "cursor",
     "excludeUnlisted",
     "hasOrganizationRecord",
+    "includeTotal",
     "limit",
     "search",
     "sortBy",
@@ -636,7 +637,7 @@ assert(result.profiles[1].did == '${actor}' and result.profiles[1].cid == '${fir
 assert(result.profiles[1].indexedAt == '${indexedAt}' and result.profiles[1].organization == nil)
 assert(calls[1].sql:find("collection = '${collection}'", 1, true))
 assert(calls[1].values[1] == '${actor}' and calls[1].values[2] == '${secondActor}')
-assert(calls[1].values[3] == '%100!%!_forest%' and calls[1].values[4] == 2)
+assert(calls[1].values[3] == '%100!%!_FOREST%' and calls[1].values[4] == 2)
 local sql = calls[1].sql
 assert(sql:find('did IN ($1, $2)', 1, true))
 assert(sql:find("AND (lower(happyview_records.record::jsonb->>'displayName') LIKE lower($3) ESCAPE '!' OR lower(happyview_records.record::jsonb->>'description') LIKE lower($3) ESCAPE '!')", 1, true))

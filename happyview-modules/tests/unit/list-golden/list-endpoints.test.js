@@ -199,6 +199,15 @@ test("opt-in totals preserve page-only behavior when disabled", () => {
     ["org.hypercerts.claim.listActivities", "activities", "ActivityQueryFailed"],
     ["org.hypercerts.collection.listCollections", "collections", "CollectionQueryFailed"],
     ["org.hypercerts.funding.listReceipts", "receipts", "ReceiptQueryFailed"],
+    ["app.certified.actor.searchProfiles", "profiles", "ProfileQueryFailed"],
+    ["app.certified.actor.searchOrganizations", "actors", "OrganizationQueryFailed"],
+    [
+      "app.certified.badge.searchBadgeDefinitions",
+      "badgeDefinitions",
+      "BadgeDefinitionQueryFailed",
+    ],
+    ["org.hypercerts.claim.searchActivities", "activities", "ActivityQueryFailed"],
+    ["org.hypercerts.collection.searchCollections", "collections", "CollectionQueryFailed"],
   ]) {
     const ordinary = cases(endpoint, "default");
     const disabled = cases(endpoint, "filter:includeTotal=boolean:false");
@@ -234,17 +243,6 @@ test("opt-in totals preserve page-only behavior when disabled", () => {
       assert.match(invalidInput.outcome.error, /^InvalidRequest:/);
       assert.equal(Object.keys(invalidInput.calls).length, 0);
     }
-  }
-  for (const endpoint of [
-    "app.certified.actor.searchProfiles",
-    "app.certified.actor.searchOrganizations",
-    "app.certified.badge.searchBadgeDefinitions",
-    "org.hypercerts.claim.searchActivities",
-    "org.hypercerts.collection.searchCollections",
-  ]) {
-    const search = cases(endpoint, "error:includeTotal-on-search");
-    assert.match(search.outcome.error, /^InvalidRequest:/);
-    assert.equal(Object.keys(search.calls).length, 0);
   }
 });
 
@@ -283,14 +281,15 @@ test("relationship lists that always count accept includeTotal without changing 
 });
 
 test("trigram searches bind literal patterns and fall back for short or fragmented terms", () => {
-  // searchProfiles lowercases the term before binding it.
-  for (const [id, pattern] of [
-    ["org.hypercerts.claim.searchActivities", "%AbC !%!_!!\\%"],
-    ["org.hypercerts.collection.searchCollections", "%AbC !%!_!!\\%"],
-    ["app.certified.actor.searchProfiles", "%abc !%!_!!\\%"],
-    ["app.certified.actor.searchOrganizations", "%AbC !%!_!!\\%"],
-    ["app.certified.badge.searchBadgeDefinitions", "%AbC !%!_!!\\%"],
+  // Every search binds the trimmed term as given; SQL lowers both sides.
+  for (const id of [
+    "org.hypercerts.claim.searchActivities",
+    "org.hypercerts.collection.searchCollections",
+    "app.certified.actor.searchProfiles",
+    "app.certified.actor.searchOrganizations",
+    "app.certified.badge.searchBadgeDefinitions",
   ]) {
+    const pattern = "%AbC !%!_!!\\%";
     const { source } = endpoints.find((endpoint) => endpoint.id === id);
     const cases = ["  AbC %_!\\  ", "ab", "ab_cd", "%%!", "  "].map((search) => ({
       name: search,

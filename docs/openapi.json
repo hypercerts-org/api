@@ -606,13 +606,13 @@
         "tags": [
           "app.certified.actor"
         ],
-        "description": "Searches organizations by legal name, profile text and optional filters. Filters combine with AND, and values within each array filter are ORed. Authentication is not required.",
+        "description": "Searches organizations by legalName or by their account profile's displayName or description. Search and other filters combine with AND; values within each array filter combine with OR, and duplicate values are ignored. Authentication is not required.",
         "parameters": [
           {
             "name": "search",
             "in": "query",
             "required": true,
-            "description": "Trimmed text is matched literally and case-insensitively as a substring in the organization's legalName or in the associated profile's displayName or description. Organizations without a profile match on legalName alone. Blank text is unrestricted.",
+            "description": "Literal, case-insensitive substring of the organization's legalName or of its account profile's displayName or description; organizations without a profile match on legalName alone. Surrounding whitespace is trimmed, blank input applies no text filter, and a multi-word term matches as one phrase.",
             "schema": {
               "type": "string"
             }
@@ -621,7 +621,7 @@
             "name": "actors",
             "in": "query",
             "required": false,
-            "description": "Actor DIDs to include; values are ORed and handles are not resolved.",
+            "description": "Account DIDs to include, up to 100; an account matches any of them, and handles are not resolved. An account has at most one organization record, so this filter replaces the authors and uris filters of record searches.",
             "schema": {
               "type": "array",
               "maxItems": 100,
@@ -662,7 +662,7 @@
             "name": "sortDirection",
             "in": "query",
             "required": false,
-            "description": "Sort by a valid zoned createdAt, otherwise indexedAt, falling back to row creation time; URI breaks ties. Default desc.",
+            "description": "Order of createdAt, then URI, and with sortBy=relevance of ties within a rank; defaults to desc. createdAt is the record's valid zoned createdAt, otherwise indexedAt, falling back to row creation time.",
             "schema": {
               "type": "string",
               "enum": [
@@ -676,12 +676,22 @@
             "name": "limit",
             "in": "query",
             "required": false,
-            "description": "Page size; default 25.",
+            "description": "Maximum organizations per page; defaults to 25.",
             "schema": {
               "type": "integer",
               "default": 25,
               "minimum": 1,
               "maximum": 100
+            }
+          },
+          {
+            "name": "includeTotal",
+            "in": "query",
+            "required": false,
+            "description": "When true, include totalCount: the exact number of visible records matching the search and all filters, before cursor and limit, also on an empty page. Omit or set to false to skip counting. A total reads every match, so a broad term, or one without three consecutive letters or digits, costs more. Organizations without a profile count too.",
+            "schema": {
+              "type": "boolean",
+              "default": false
             }
           },
           {
@@ -712,7 +722,7 @@
             "name": "cursor",
             "in": "query",
             "required": false,
-            "description": "Opaque cursor bound to sortDirection; keep other parameters unchanged between pages.",
+            "description": "Opaque next-page cursor bound to sortBy and sortDirection; keep all other query parameters unchanged between pages.",
             "schema": {
               "type": "string",
               "maxLength": 8192
@@ -754,13 +764,13 @@
         "tags": [
           "app.certified.actor"
         ],
-        "description": "Searches indexed Certified profiles by text, optionally restricted to actor DIDs. Filters combine with AND; values in the actor array are ORed. Authentication is not required.",
+        "description": "Searches indexed Certified profiles by displayName or description. Search and other filters combine with AND; values within each array filter combine with OR, and duplicate values are ignored. Authentication is not required.",
         "parameters": [
           {
             "name": "search",
             "in": "query",
             "required": true,
-            "description": "Trimmed text is matched literally and case-insensitively as a substring in displayName or description. Blank text is unrestricted.",
+            "description": "Literal, case-insensitive substring of displayName or description; surrounding whitespace is trimmed, blank input applies no text filter, and a multi-word term matches as one phrase.",
             "schema": {
               "type": "string"
             }
@@ -769,7 +779,7 @@
             "name": "sortDirection",
             "in": "query",
             "required": false,
-            "description": "Sort by a valid zoned createdAt, otherwise indexedAt, falling back to row creation time; URI breaks ties. Default desc.",
+            "description": "Order of createdAt, then URI, and with sortBy=relevance of ties within a rank; defaults to desc. createdAt is the record's valid zoned createdAt, otherwise indexedAt, falling back to row creation time.",
             "schema": {
               "type": "string",
               "enum": [
@@ -783,7 +793,7 @@
             "name": "actors",
             "in": "query",
             "required": false,
-            "description": "Actor DIDs to include; values are ORed and handles are not resolved.",
+            "description": "Account DIDs to include, up to 100; an account matches any of them, and handles are not resolved. An account has at most one profile record, so this filter replaces the authors and uris filters of record searches.",
             "schema": {
               "type": "array",
               "maxItems": 100,
@@ -799,12 +809,22 @@
             "name": "limit",
             "in": "query",
             "required": false,
-            "description": "Page size; default 25.",
+            "description": "Maximum profiles per page; defaults to 25.",
             "schema": {
               "type": "integer",
               "default": 25,
               "minimum": 1,
               "maximum": 100
+            }
+          },
+          {
+            "name": "includeTotal",
+            "in": "query",
+            "required": false,
+            "description": "When true, include totalCount: the exact number of visible records matching the search and all filters, before cursor and limit, also on an empty page. Omit or set to false to skip counting. A total reads every match, so a broad term, or one without three consecutive letters or digits, costs more.",
+            "schema": {
+              "type": "boolean",
+              "default": false
             }
           },
           {
@@ -844,7 +864,7 @@
             "name": "cursor",
             "in": "query",
             "required": false,
-            "description": "Opaque cursor bound to sortDirection; keep parameters unchanged between pages. Pages are not a snapshot.",
+            "description": "Opaque next-page cursor bound to sortBy and sortDirection; keep all other query parameters unchanged between pages.",
             "schema": {
               "type": "string",
               "maxLength": 8192
@@ -1479,13 +1499,13 @@
         "tags": [
           "app.certified.badge"
         ],
-        "description": "Searches badge definitions by title or description without authentication.",
+        "description": "Searches badge definitions by title or description. Search and other filters combine with AND; values within each array filter combine with OR, and duplicate values are ignored. Authentication is not required.",
         "parameters": [
           {
             "name": "search",
             "in": "query",
             "required": true,
-            "description": "Text matched against definition titles and descriptions.",
+            "description": "Literal, case-insensitive substring of title or description; surrounding whitespace is trimmed, blank input applies no text filter, and a multi-word term matches as one phrase.",
             "schema": {
               "type": "string"
             }
@@ -1542,7 +1562,7 @@
             "name": "sortDirection",
             "in": "query",
             "required": false,
-            "description": "Sort direction for (createdAt, uri).",
+            "description": "Order of createdAt, then URI, and with sortBy=relevance of ties within a rank; defaults to desc. createdAt is the record's valid zoned createdAt, otherwise indexedAt, falling back to row creation time.",
             "schema": {
               "type": "string",
               "enum": [
@@ -1556,12 +1576,22 @@
             "name": "limit",
             "in": "query",
             "required": false,
-            "description": "Maximum definitions returned.",
+            "description": "Maximum badge definitions per page; defaults to 25.",
             "schema": {
               "type": "integer",
               "default": 25,
               "minimum": 1,
               "maximum": 100
+            }
+          },
+          {
+            "name": "includeTotal",
+            "in": "query",
+            "required": false,
+            "description": "When true, include totalCount: the exact number of visible records matching the search and all filters, before cursor and limit, also on an empty page. Omit or set to false to skip counting. A total reads every match, so a broad term, or one without three consecutive letters or digits, costs more.",
+            "schema": {
+              "type": "boolean",
+              "default": false
             }
           },
           {
@@ -1592,7 +1622,7 @@
             "name": "cursor",
             "in": "query",
             "required": false,
-            "description": "Opaque cursor from the previous page.",
+            "description": "Opaque next-page cursor bound to sortBy and sortDirection; keep all other query parameters unchanged between pages.",
             "schema": {
               "type": "string",
               "maxLength": 8192
@@ -3935,7 +3965,7 @@
             "name": "search",
             "in": "query",
             "required": true,
-            "description": "Literal, case-insensitive substring of title, shortDescription or description.value (plain text or Markdown); surrounding whitespace is trimmed, and blank input applies no text filter.",
+            "description": "Literal, case-insensitive substring of title, shortDescription or description.value (plain text or Markdown); surrounding whitespace is trimmed, blank input applies no text filter, and a multi-word term matches as one phrase.",
             "schema": {
               "type": "string"
             }
@@ -4017,7 +4047,7 @@
             "name": "sortDirection",
             "in": "query",
             "required": false,
-            "description": "Sort by activity createdAt, then URI; defaults to desc.",
+            "description": "Order of createdAt, then URI, and with sortBy=relevance of ties within a rank; defaults to desc. createdAt is the record's valid zoned createdAt, otherwise indexedAt, falling back to row creation time.",
             "schema": {
               "type": "string",
               "enum": [
@@ -4040,6 +4070,16 @@
             }
           },
           {
+            "name": "includeTotal",
+            "in": "query",
+            "required": false,
+            "description": "When true, include totalCount: the exact number of visible records matching the search and all filters, before cursor and limit, also on an empty page. Omit or set to false to skip counting. A total reads every match, so a broad term, or one without three consecutive letters or digits, costs more.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
             "name": "sortBy",
             "in": "query",
             "required": false,
@@ -4057,7 +4097,7 @@
             "name": "cursor",
             "in": "query",
             "required": false,
-            "description": "Opaque cursor for the next page, bound to sortDirection. Keep all other query parameters unchanged between pages.",
+            "description": "Opaque next-page cursor bound to sortBy and sortDirection; keep all other query parameters unchanged between pages.",
             "schema": {
               "type": "string",
               "maxLength": 8192
@@ -4392,7 +4432,7 @@
             "name": "search",
             "in": "query",
             "required": true,
-            "description": "Literal, case-insensitive substring of title, shortDescription or description.value (plain text or Markdown); surrounding whitespace is trimmed, and blank input applies no text filter.",
+            "description": "Literal, case-insensitive substring of title, shortDescription or description.value (plain text or Markdown); surrounding whitespace is trimmed, blank input applies no text filter, and a multi-word term matches as one phrase.",
             "schema": {
               "type": "string"
             }
@@ -4490,7 +4530,7 @@
             "name": "sortDirection",
             "in": "query",
             "required": false,
-            "description": "Direction for (createdAt, uri) ordering; defaults to desc.",
+            "description": "Order of createdAt, then URI, and with sortBy=relevance of ties within a rank; defaults to desc. createdAt is the record's valid zoned createdAt, otherwise indexedAt, falling back to row creation time.",
             "schema": {
               "type": "string",
               "enum": [
@@ -4513,6 +4553,16 @@
             }
           },
           {
+            "name": "includeTotal",
+            "in": "query",
+            "required": false,
+            "description": "When true, include totalCount: the exact number of visible records matching the search and all filters, before cursor and limit, also on an empty page. Omit or set to false to skip counting. A total reads every match, so a broad term, or one without three consecutive letters or digits, costs more.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
             "name": "sortBy",
             "in": "query",
             "required": false,
@@ -4530,7 +4580,7 @@
             "name": "cursor",
             "in": "query",
             "required": false,
-            "description": "Opaque cursor from a previous response; use the same sortDirection.",
+            "description": "Opaque next-page cursor bound to sortBy and sortDirection; keep all other query parameters unchanged between pages.",
             "schema": {
               "type": "string",
               "maxLength": 8192
@@ -6495,7 +6545,12 @@
           },
           "cursor": {
             "type": "string",
-            "description": "Opaque cursor for the next page; omitted when there is no next page."
+            "description": "Next-page cursor; omitted when pagination is complete."
+          },
+          "totalCount": {
+            "type": "integer",
+            "description": "Exact number of visible records matching the search and all filters before pagination. Present only when includeTotal is true, even on an empty page.",
+            "minimum": 0
           }
         }
       },
@@ -6513,7 +6568,12 @@
           },
           "cursor": {
             "type": "string",
-            "description": "Opaque cursor for the next page; omitted when pagination is complete."
+            "description": "Next-page cursor; omitted when pagination is complete."
+          },
+          "totalCount": {
+            "type": "integer",
+            "description": "Exact number of visible records matching the search and all filters before pagination. Present only when includeTotal is true, even on an empty page.",
+            "minimum": 0
           }
         }
       },
@@ -6937,7 +6997,12 @@
           },
           "cursor": {
             "type": "string",
-            "description": "Opaque cursor for the next page; omitted when pagination is complete."
+            "description": "Next-page cursor; omitted when pagination is complete."
+          },
+          "totalCount": {
+            "type": "integer",
+            "description": "Exact number of visible records matching the search and all filters before pagination. Present only when includeTotal is true, even on an empty page.",
+            "minimum": 0
           }
         }
       },
@@ -8839,7 +8904,12 @@
           },
           "cursor": {
             "type": "string",
-            "description": "Next-page cursor; absent when pagination is complete."
+            "description": "Next-page cursor; omitted when pagination is complete."
+          },
+          "totalCount": {
+            "type": "integer",
+            "description": "Exact number of visible records matching the search and all filters before pagination. Present only when includeTotal is true, even on an empty page.",
+            "minimum": 0
           }
         }
       },
@@ -8985,7 +9055,12 @@
           },
           "cursor": {
             "type": "string",
-            "description": "Cursor for the next page; omitted when there is no next page."
+            "description": "Next-page cursor; omitted when pagination is complete."
+          },
+          "totalCount": {
+            "type": "integer",
+            "description": "Exact number of visible records matching the search and all filters before pagination. Present only when includeTotal is true, even on an empty page.",
+            "minimum": 0
           }
         }
       },

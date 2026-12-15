@@ -79,10 +79,15 @@ async function database(rows) {
 // One page: the handler's primary query on PGlite, then the handler again on
 // those rows for its response and next cursor.
 async function page(db, endpoint, params) {
+  // Without rows a counted page fails its count check, so only its SQL is used.
   const [captured] = runCases(source(endpoint), [{ name: endpoint, params }]);
-  assert.ifError(captured.outcome.error);
+  assert.ok(captured.calls[0], captured.outcome.error);
   const { sql, binds } = captured.calls[0];
-  const { rows } = await db.query(sql, binds ?? []);
+  const queried = await db.query(sql, binds ?? []);
+  // HappyView's db.raw leaves SQL NULL columns out of the row.
+  const rows = queried.rows.map((found) =>
+    Object.fromEntries(Object.entries(found).filter(([, value]) => value !== null)),
+  );
   const [result] = runCases(source(endpoint), [{ name: endpoint, params, rowsByCall: [rows] }]);
   assert.ifError(result.outcome.error);
   return result.outcome.result;
@@ -165,6 +170,84 @@ test("relevance cursors and createdAt cursors are not interchangeable", async ()
       { name: "invalid", params: { search: "forest", sortBy: "score" } },
     ]);
     assert.match(invalid.outcome.error, /sortBy must be createdAt or relevance/);
+  } finally {
+    await db.close();
+  }
+});
+
+const ACTIVITY = "org.hypercerts.claim.activity";
+const BADGE_DEFINITION = "app.certified.badge.definition";
+const titled = (collection) =>
+  projects.map((project) => {
+    const { title, shortDescription } = JSON.parse(project.record);
+    return row(AUTHOR, collection, project.rkey, { title, shortDescription });
+  });
+
+// Every page of a counted walk reports the total, and the walk visits exactly
+// that many results in the order of the uncounted walk.
+async function countedWalk(db, endpoint, key, params, id) {
+  const seen = [];
+  const totals = new Set();
+  let cursor;
+  do {
+    const body = await page(db, endpoint, {
+      ...params,
+      includeTotal: "true",
+      limit: "2",
+      ...(cursor && { cursor }),
+    });
+    seen.push(...body[key].map(id));
+    totals.add(body.totalCount);
+    cursor = body.cursor;
+  } while (cursor);
+  assert.deepEqual([...totals], [seen.length], `${endpoint} ${JSON.stringify(params)}`);
+  assert.deepEqual(seen, await walk(db, endpoint, key, params, id));
+  return seen;
+}
+
+test("every search counts on request, and a full walk agrees with totalCount in both sort modes", async () => {
+  const db = await database([
+    ...projects,
+    ...titled(ACTIVITY),
+    ...titled(BADGE_DEFINITION),
+    ...accounts,
+  ]);
+  try {
+    for (const [endpoint, key, id] of [
+      ["searchCollections", "collections", rkeyOf],
+      ["searchActivities", "activities", rkeyOf],
+      ["searchBadgeDefinitions", "badgeDefinitions", rkeyOf],
+      ["searchProfiles", "profiles", (p) => p.did],
+      ["searchOrganizations", "actors", (a) => a.did],
+    ]) {
+      // A trigram-sized term, a short one and a blank one; the miss follows.
+      for (const search of ["forest", "fo", " "]) {
+        for (const sortBy of ["createdAt", "relevance"]) {
+          for (const sortDirection of ["desc", "asc"]) {
+            await countedWalk(db, endpoint, key, { search, sortBy, sortDirection }, id);
+          }
+        }
+      }
+      const empty = await page(db, endpoint, { search: "zzz", includeTotal: "true" });
+      assert.deepEqual(empty[key], []);
+      assert.equal(empty.totalCount, 0);
+      for (const includeTotal of [undefined, "false"]) {
+        const body = await page(db, endpoint, {
+          search: "forest",
+          ...(includeTotal && { includeTotal }),
+        });
+        assert.equal(Object.hasOwn(body, "totalCount"), false, `${endpoint} ${includeTotal}`);
+      }
+    }
+    const ranked = await countedWalk(
+      db,
+      "searchBadgeDefinitions",
+      "badgeDefinitions",
+      { search: "forest", sortBy: "relevance" },
+      rkeyOf,
+    );
+    // Badge definitions do not search shortDescription.
+    assert.deepEqual(ranked, byRelevance.slice(0, -1));
   } finally {
     await db.close();
   }
