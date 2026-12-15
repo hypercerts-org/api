@@ -1,4 +1,4 @@
-// The API's own indexes (validator migrations 002 to 009) in the plans of the
+// The API's own indexes (validator migrations 002 to 010) in the plans of the
 // queries they exist for, on a production-sized dataset.
 
 import assert from "node:assert/strict";
@@ -163,6 +163,37 @@ for (const endpoint of ["listAttachments", "listMeasurements"]) {
     );
   });
 }
+
+// Evaluations by evaluator DID (context-subjects.sql): an evaluator with one or
+// two evaluations, 100 of them, a publisher with 40, a miss and a total, then
+// custom plans for the evaluator of 2,000 evaluations and for 100 evaluators.
+const contextEvaluator = (key) => `did:plc:${key}`;
+const hundredEvaluators = Array.from({ length: 100 }, (_, i) => contextEvaluator(`v${2001 + i}`));
+for (const [params, generic] of [
+  [{ evaluators: contextEvaluator("v100") }, true],
+  [{ evaluators: hundredEvaluators }, true],
+  [{ evaluators: contextEvaluator("e7") }, true],
+  [{ evaluators: contextEvaluator("missing") }, true],
+  [{ evaluators: hundredEvaluators, includeTotal: true }, true],
+  [{ evaluators: contextEvaluator("popular") }, false],
+  [{ evaluators: hundredEvaluators }, false],
+]) {
+  test(`listEvaluations ${describe(params)} ${generic ? "" : "custom plan "}uses hc_evaluation_evaluators`, async () => {
+    await assertPlan(contextDb, source("listEvaluations"), params, {
+      indexes: ["hc_evaluation_evaluators"],
+      seqScan: false,
+      generic,
+    });
+  });
+}
+test("listEvaluations with 100 evaluators parses each record once", async () => {
+  await assertPlan(
+    contextDb,
+    source("listEvaluations"),
+    { evaluators: hundredEvaluators, includeTotal: true },
+    { parsesOnce: true },
+  );
+});
 
 // Collections by item (any requested item) and by tag (every requested tag),
 // on listCollections and on searchCollections without a search term, which

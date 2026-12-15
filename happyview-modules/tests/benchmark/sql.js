@@ -499,6 +499,25 @@ try {
       }),
     ]);
   }
+  // The same evaluations by evaluator DID: one with 2,000 evaluations, a
+  // publisher with 40, one with a single evaluation, 100 evaluators and a miss.
+  const contextEvaluator = (key) => `did:plc:${key}`;
+  const hundredEvaluators = Array.from({ length: 100 }, (_, i) => contextEvaluator(`v${2001 + i}`));
+  await compare("listEvaluations", [
+    { name: "popular evaluator", params: { evaluators: [contextEvaluator("popular")] } },
+    counted("popular evaluator + total", {
+      evaluators: [contextEvaluator("popular")],
+      includeTotal: true,
+    }),
+    { name: "publisher evaluator", params: { evaluators: [contextEvaluator("e7")] } },
+    { name: "one evaluator", params: { evaluators: [contextEvaluator("v100")] } },
+    { name: "100 evaluators", params: { evaluators: hundredEvaluators } },
+    counted("100 evaluators + total", { evaluators: hundredEvaluators, includeTotal: true }),
+    counted("missing evaluator + total", {
+      evaluators: [contextEvaluator("missing")],
+      includeTotal: true,
+    }),
+  ]);
   // 12,000 collections with items and tags, as in the plan tests: an item and a
   // tag with 2,000 collections, single collections, 100 values and misses.
   await load(new URL("../pglite/collection-items-tags.sql", import.meta.url));
