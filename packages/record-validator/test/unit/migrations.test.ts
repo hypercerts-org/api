@@ -74,4 +74,16 @@ describe("no-transaction migrations", () => {
     ]);
     expect(statements[0]).toBe("CREATE EXTENSION IF NOT EXISTS pg_trgm");
   });
+
+  it("include the follow subject indexes, each built concurrently and repeatably", async () => {
+    const sql = await readFile(path.join(MIGRATIONS_DIR, "004_follow_subjects.sql"), "utf8");
+    expect(isNoTransaction(sql)).toBe(true);
+    const statements = splitStatements(sql);
+    expect(statements.map(concurrentIndexName)).toEqual([
+      "hc_follow_subject",
+      "hc_entity_follow_subject_uri",
+      undefined,
+    ]);
+    expect(statements.at(-1)).toBe("ANALYZE happyview_records");
+  });
 });

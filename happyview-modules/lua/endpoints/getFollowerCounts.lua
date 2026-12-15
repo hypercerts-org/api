@@ -230,7 +230,7 @@ end
 
 -- Rows: subject, follower_count. Distinct publisher DIDs per entity URI. Account
 -- follows store a bare DID, which is not an `at://` string and has no refs row, so
--- callers keep scanning app.certified.graph.follow for DID subjects.
+-- callers look DID subjects up in app.certified.graph.follow through hc_follow_subject.
 function ref_counts.entity_follower_sql(values, entity_uris)
   local collection = collection_literal(REF_COUNT_ENTITY_FOLLOW)
   return "SELECT ref.target_uri AS subject, COUNT(DISTINCT source.did) AS follower_count " ..
@@ -309,7 +309,7 @@ end
 -- One statement for both kinds. Each branch counts distinct publishers per subject,
 -- which equals the deduplicated relationship totalCount of listActorFollowers and
 -- listEntityFollowers. Account follows store a bare DID, which happyview_record_refs
--- does not hold, so DIDs scan the follow collection; entity URIs use the refs index.
+-- does not hold, so DIDs use the hc_follow_subject index; entity URIs use the refs index.
 local function follower_count_query(dids, entity_uris)
   local values, branches = {}, {}
   if #dids > 0 then

@@ -214,7 +214,7 @@ end
 
 -- Rows: subject, follower_count. Distinct publisher DIDs per entity URI. Account
 -- follows store a bare DID, which is not an `at://` string and has no refs row, so
--- callers keep scanning app.certified.graph.follow for DID subjects.
+-- callers look DID subjects up in app.certified.graph.follow through hc_follow_subject.
 function ref_counts.entity_follower_sql(values, entity_uris)
   local collection = collection_literal(REF_COUNT_ENTITY_FOLLOW)
   return "SELECT ref.target_uri AS subject, COUNT(DISTINCT source.did) AS follower_count " ..
