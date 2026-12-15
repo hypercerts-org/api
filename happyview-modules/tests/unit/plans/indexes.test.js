@@ -1,5 +1,5 @@
-// The API's own indexes (validator migrations 002 to 004) in the generic
-// plans of the queries they exist for, on a production-sized dataset.
+// The API's own indexes (validator migrations 002 to 004) in the plans of the
+// queries they exist for, on a production-sized dataset.
 import { readFileSync } from "node:fs";
 import test, { after } from "node:test";
 import { assertPlan, createPlanDatabase } from "../../pglite/plans.js";
@@ -55,6 +55,25 @@ for (const [endpoint, filters] of Object.entries(cases)) {
   for (const [params, ...indexes] of filters) {
     test(`${endpoint} ${JSON.stringify(params)} uses ${indexes.join(", ")}`, async () => {
       await assertPlan(db, source(endpoint), params, { indexes, seqScan: false });
+    });
+  }
+}
+
+// HappyView plans each prepared statement for its values (a custom plan) for the
+// first executions. Follower lookups of a popular account and project stay indexed.
+const popularProject = "at://did:web:star.invalid/org.hypercerts.claim.activity/1";
+const customCases = {
+  listActorFollowers: [[{ actor: followed }, "hc_follow_subject"]],
+  listEntityFollowers: [[{ entity: popularProject }, "hc_entity_follow_subject_uri"]],
+  getFollowerCounts: [
+    [{ subjects: [followed, popularProject] }, "hc_follow_subject", "hc_entity_follow_subject_uri"],
+  ],
+};
+
+for (const [endpoint, filters] of Object.entries(customCases)) {
+  for (const [params, ...indexes] of filters) {
+    test(`${endpoint} ${JSON.stringify(params)} custom plan uses ${indexes.join(", ")}`, async () => {
+      await assertPlan(db, source(endpoint), params, { indexes, seqScan: false, generic: false });
     });
   }
 }
