@@ -953,7 +953,7 @@ test("actor lookups reject invalid query occurrences before querying the index",
       "getActor",
       [
         {},
-        { actor: "example.com" },
+        { actor: "bad..example" },
         { actor: invalidDid },
         { actor: [actor, actor] },
         { actor, extra: "x" },
@@ -993,6 +993,63 @@ test("actor lookups propagate sidecar and primary location query failures", () =
       expectError: "ActorQueryFailed:",
     });
   }
+});
+
+test("getActor resolves a handle once and loads the resolved DID's indexed sidecars", () => {
+  runLua({
+    endpoint: "getActor",
+    params: { actor: "ACTOR.Example" },
+    resolverOrigin: `${resolverUrl}/`,
+    httpReplies: [miniDoc(actor, "Actor.Example")],
+    expectedHttpCalls: 1,
+    tables: {
+      profiles: [profileRow(actor, "profile", { displayName: "Forest Commons" })],
+      organizations: [organizationRow(actor, "org", {})],
+    },
+    assertions: `
+assert(httpCalls[1] == '${resolverUrl}/xrpc/blue.microcosm.identity.resolveMiniDoc?identifier=actor.example')
+assert(result.actor.did == '${actor}' and result.actor.handle == 'actor.example')
+assert(result.actor.profile.record.displayName == 'Forest Commons')
+assert(result.actor.organization.did == '${actor}')
+`,
+  });
+});
+
+test("getActor returns a resolved account even without an indexed profile", () => {
+  runLua({
+    endpoint: "getActor",
+    params: { actor: "actor.example" },
+    httpReplies: [miniDoc(actor, "actor.example")],
+    expectedHttpCalls: 1,
+    assertions: `
+assert(result.actor.did == '${actor}' and result.actor.handle == 'actor.example')
+assert(result.actor.profile == NULL and result.actor.organization == NULL and result.actor.location == NULL)
+`,
+  });
+});
+
+test("getActor rejects unresolved or mismatched handles before querying the index", () => {
+  for (const reply of [
+    { throws: true },
+    { status: 404, body: "{}" },
+    miniDoc("not-a-did", "actor.example"),
+    miniDoc(actor, "another.example"),
+    miniDoc(actor, null),
+  ]) {
+    runLua({
+      endpoint: "getActor",
+      params: { actor: "actor.example" },
+      httpReplies: [reply],
+      expectedHttpCalls: 1,
+      expectError: "HandleResolutionFailed:",
+    });
+  }
+  runLua({
+    endpoint: "getActor",
+    params: { actor: "actor.example" },
+    resolverOrigin: "http://resolver.example",
+    expectError: "HandleResolverConfigError:",
+  });
 });
 
 test("getActor projects a matching Slingshot handle using the encoded DID, defaulting to Slingshot when no origin is set", () => {

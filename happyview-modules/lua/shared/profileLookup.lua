@@ -1,11 +1,3 @@
-local function fail_resolution()
-  error("HandleResolutionFailed: handle could not be resolved", 0)
-end
-
-local function fail_resolver_config()
-  error("HandleResolverConfigError: HYPERCERTS_HANDLE_RESOLVER_URL must be an HTTPS resolver base URL with no credentials, path, query, or fragment; fix or remove this HappyView script variable (unset uses the default resolver)", 0)
-end
-
 local function resolve_handle(handle)
   local base = resolver_base_url()
   if not base then fail_resolver_config() end
@@ -16,19 +8,8 @@ local function resolve_handle(handle)
 end
 
 local function get_profile()
-  keys_only(params, { actor = true })
-  local actor = scalar(params, "actor")
-  if not actor then invalid("actor must be a DID or handle") end
-
-  local did
-  if actor:sub(1, 4) == "did:" then
-    if not valid_did(actor) then invalid("actor must be a valid DID or handle") end
-    did = actor
-  else
-    local handle = actor:lower()
-    if not valid_handle(handle) then invalid("actor must be a valid DID or handle") end
-    did = resolve_handle(handle)
-  end
+  local did, handle = actor_identifier()
+  if handle then did = resolve_handle(handle) end
 
   local rows = query(
     "SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record FROM " .. visible_records() .. " WHERE collection = " .. collection_literal(PROFILE) .. " AND did = $1 AND rkey = 'self' LIMIT 1",

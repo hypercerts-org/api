@@ -51,7 +51,7 @@ Set `limit` to the batch size or follow `cursor` with the same filters. Split ba
 
 ### Batch actor views by DID
 
-`app.certified.actor.getActors` takes 1–100 DIDs as repeated, unbracketed `actors` parameters (for example, `actors=did%3Aweb%3Aa.example&actors=did%3Aweb%3Ab.example`). It returns `{ actors }` in that order, including duplicates and DIDs without indexed sidecars. Use `getActor` with one `actor` parameter for a single `{ actor }` response. `getActors` never looks up handles, so its views omit `handle`; `getActor` makes one best-effort lookup.
+`app.certified.actor.getActors` takes 1–100 DIDs as repeated, unbracketed `actors` parameters (for example, `actors=did%3Aweb%3Aa.example&actors=did%3Aweb%3Ab.example`). It returns `{ actors }` in that order, including duplicates and DIDs without indexed sidecars. Use `getActor` with a single DID or handle (for example, `actor=alice.example`) for a single `{ actor }` response. `getActors` never looks up handles, so its views omit `handle`; `getActor` makes one lookup.
 
 ### Batch an actor's reactions for known subjects
 

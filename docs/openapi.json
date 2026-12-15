@@ -59,16 +59,16 @@
         "tags": [
           "app.certified.actor"
         ],
-        "description": "Projects one actor's indexed profile, organization and primary location by DID. Makes one best-effort handle lookup against the configured resolver; the handle is omitted when it fails. An empty projection is not proof that an account exists. Authentication is not required.",
+        "description": "Projects one actor's indexed profile, organization and primary location by DID or handle. Uses one resolveMiniDoc lookup on the configured resolver (default Slingshot). Handle input requires successful resolution. For DID input, the handle is omitted if lookup fails. An empty projection is not proof that an account exists. Authentication is not required.",
         "parameters": [
           {
             "name": "actor",
             "in": "query",
             "required": true,
-            "description": "DID of the actor to look up. Handles are not accepted.",
+            "description": "DID or handle of the actor to look up.",
             "schema": {
               "type": "string",
-              "format": "did"
+              "format": "at-identifier"
             }
           }
         ],
@@ -92,7 +92,15 @@
         "x-lexicon-errors": [
           {
             "name": "InvalidRequest",
-            "description": "An actor DID or query parameter is invalid."
+            "description": "The actor is not a valid DID or handle, or an unsupported parameter was supplied."
+          },
+          {
+            "name": "HandleResolverConfigError",
+            "description": "HYPERCERTS_HANDLE_RESOLVER_URL is set but is not a valid HTTPS origin."
+          },
+          {
+            "name": "HandleResolutionFailed",
+            "description": "The resolver did not return a valid DID and matching handle."
           },
           {
             "name": "ActorQueryFailed",
@@ -6461,7 +6469,7 @@
             "anyOf": [
               {
                 "type": "string",
-                "description": "Resolved handle, populated only by getActor when a best-effort lookup succeeds. Omitted by every other endpoint; null is accepted for older responses.",
+                "description": "Resolved handle, populated only by getActor when resolution succeeds. Omitted by every other endpoint; null is accepted for older responses.",
                 "format": "handle"
               },
               {
