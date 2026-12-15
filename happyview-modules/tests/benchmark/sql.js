@@ -202,6 +202,30 @@ function countedPage(name, baseParams, expected) {
   };
 }
 
+// searchActors is new (TECH-908), so each case runs against what a client
+// sends today for the same accounts: searchProfiles and searchOrganizations on
+// the base, with the same parameters. The check counts the accounts (lookahead
+// included) or the total; the base's rows differ, since it also matches
+// profile descriptions and returns one row per record.
+async function compareActorSearch(cases) {
+  const endpoints = ["searchProfiles", "searchOrganizations"];
+  // The fake db's count sentinel, for counted queries only.
+  const rows = (params) => (params.includeTotal ? [{ total_count: 0 }] : []);
+  const sources = endpoints.map((endpoint) =>
+    runQuiet("git", ["show", `${base}:happyview-modules/lua/endpoints/${endpoint}.lua`]),
+  );
+  const source = readFileSync("happyview-modules/lua/endpoints/searchActors.lua", "utf8");
+  await Array.fromAsync(cases, async ({ name, params, expected }) => {
+    const before = sources.map((each) => queries(each, [{ name, params, rows: rows(params) }])[0]);
+    const [after] = queries(source, [{ name, params, rows: rows(params) }]);
+    await measure(`searchActors ${name}`, [before, [after]], (found) => {
+      if (params.includeTotal) assert.equal(String(found[0].total_count), String(expected));
+      else assert.equal(found.length, expected);
+      assert.equal(new Set(found.map(({ uri }) => uri)).size, found.length);
+    });
+  });
+}
+
 async function compareFollowing() {
   await load(new URL("./following.sql", import.meta.url));
   const actor = "did:web:follower.invalid";
@@ -453,6 +477,30 @@ try {
     ...nameSearches("organization", { selective: 15, description: 4 }),
     personal(0),
     ...countedSearches("organization", { broad: 988, short: 4 }),
+  ]);
+  // Names in actors.sql: "Wetland" in 10 profile and 10 legal names, "Person"
+  // in 10,000 personal profiles, "Gardener" in 3,333 and "Organization" in 988
+  // legal names; "we" and "ga" are too short for the trigram indexes.
+  const hundredActors = Array.from({ length: 100 }, (_, i) => `did:web:actor${i * 10 + 7}.invalid`);
+  await compareActorSearch([
+    { name: "blank", params: { search: "" }, expected: 26 },
+    { name: "rare", params: { search: "wetland" }, expected: 20 },
+    { name: "rare by relevance", params: { search: "wetland", sortBy: "relevance" }, expected: 20 },
+    { name: "common", params: { search: "person" }, expected: 26 },
+    { name: "common + total", params: { search: "person", includeTotal: true }, expected: 10000 },
+    {
+      name: "common + total by relevance",
+      params: { search: "gardener", sortBy: "relevance", includeTotal: true },
+      expected: 3333,
+    },
+    { name: "short rare", params: { search: "we" }, expected: 20 },
+    { name: "short common + total", params: { search: "ga", includeTotal: true }, expected: 4321 },
+    { name: "miss + total", params: { search: "absent", includeTotal: true }, expected: 0 },
+    {
+      name: "100 actors + total",
+      params: { search: "wetland", actors: hundredActors, includeTotal: true },
+      expected: 5,
+    },
   ]);
   await load(new URL("./records.sql", import.meta.url));
   for (const [endpoint, filters] of Object.entries(recordFilters)) {

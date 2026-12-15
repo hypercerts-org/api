@@ -466,3 +466,57 @@ for (const generic of [true, false]) {
     assert.ok(used.includes("happyview_records_did_collection_idx"), JSON.stringify(plan, null, 1));
   });
 }
+
+// searchActors (TECH-908) finds accounts by profile displayName through
+// hc_profile_search_trgm and by organization legalName through
+// hc_organization_search_trgm, merges the two by DID, then reads each account's
+// two records through (did, collection). A common term (10,000 personal
+// profiles), a rare one (10 profiles and 10 organizations), a miss, both sort
+// modes, a later page and 100 actors, with and without a total.
+const actorTrigrams = [
+  "hc_profile_search_trgm",
+  "hc_organization_search_trgm",
+  "happyview_records_did_collection_idx",
+];
+const hundredActors = Array.from({ length: 100 }, (_, i) => `did:web:actor${i + 1}.invalid`);
+const actorCursor = (ranked) =>
+  hexCursor({
+    v: ranked ? 2 : 1,
+    ...(ranked && { s: "relevance", r: 4 }),
+    d: "desc",
+    t: "2025-01-01T00:00:00.000000Z",
+    u: "did:web:actor500.invalid",
+  });
+const actorSearches = [
+  [{ search: "person" }, true],
+  [{ search: "person", includeTotal: true }, true],
+  [{ search: "person", sortBy: "relevance", includeTotal: true }, true],
+  [{ search: "wetland" }, true],
+  [{ search: "wetland", sortBy: "relevance" }, true],
+  [{ search: "wetland", includeTotal: true, cursor: actorCursor(false) }, true],
+  [{ search: "wetland", sortBy: "relevance", includeTotal: true, cursor: actorCursor(true) }, true],
+  [{ search: "zqxjv", includeTotal: true }, true],
+  [{ search: "wetland", actors: hundredActors, includeTotal: true }, true],
+  [{ search: "person" }, false],
+  [{ search: "wetland", sortBy: "relevance" }, false],
+];
+for (const [params, generic] of actorSearches) {
+  const label = describe({ ...params, ...(params.cursor && { cursor: "later page" }) });
+  test(`searchActors ${label} ${generic ? "" : "custom plan "}uses both name indexes and parses once`, async () => {
+    await assertPlan(db, source("searchActors"), params, {
+      indexes: actorTrigrams,
+      seqScan: false,
+      parsesOnce: true,
+      generic,
+    });
+  });
+}
+// Without a term, 100 actors read only their own records.
+test("searchActors for 100 actors without a term uses (did, collection) and parses once", async () => {
+  await assertPlan(
+    db,
+    source("searchActors"),
+    { search: "", actors: hundredActors, includeTotal: true },
+    { indexes: ["happyview_records_did_collection_idx"], seqScan: false, parsesOnce: true },
+  );
+});

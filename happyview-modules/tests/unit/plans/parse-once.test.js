@@ -40,6 +40,7 @@ const lists = {
   searchBadgeDefinitions: { search: "" },
   searchActivities: { search: "" },
   searchCollections: { search: "" },
+  searchActors: { search: "" },
   listActorFollowing: { actor },
   listActorFollowers: { actor },
   listEntityFollowing: { actor },
@@ -64,6 +65,7 @@ for (const endpoint of [
   "searchBadgeDefinitions",
   "searchActivities",
   "searchCollections",
+  "searchActors",
 ]) {
   test(`${endpoint} for a short term parses each record once`, async () => {
     await assertPlan(db, source(endpoint), { search: "ke" }, { parsesOnce: true });
