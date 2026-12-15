@@ -76,7 +76,7 @@ Six endpoints search by text: `searchActivities`, `searchCollections`, `searchBa
 
 Parse the term with `parse_search_term` and `sortBy` with `parse_search_sort`, both in [`searchRelevance.lua`](happyview-modules/lua/shared/searchRelevance.lua). Build the condition with `text_search_matcher` in [`textSearch.lua`](happyview-modules/lua/shared/textSearch.lua), the rank with `search_rank_for`, and the page and total with `query_record_page` in [`recordListPage.lua`](happyview-modules/lua/shared/recordListPage.lua), which counts ranked pages too. Describe `search`, `sortBy`, `sortDirection`, `cursor`, `includeTotal` and `totalCount` with the same wording as the other searches.
 
-Some rules are deliberately left to separate issues: handle search (TECH-896 was canceled, and no issue tracks it now), accent folding, and matching every word of a multi-word term rather than one phrase (TECH-982). Until then, a client that wants all-words matching splits the term itself. Each search's query Lexicon states these known gaps where they matter for its fields:
+Some rules are deliberately left to separate issues: handle search (TECH-896 was canceled, and no issue tracks it now), accent folding, and matching every word of a multi-word term rather than one phrase (TECH-982). Until then, a client that wants all-words matching splits the term itself. Every search shares these known gaps; the `searchActors` query Lexicon states them (TECH-908), the older search Lexicons do not yet:
 
 - No accent folding: `atolye` does not find `Atölye`.
 - Lowercasing follows the database, not the language: `KADIN` does not find `Kadın` (Turkish dotless i).
