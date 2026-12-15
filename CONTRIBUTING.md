@@ -15,7 +15,7 @@ pnpm build
 
 `pnpm check` also typechecks and unit-tests `packages/record-validator`. Its PostgreSQL integration test is `pnpm test:record-validator`: it needs Docker and the pinned PostgreSQL image pulled or cached (override with `RECORD_VALIDATOR_TEST_POSTGRES_IMAGE`), but no `psql` or HappyView image. See [packages/record-validator/README.md](packages/record-validator/README.md).
 
-The list-endpoint golden (`happyview-modules/tests/unit/list-golden/`) pins the SQL, binds and outcomes of every cursor-taking query. It reads the _generated_ Lua bundles, not `lua/shared` or `lua/src`, so run `pnpm --filter @hypercerts-org/happyview-modules run build:lua` after editing those before running `pnpm test:unit`. After an intended behavior change, rebuild, then regenerate with `UPDATE_GOLDEN=1 pnpm test:unit` and review the diff.
+The list cases (`happyview-modules/tests/unit/list-cases/`) check properties of every cursor-taking query, such as bound URIs and unchanged queries when `includeTotal` is off. They read the _generated_ Lua bundles, not `lua/shared` or `lua/src`, so run `pnpm --filter @hypercerts-org/happyview-modules run build:lua` after editing those before running `pnpm test:unit`. [Response parity](#checks) runs the same cases on the base and the working tree.
 
 ## Standard record lists
 
@@ -38,7 +38,7 @@ Keep existing contracts compatible when adding filters. `listEvmLinks` uses `act
 
 Use the [shared Lua helpers](happyview-modules/lua/shared/) for parsing, visibility and pagination. See [listRights](happyview-modules/lua/src/listRights.lua) for a simple example. Apply filters before pagination and hydrate only the returned page.
 
-Check that a full cursor walk on fixed fixtures agrees with `totalCount`. Cover tied timestamps in both directions, duplicate inputs, hidden and missing records, combined filters, and empty and past-end pages. Verify that omitting new parameters preserves existing results. Run the [local SQL benchmark](#local-sql-benchmark) against the immediate PR base. Compare ordinary and filtered pages with and without totals; for URI batches compare with equivalent individual lookups. Report ordered-row checks, [query plans](#query-plans) and before/after local SQL medians in the PR.
+Check that a full cursor walk on fixed fixtures agrees with `totalCount`. Cover tied timestamps in both directions, duplicate inputs, hidden and missing records, combined filters, and empty and past-end pages. Verify that omitting new parameters preserves existing results. Run [`pnpm snapshot:compare --fixtures`](#comparing-with-real-data) against the immediate PR base; it pages each list with and without filters and totals. Report ordered-row checks, [query plans](#query-plans) and before/after medians in the PR.
 
 ## Relationship lists
 
@@ -52,7 +52,7 @@ Eight lists return relationships rather than records: `getLikes`, `getReposts`, 
 | `limit`         | Accept 1–100 (default 25), as for standard record lists.                                                                                                                                                                                                                                                                                                     |
 | `includeTotal`  | Accept it everywhere. The total is the exact number of relationships before cursor and limit, also on an empty page. On a subject's list it equals that subject's `getFollowerCounts` or `getReactionCounts` count.                                                                                                                                          |
 
-Totals keep their existing contracts. `getLikes` and `getReposts` always return `likeCount` and `repostCount`, and `listActorFollowers`, `listActorFollowing` and `listEntityFollowers` always return `totalCount`; they accept `includeTotal` so clients can send the same parameters to every list, and return the same response for `true`, `false` or no value. `getActorLikes`, `getActorReposts` and `listEntityFollowing` count only with `includeTotal=true`, like standard record lists. A new relationship list counts on request. The deduplicating query already ranks every matching relationship before the page, so a total costs little more than the page; measure it with the [local SQL benchmark](#local-sql-benchmark).
+Totals keep their existing contracts. `getLikes` and `getReposts` always return `likeCount` and `repostCount`, and `listActorFollowers`, `listActorFollowing` and `listEntityFollowers` always return `totalCount`; they accept `includeTotal` so clients can send the same parameters to every list, and return the same response for `true`, `false` or no value. `getActorLikes`, `getActorReposts` and `listEntityFollowing` count only with `includeTotal=true`, like standard record lists. A new relationship list counts on request. The deduplicating query already ranks every matching relationship before the page, so a total costs little more than the page; measure it with [`pnpm snapshot:compare`](#comparing-with-real-data).
 
 Relationship lists take one subject or publisher, not `uris` or `authors` batches. For many subjects, use the count and lookup endpoints (`getFollowerCounts`, `getReactionCounts`, `getFollows`, `getEntityFollows`, `getActorReactions`). Build pages with the shared helpers: `keyset_after_sql` and `next_page_cursor` in `listCursor.lua` for the cursor, `parse_include_total` and `counted_page_rows` in `includeTotal.lua` for the total, which rejects a count beyond 2^53 − 1.
 
@@ -83,7 +83,7 @@ Some rules are deliberately left to separate issues: handle search (TECH-896 was
 - In the query string, `+` is a literal plus, not a space; send spaces as `%20` (TECH-982).
 - Handles are not searched.
 
-Check that a full cursor walk agrees with `totalCount` in both sort modes and both directions, for an indexed term, a short term, a blank term and a miss ([`search-relevance.test.js`](happyview-modules/tests/unit/tooling/search-relevance.test.js)). Check the generic plans of counted searches, and run the [local SQL benchmark](#local-sql-benchmark) for a broad and a short term with and without a total.
+Check that a full cursor walk agrees with `totalCount` in both sort modes and both directions, for an indexed term, a short term, a blank term and a miss ([`search-relevance.test.js`](happyview-modules/tests/unit/tooling/search-relevance.test.js)). Check the generic plans of counted searches, and compare timings with [`pnpm snapshot:compare`](#comparing-with-real-data), which searches common, rare and two-letter terms with and without a total.
 
 ### Account search
 
@@ -111,17 +111,52 @@ Parse `actor` with `actor_identifier` in [`identityResolver.lua`](happyview-modu
 
 For new queries and changes to filtering, joins, ordering or pagination, update the [query audit](happyview-modules/query-paths.md). Provide an index-backed path for selective lookups, added as a new migration in `packages/record-validator/migrations`. A bounded page should not require work proportional to the whole collection without a documented reason. Check `EXPLAIN (ANALYZE, BUFFERS)` on realistic data, including common and rare values, misses, later pages and optional totals. Check generic prepared plans too: a bound collection name can make a partial index ineligible. Write the handler's fixed collection names with `collection_literal()` from `happyview-modules/lua/shared/collectionLiteral.lua`, never as bind parameters, so a partial index on the collection stays usable. Interpolate only handler constants; keep request data bound. Read records through `parsed_records()` from `happyview-modules/lua/shared/parsedRecords.lua`, which parses each record's JSON once: keep the filters inside it, on the stored row, and read sort keys, ranks and later conditions from the parsed `record` (see [Parsing each record once](happyview-modules/query-paths.md#parsing-each-record-once)). Small-table sequential scans are fine; look at rows visited and buffers, not just the scan name.
 
-## Change gates
+## Checks
 
-Three local checks for query changes. Each runs the generated Lua handlers on PGlite (in-process PostgreSQL 17) with HappyView's tables and every record validator migration, so build the bundles first (`pnpm --filter @hypercerts-org/happyview-modules run build:lua`). They need Lua 5.4, not Docker. Use trusted Git refs only: the gates run the base's Lua locally.
+| Check                      | Command                      | Runs                                                         | Answers                                                                                    |
+| -------------------------- | ---------------------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------ |
+| Lint, types and unit tests | `pnpm check`                 | CI, every PR                                                 | Does each handler, helper and tool behave as its tests say? Includes the query plan tests. |
+| HTTP suites                | `pnpm test:http`             | CI, every PR                                                 | Do the handlers work inside a real HappyView with PostgreSQL?                              |
+| Record validator           | `pnpm test:record-validator` | CI, every PR                                                 | Do validation and migrations work on PostgreSQL?                                           |
+| Response parity            | `pnpm parity --base <ref>`   | CI, every PR, against the PR's base                          | Does every response stay the same, except the differences the PR lists?                    |
+| Comparing with real data   | `pnpm snapshot:compare`      | By hand, for query or migration changes and before a release | Same responses on real data, and how long the queries take.                                |
 
-- **Response parity:** `pnpm parity --base <ref>` (default `HEAD`; use the immediate base of a stacked PR). It seeds the HTTP suites' fixtures, including hidden records and malformed dates, and serves them through a local stand-in for HappyView's XRPC queries. It runs the HTTP suites against it, then walks up to three pages of every list without required parameters, in both directions and with totals. Each request runs on the base's handlers and the working tree's, and any difference in result or error fails with a diff (`+` working tree, `-` base). It also fails if no request reaches a manifest query. It takes about two minutes. The stand-in decodes parameters and converts `db.raw` rows as HappyView does, and the HTTP suites pass against it.
-- **Query plans:** `happyview-modules/tests/unit/plans/`, part of `pnpm test:unit`. `createPlanDatabase()` in `tests/pglite/plans.js` seeds about 80,000 records in 24 collections. `assertPlan(db, source, params, { indexes, seqScan: false, parsesOnce: true })` checks the generic plan (`plan_cache_mode=force_generic_plan`) of a handler's query: the indexes it must use, no sequential scan of `happyview_records`, and at most one `record::jsonb` cast per row in any plan node. Pass `generic: false` for a custom plan and `call` for a later query of the handler. `indexes.test.js` covers the indexes from migrations 002 to 011, the relationship lists with `includeTotal` (an actor's likes and reposts on a first and later page and for a miss, and the lists that always count), the five searches with `includeTotal` (an indexed term in both sort modes, on a first and later page, and a miss), `searchActors` on both name indexes (a broad and a rare term in both sort modes, a later page, a miss and 100 actors, also under custom plans), every query of `getProfile` and `getOrganization` through `(did, collection)` for an indexed account and a miss, and the follower, reaction, evaluation, acknowledgement, attachment and measurement subject indexes, the collection items and tags indexes, the evaluation evaluators index and the activity contributor indexes under custom plans too. It checks the evaluation, acknowledgement, attachment and measurement subject indexes, the collection items and tags indexes, the evaluation evaluators index and the activity contributor indexes on a database of their own (`tests/pglite/context-subjects.sql`, `tests/pglite/context-subject-arrays.sql`, `tests/pglite/collection-items-tags.sql` and `tests/pglite/activity-contributors.sql`), so their rows do not shift the statistics behind the other plans. `literal-collections.test.js` adds a partial probe index per collection and checks that generic plans of the list and lookup queries use it. `parse-once.test.js` checks that every list's default query, and every search for a term too short for the trigram indexes, with and without a total in both sort modes, parses each record once.
-- **SQL timings:** `pnpm bench:sql <ref> [--explain]`, below.
+Parity, the plan tests and `snapshot:compare` run the generated Lua handlers on PGlite (in-process PostgreSQL 17) with HappyView's tables and every record validator migration, so build the bundles first (`pnpm --filter @hypercerts-org/happyview-modules run build:lua`). They need Lua 5.4, not Docker. Use trusted Git refs only: they run the base's Lua locally.
+
+**Response parity.** `pnpm parity --base <ref>` (default `HEAD`; use the immediate base of a stacked PR) seeds the HTTP suites' fixtures, including hidden records and malformed dates, on one database. Each request below runs on the base's handlers and the working tree's:
+
+- every request the HTTP suites make, served by a local stand-in for HappyView's XRPC queries that decodes parameters and converts `db.raw` rows as HappyView does;
+- up to three pages of every list without required parameters, in both directions and with totals;
+- the list cases in `tests/unit/list-cases/fixtures.js` (limits, malformed and oversized cursors, cursor dates, every filter, repeated and odd parameter shapes), once on the seeded data and once on the rows each case supplies, such as negative counts, which a database would not return.
+
+Any difference in result or error fails the run with a diff (`+` working tree, `-` base). A request using a parameter that is new in the working tree is not compared. The run also fails if no request reaches a manifest query. It takes under a minute.
+
+When a change is meant to change responses, list it in `happyview-modules/tests/parity/expected-differences.json`:
+
+```json
+[
+  {
+    "endpoint": "app.certified.actor.getProfile",
+    "request": "actor=",
+    "reason": "TECH-1063: accepts handles"
+  }
+]
+```
+
+`request` is optional text the request must contain (its query string or `[case name]`); without it, every difference in that endpoint is accepted. Each entry needs a reason, and review checks it like code. Parity warns about an entry that matches nothing; remove it then, usually in the next PR.
+
+**Query plans.** `happyview-modules/tests/unit/plans/`, part of `pnpm test:unit`. `createPlanDatabase()` in `tests/pglite/plans.js` seeds about 80,000 records in 24 collections. `assertPlan(db, source, params, { indexes, seqScan: false, parsesOnce: true })` checks the generic plan (`plan_cache_mode=force_generic_plan`) of a handler's query: the indexes it must use, no sequential scan of `happyview_records`, and at most one `record::jsonb` cast per row in any plan node. Pass `generic: false` for a custom plan and `call` for a later query of the handler. `indexes.test.js` covers the indexes from migrations 002 to 011, the relationship lists with `includeTotal` (an actor's likes and reposts on a first and later page and for a miss, and the lists that always count), the five searches with `includeTotal` (an indexed term in both sort modes, on a first and later page, and a miss), `searchActors` on both name indexes (a broad and a rare term in both sort modes, a later page, a miss and 100 actors, also under custom plans), every query of `getProfile` and `getOrganization` through `(did, collection)` for an indexed account and a miss, and the follower, reaction, evaluation, acknowledgement, attachment and measurement subject indexes, the collection items and tags indexes, the evaluation evaluators index and the activity contributor indexes under custom plans too. It checks the evaluation, acknowledgement, attachment and measurement subject indexes, the collection items and tags indexes, the evaluation evaluators index and the activity contributor indexes on a database of their own (`tests/pglite/context-subjects.sql`, `tests/pglite/context-subject-arrays.sql`, `tests/pglite/collection-items-tags.sql` and `tests/pglite/activity-contributors.sql`), so their rows do not shift the statistics behind the other plans. `literal-collections.test.js` adds a partial probe index per collection and checks that generic plans of the list and lookup queries use it. `parse-once.test.js` checks that every list's default query, and every search for a term too short for the trigram indexes, with and without a total in both sort modes, parses each record once.
 
 ## Comparing with real data
 
-The gates above run on fixtures. Before a release, compare the deployed code with the new code on a snapshot of a real database:
+The checks above run on fixtures. For a change to queries or migrations, and before a release, compare the base with the new code on more data. Without access to a database, use the plan tests' 80,000 seeded records:
+
+```sh
+pnpm --filter @hypercerts-org/happyview-modules run build:lua
+pnpm snapshot:compare --fixtures --base origin/main   # or the immediate base of a stacked PR
+```
+
+With read access to a database, compare on a snapshot of it:
 
 ```sh
 # 1. Copy the tables the API reads (records, references, validation results) into CSV files.
@@ -133,7 +168,7 @@ pnpm --filter @hypercerts-org/happyview-modules run build:lua
 pnpm snapshot:compare --snapshot snapshots/production --base origin/production --out snapshot-report
 ```
 
-`snapshot:export` reads all tables in one read-only, repeatable-read transaction. `snapshot:compare` loads the snapshot into two PGlite databases, one with the base ref's record validator migrations and one with the working tree's, so new indexes are built on the real rows and measured against their absence. For every query endpoint both sides declare, it builds requests from the Lexicon and from values in the snapshot:
+`snapshot:export` reads all tables in one read-only, repeatable-read transaction. `snapshot:compare` loads the snapshot into two PGlite databases, one with the base ref's record validator migrations and one with the working tree's, so new indexes are built on the real rows and measured against their absence. With `--fixtures`, both databases load the plan tests' records instead. For every query endpoint both sides declare, it builds requests from the Lexicon and from values in the data:
 - the required parameters filled in;
 - one parameter varied at a time, with popular and sampled DIDs, record URIs and referenced URIs, and 1, 25 and 100 values for arrays;
 - every enum value and boolean;
@@ -149,28 +184,6 @@ The report goes to `snapshot-report/`:
 - `results.json`: every request.
 
 The command exits with status 1 when a response differs. Check each difference against the changes the release intends. Times are PGlite times: compare the two sides with each other, not with production. `--only <nsid,...>` limits the run to some endpoints. `snapshots/` and `snapshot-report/` are ignored by Git; delete a snapshot when you are done with it.
-
-## Local SQL benchmark
-
-Run from the root with the dependencies and Lua above. No Docker or live credentials needed.
-
-```sh
-pnpm --filter @hypercerts-org/happyview-modules run build:lua
-pnpm bench:sql                         # HEAD vs working tree
-pnpm bench:sql origin/main --explain   # or use the immediate base of a stacked PR
-```
-
-`happyview-modules/tests/benchmark/sql.js` uses the golden harness to capture the primary SQL and binds from each generated Lua bundle. It runs each side on an in-memory PGlite database with that side's record validator migrations, so a new index is measured against its absence; when the migrations match, both sides share one database. It checks the rows, then alternates execution order for ten samples each. `--explain` adds both plans. Use trusted Git refs only: the harness runs their Lua locally.
-
-`listEntityFollowing` uses 1,000 subjects with duplicates, malformed and hidden records, and missing targets. Type-filtered cases check expected follow URIs and totals independently against fixed fixtures. Their timing baseline is an unfiltered page, since the base predates `collectionTypes`.
-
-The cases search 2,000 activities and 2,000 collections by title, missing text, inline description, a two-letter substring, a common word and literal wildcard characters. The database also gets the [search index](happyview-modules/query-paths.md#search-index) from the validator's migration 003, as production does. Look for `hc_record_search_trgm` in selective plans and the default scan for the two-letter term. `searchProfiles`, `searchOrganizations` and `searchBadgeDefinitions` search the names and descriptions `actors.sql` and `records.sql` give the profiles, organizations and badge definitions, with the same kinds of terms, a miss and a selective relevance page; look for the indexes from migration 006. All five searches also count a broad term and a two-letter term, in both sort modes, against the same page without a count on the base. `searchActors`, new in TECH-908, runs each case against `searchProfiles` plus `searchOrganizations` with the same parameters on the base, the two calls it replaces, and checks the number of accounts.
-
-The list cases measure 12,000 profiles (10,000 of them personal profiles without an organization), 1,000 organizations, 2,000 activities and collections, and 500 records each for 15 other collections. Each list also has a `default` page (25 rows) and a `default + total` page with the same parameters on both sides. `relationships.sql` adds 2,000 account follows, entity follows, likes and reposts published by one account and 2,000 of each received by another, with repeated relationships, legacy project follows and HappyView's reference rows, for the follow, follower, like, repost and recent-follow lists and follower counts, with popular, single and missing subjects for the follower, like and repost lists, an actor's likes and reposts with a total on a first and later page, for a single reaction and for a miss, and `includeTotal=true` on the lists that always count. The last cases load the plan tests' 12,000 badge awards and receipts, then their 12,000 evaluations, acknowledgements, attachments and measurements for subject filters with a popular subject, a single record, 100 subjects and a miss, the same evaluations for `evaluators` with a popular evaluator, a publisher with 40 evaluations, a single one, 100 evaluators and a miss, and their 12,000 collections for `itemUris` and `tagUris` on `listCollections` and `searchCollections` with a popular item or tag, a single one, 100 values, two tags shared or not shared by any collection, and misses, and their 12,000 activities for `contributors` and `involvedActors` on `listActivities` and `searchActivities` with a popular contributor, single inline, AT-URI and linked contributors, 100 DIDs, a publisher with 40 activities and a miss. Each `total` or `filtered` case compares a page without a count on the base to the same page with `includeTotal=true` on the working tree. SQL rows include the lookahead row or a count-only row on empty pages.
-
-The `uris` cases compare 1, 10, 50 and 100 sequential primary `get` queries on the base with one filtered list query, plus hidden and missing records. The benchmark checks the returned rows in list order, including badge definitions and responses joined by the award query. With `--explain`, it prints the first individual lookup plan and the batch plan. The fixture uses the badge indexes from migration 002.
-
-To measure another handler, add a `compare` call with `{ name, params }` cases and seed the relevant records and indexes alongside `search.sql`. By default ordered rows must match. Supply `check(after, before)` for an intentional change and `baseParams` for a capability the base does not support. These medians include local SQL execution and row decoding, not HTTP, follow-up hydration or production load. Repeat a surprising result and inspect the plans before drawing conclusions.
 
 ## API reference snapshots
 
