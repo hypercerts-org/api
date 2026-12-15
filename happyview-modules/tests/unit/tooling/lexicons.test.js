@@ -145,7 +145,7 @@ if (hasModule("modules/location/manifest.json"))
   });
 
 if (hasModule("modules/organization/manifest.json"))
-  test("organization queries use the shared actor view without changing their result envelopes or errors", async () => {
+  test("organization queries use the shared actor view without changing their result envelopes", async () => {
     const { lexicons, documents } = await validatePackageLexicons();
     const byId = new Map(documents.map((document) => [document.id, document]));
     const get = byId.get("app.certified.actor.getOrganization");
@@ -163,7 +163,13 @@ if (hasModule("modules/organization/manifest.json"))
       assert.deepEqual(
         query.defs.main.errors.map(({ name }) => name),
         query === get
-          ? ["InvalidRequest", "RecordNotFound", "OrganizationQueryFailed"]
+          ? [
+              "InvalidRequest",
+              "HandleResolverConfigError",
+              "HandleResolutionFailed",
+              "RecordNotFound",
+              "OrganizationQueryFailed",
+            ]
           : ["InvalidRequest", "OrganizationQueryFailed"],
       );
     }

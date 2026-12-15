@@ -55,7 +55,10 @@
         "../../lua/shared/actorView.lua",
         "../../lua/shared/actorLocation.lua",
         "../../lua/shared/actorLookup.lua",
-        "../../lua/shared/organization.lua"
+        "../../lua/shared/organization.lua",
+        "../../lua/shared/identityResolver.lua",
+        "../../lua/shared/actorHandle.lua",
+        "../../lua/shared/actorDid.lua"
       ],
       "config": {
         "script_type": "lua",

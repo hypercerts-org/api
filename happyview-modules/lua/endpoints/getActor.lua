@@ -194,8 +194,9 @@ local function valid_handle(value)
   return labels >= 2
 end
 
--- Parses the actor parameter as a DID or a lower-cased handle. getActor and
--- getProfile share this input but resolve handles with different resolver methods.
+-- Parses the actor parameter as a DID or a lower-cased handle. getActor,
+-- getProfile and getOrganization share this input and resolve a handle with
+-- actor_mini_doc (actorHandle.lua), which checks it both ways.
 local function actor_identifier()
   keys_only(params, { actor = true })
   local actor = scalar(params, "actor")
@@ -256,8 +257,10 @@ end
 
 local MINI_DOC_PATH = "/xrpc/blue.microcosm.identity.resolveMiniDoc?identifier="
 
--- One lookup for getActor only. A DID can stand alone if resolution fails;
--- a handle needs a matching mini doc before we can query the index.
+-- One lookup that checks a handle both ways: the mini doc must name a valid
+-- DID (the input DID, if given) and claim the same handle. A DID can stand
+-- alone if resolution fails; a handle needs a matching mini doc before we can
+-- query the index.
 local function actor_mini_doc(did, handle)
   local base = resolver_base_url()
   if not base and handle then fail_resolver_config() end

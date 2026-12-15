@@ -132,6 +132,8 @@ test("actor query invalid parameters are reported as InvalidRequest", async () =
   const did = actorFixtureDids.alpine;
   for (const [endpoint, params] of [
     ["getActor", { actor: "bad..example" }],
+    ["getOrganization", { actor: "bad..example" }],
+    ["getOrganization", { actor: "did:web:example%" }],
     ["getActors", { actors: [did, "example.com"] }],
     ["getActor", { actor: [did, did] }],
     ["getActors", { actors: [did, "did:web:example%"] }],
@@ -139,6 +141,17 @@ test("actor query invalid parameters are reported as InvalidRequest", async () =
   ]) {
     const response = await fetch(contractUrl(baseUrl, `app.certified.actor.${endpoint}`, params));
     await assertDomainError(response, "InvalidRequest");
+  }
+});
+
+// A reserved .invalid handle never resolves, whether or not the resolver is
+// reachable, so the account getters that take a handle report the lookup.
+test("account getters report an unresolvable handle as HandleResolutionFailed", async () => {
+  for (const endpoint of ["getActor", "getProfile", "getOrganization"]) {
+    const response = await fetch(
+      contractUrl(baseUrl, `app.certified.actor.${endpoint}`, { actor: "nobody.invalid" }),
+    );
+    await assertDomainError(response, "HandleResolutionFailed");
   }
 });
 

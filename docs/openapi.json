@@ -170,16 +170,16 @@
         "tags": [
           "app.certified.actor"
         ],
-        "description": "Gets an actor's indexed organization sidecar, associated profile and location by DID. Authentication is not required.",
+        "description": "Gets an actor's indexed organization sidecar, associated profile and location by DID or handle. A handle costs one blue.microcosm.identity.resolveMiniDoc lookup on the configured resolver, or on https://slingshot.microcosm.blue when none is configured, which must return a valid DID together with the same handle, as for getActor and getProfile. A DID makes no resolver call. The response is the one for the resolved DID and omits handle. Authentication is not required.",
         "parameters": [
           {
             "name": "actor",
             "in": "query",
             "required": true,
-            "description": "DID of the actor to look up.",
+            "description": "DID or handle of the actor to look up.",
             "schema": {
               "type": "string",
-              "format": "did"
+              "format": "at-identifier"
             }
           }
         ],
@@ -203,11 +203,19 @@
         "x-lexicon-errors": [
           {
             "name": "InvalidRequest",
-            "description": "The actor DID is invalid or an unsupported parameter was supplied."
+            "description": "The actor is not a valid DID or handle, or an unsupported parameter was supplied."
+          },
+          {
+            "name": "HandleResolverConfigError",
+            "description": "HYPERCERTS_HANDLE_RESOLVER_URL is set but is not a valid HTTPS origin."
+          },
+          {
+            "name": "HandleResolutionFailed",
+            "description": "The resolver did not return a valid DID and matching handle."
           },
           {
             "name": "RecordNotFound",
-            "description": "No indexed organization sidecar exists for this DID."
+            "description": "No indexed organization sidecar exists for the actor's DID."
           },
           {
             "name": "OrganizationQueryFailed",
@@ -277,7 +285,7 @@
         "tags": [
           "app.certified.actor"
         ],
-        "description": "Gets an indexed Certified profile by DID or handle. Handles resolve to a DID through com.atproto.identity.resolveHandle on the configured resolver, or on https://slingshot.microcosm.blue when none is configured; no DID document is fetched for independent verification. Authentication is not required.",
+        "description": "Gets an indexed Certified profile by DID or handle. A handle costs one blue.microcosm.identity.resolveMiniDoc lookup on the configured resolver, or on https://slingshot.microcosm.blue when none is configured, which must return a valid DID together with the same handle; a handle that resolves to a DID one way only is rejected. A DID makes no resolver call. No DID document is fetched for independent verification. Authentication is not required.",
         "parameters": [
           {
             "name": "actor",
@@ -318,7 +326,7 @@
           },
           {
             "name": "HandleResolutionFailed",
-            "description": "The handle could not be resolved to a valid DID."
+            "description": "The resolver did not return a valid DID and matching handle."
           },
           {
             "name": "RecordNotFound",
