@@ -15,16 +15,16 @@ end
 -- visible contributorInformation record whose identifier is or names it.
 -- Validator migration 011 indexes both sides: hc_activity_contributors holds
 -- each activity's contributor keys (the account each inline identity names and
--- the URI of each linked record), hc_contributor_information_identifier the
--- account each identifier names. The keys overlap (&&) the DIDs plus the URIs
--- of the matching contributorInformation records, built once per query. Keep
--- both expressions identical to the indexes.
+-- the URI of each linked record) as GIN keys, hc_contributor_information_identifier
+-- the account each identifier names. The keys overlap (&&) the DIDs plus the
+-- URIs of the matching contributorInformation records, built once per query.
+-- Keep both expressions identical to the indexes.
 local function activity_contributor_match(values, dids)
   local marks = bind_values(values, dids)
   local wanted = {}
   for index, mark in ipairs(marks) do wanted[index] = mark .. "::text" end
-  return "hc_activity_contributor_keys(activity.record::jsonb->'contributors') && " ..
-    "(ARRAY[" .. table.concat(wanted, ", ") .. "] || ARRAY(SELECT ci.uri FROM " .. visible_records("ci") ..
+  return "hc_gin_keys(hc_activity_contributor_keys(activity.record::jsonb->'contributors')) && " ..
+    "hc_gin_keys(ARRAY[" .. table.concat(wanted, ", ") .. "] || ARRAY(SELECT ci.uri FROM " .. visible_records("ci") ..
     " WHERE ci.collection = " .. collection_literal(ACTIVITY_LIST_CONTRIBUTOR_INFORMATION) ..
     " AND hc_identity_account(ci.record::jsonb->>'identifier') IN (" .. table.concat(marks, ", ") .. ")))"
 end

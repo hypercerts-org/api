@@ -24,6 +24,12 @@ export function migrationSources() {
 export async function createDatabase(sources = migrationSources()) {
   const db = new PGlite({ extensions: { pg_trgm } });
   await db.exec(readFileSync(new URL("./schema.sql", import.meta.url), "utf8"));
+  await applyMigrations(db, sources);
+  return db;
+}
+
+/** Applies the given migration file contents in order, as migrate does. */
+export async function applyMigrations(db, sources) {
   // The validator's migrate applies files in order. A no-transaction file runs
   // one statement at a time; running every file that way is equivalent here.
   for (const source of sources) {
@@ -31,7 +37,6 @@ export async function createDatabase(sources = migrationSources()) {
       if (statement.trim()) await db.exec(statement); // NOSONAR: statements run in order
     }
   }
-  return db;
 }
 
 /**

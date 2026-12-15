@@ -163,13 +163,14 @@ describe("no-transaction migrations", () => {
     expect(statements.map(concurrentIndexName)).toEqual([
       undefined,
       undefined,
+      undefined,
       "hc_activity_contributors",
       "hc_contributor_information_identifier",
       undefined,
     ]);
     expect(
       statements
-        .slice(0, 2)
+        .slice(0, 3)
         .every((statement) => statement.startsWith("CREATE OR REPLACE FUNCTION")),
     ).toBe(true);
     expect(statements.at(-1)).toBe("ANALYZE happyview_records");

@@ -8,7 +8,7 @@
 -- A contributor matches a requested DID when its inline identity is that DID,
 -- when the identity is an AT-URI whose authority is that DID, or when it links
 -- a visible contributorInformation record whose identifier is, or names, that
--- DID. Containment cannot express "the authority of an AT-URI", so two small
+-- DID. Containment cannot express "the authority of an AT-URI", so small
 -- IMMUTABLE functions compute the keys each side is found by, and an index
 -- serves each side. Their bodies use only built-in functions, because index
 -- maintenance runs with a restricted search_path. Unlike the other indexes,
@@ -42,11 +42,25 @@ CREATE OR REPLACE FUNCTION hc_activity_contributor_keys(contributors jsonb) RETU
   ) AS keys(key)
 $$;
 
+-- Each value as a GIN key. A GIN key must fit in an index page, and a record
+-- may hold a contributor value of any length, so a value longer than 2048 bytes
+-- becomes 'md5:' and its MD5 digest. Every other value stays unchanged, except
+-- one that itself starts with 'md5:', so no stored value can pose as a digest.
+-- A requested DID is at most 2048 ASCII bytes and starts with did:, so it is
+-- always compared exactly; only two values both longer than that could collide.
+CREATE OR REPLACE FUNCTION hc_gin_keys(texts text[]) RETURNS text[]
+    LANGUAGE sql IMMUTABLE PARALLEL SAFE
+    AS $$
+  SELECT array_agg(CASE WHEN octet_length(value) <= 2048 AND value NOT LIKE 'md5:%'
+                        THEN value ELSE 'md5:' || md5(value) END)
+  FROM unnest(texts) AS value
+$$;
+
 -- listActivities and searchActivities contributors and involvedActors: an
 -- overlap (&&) of these keys with the requested DIDs and the URIs of the
--- contributorInformation records that name them.
+-- contributorInformation records that name them, both as GIN keys.
 CREATE INDEX CONCURRENTLY IF NOT EXISTS hc_activity_contributors
-    ON happyview_records USING gin ((hc_activity_contributor_keys(record::jsonb->'contributors')))
+    ON happyview_records USING gin ((hc_gin_keys(hc_activity_contributor_keys(record::jsonb->'contributors'))))
     WHERE collection = 'org.hypercerts.claim.activity';
 
 -- The linked-record branch: contributorInformation records whose identifier is,

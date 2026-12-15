@@ -7,9 +7,16 @@
 // identifier (or its authority) of a linked visible contributorInformation
 // record. involvedActors also matches the publisher.
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import test, { after } from "node:test";
-import { createDatabase, hideRecords, runHandler } from "../../pglite/happyview.js";
+import {
+  applyMigrations,
+  createDatabase,
+  hideRecords,
+  migrationSources,
+  runHandler,
+} from "../../pglite/happyview.js";
 
 const ACTIVITY = "org.hypercerts.claim.activity";
 const INFORMATION = "org.hypercerts.claim.contributorInformation";
@@ -99,12 +106,12 @@ const activityUri = (key, did = PUBLISHER) => `at://${did}/${ACTIVITY}/${key}`;
 const db = await createDatabase();
 after(() => db.close());
 
-async function insert(uri, did, collection, key, body, stamp) {
+async function insertInto(target, uri, did, collection, key, body, stamp) {
   const record =
     typeof body === "string"
       ? `{"$type":"${collection}","title":"${key}","createdAt":"${stamp}",${body.slice(1)}`
       : JSON.stringify({ $type: collection, title: key, createdAt: stamp, ...body });
-  await db.query("INSERT INTO happyview_records VALUES ($1, $2, $3, $4, $5, $6, $7, $8)", [
+  await target.query("INSERT INTO happyview_records VALUES ($1, $2, $3, $4, $5, $6, $7, $8)", [
     uri,
     did,
     collection,
@@ -115,6 +122,7 @@ async function insert(uri, did, collection, key, body, stamp) {
     stamp,
   ]);
 }
+const insert = (...row) => insertInto(db, ...row);
 const stampOf = (index) => new Date(Date.UTC(2026, 0, 1, 0, 0, index)).toISOString();
 for (const [index, [key, body]] of Object.entries(shapes).entries()) {
   await insert(activityUri(key), PUBLISHER, ACTIVITY, key, body, stampOf(index));
@@ -245,5 +253,74 @@ test("listActivities contributor pages and totals agree with a full walk", async
     } while (cursor);
     assert.deepEqual(walked.toSorted(), expected(filters));
     assert.equal(new Set(walked).size, walked.length);
+  }
+});
+
+test("contributor values of any length neither fail a write nor migration 011, and still match", async () => {
+  const sources = migrationSources();
+  const at = sources.findIndex((sql) => sql.includes("hc_activity_contributor_keys"));
+  const longDb = await createDatabase(sources.slice(0, at));
+  // Longer than a GIN or B-tree key may be: an inline identity, and a link to a
+  // contributorInformation record whose URI is that long. The longest valid
+  // DID, and an identity spelling the GIN key of a long link, which must not
+  // pose as that link.
+  const longIdentity = `did:web:${"a".repeat(3000)}`;
+  const longestDid = `did:web:${"b".repeat(2040)}`;
+  const longInformationUri = (key) => informationUri(`${key}${"k".repeat(3000)}`);
+  const ginKey = (value) => `md5:${createHash("md5").update(value).digest("hex")}`;
+  const addActivities = async (when, offset) => {
+    const add = (key, body, index) =>
+      insertInto(
+        longDb,
+        activityUri(`${key}${when}`),
+        PUBLISHER,
+        ACTIVITY,
+        `${key}${when}`,
+        body,
+        stampOf(offset + index),
+      );
+    await insertInto(
+      longDb,
+      longInformationUri(when),
+      OWNER,
+      INFORMATION,
+      `info${when}`,
+      { identifier: D1 },
+      stampOf(offset),
+    );
+    await add("inline", { contributors: [inline(longIdentity), inline(D1)] }, 1);
+    await add("linked", { contributors: [linked(longInformationUri(when))] }, 2);
+    await add("longest", { contributors: [inline(longestDid)] }, 3);
+    await add("posing", { contributors: [inline(ginKey(longInformationUri(when)))] }, 4);
+  };
+  try {
+    await addActivities("Before", 0);
+    await applyMigrations(longDb, sources.slice(at));
+    await addActivities("After", 10);
+    for (const [endpoint, extra] of [
+      ["listActivities", {}],
+      ["searchActivities", { search: "" }],
+    ]) {
+      const list = async (contributors) => {
+        const [{ outcome }] = await runHandler(longDb, source(endpoint), [
+          { name: endpoint, params: { contributors, ...extra, limit: 100 } },
+        ]);
+        assert.ifError(outcome.error);
+        return outcome.result.activities.map(({ uri }) => uri).toSorted();
+      };
+      assert.deepEqual(
+        await list([D1]),
+        ["inlineAfter", "inlineBefore", "linkedAfter", "linkedBefore"]
+          .map((key) => activityUri(key))
+          .toSorted(),
+      );
+      assert.deepEqual(
+        await list([longestDid]),
+        ["longestAfter", "longestBefore"].map((key) => activityUri(key)).toSorted(),
+      );
+      assert.deepEqual(await list([MISSING]), []);
+    }
+  } finally {
+    await longDb.close();
   }
 });
