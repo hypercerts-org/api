@@ -160,13 +160,6 @@
       "reason": "Stricter than valid_datetime: requires exactly six fractional digits, because acknowledgement cursors are written from to_char(...US) timestamps. Passed to decode_record_cursor as its timestamp check."
     },
     {
-      "file": "lua/shared/activityList.lua",
-      "family": "record-identifier",
-      "symbol": "at-uri-pattern",
-      "reason": "Not Lua parsing: the pattern sits inside a SQL substring(... from '^at://...') that extracts the DID authority in the database. The inline rule cannot tell SQL text from Lua code.",
-      "count": 2
-    },
-    {
       "file": "lua/shared/activityProjection.lua",
       "family": "record-view",
       "symbol": "activity_projection_record_view",

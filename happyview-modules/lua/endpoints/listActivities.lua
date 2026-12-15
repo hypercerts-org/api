@@ -754,21 +754,23 @@ local function activity_filter_values(key, format)
   end)
 end
 
+-- Matches activities with a contributor naming one of `dids`: an inline
+-- identity that is the DID or an AT-URI in its repository, or a link to a
+-- visible contributorInformation record whose identifier is or names it.
+-- Validator migration 011 indexes both sides: hc_activity_contributors holds
+-- each activity's contributor keys (the account each inline identity names and
+-- the URI of each linked record), hc_contributor_information_identifier the
+-- account each identifier names. The keys overlap (&&) the DIDs plus the URIs
+-- of the matching contributorInformation records, built once per query. Keep
+-- both expressions identical to the indexes.
 local function activity_contributor_match(values, dids)
   local marks = bind_values(values, dids)
-  local set = table.concat(marks, ", ")
-  local identity = "contributor.value->'contributorIdentity'->>'identity'"
-  local information_identifier = "ci.record::jsonb->>'identifier'"
-  return "EXISTS (SELECT 1 FROM jsonb_array_elements(" ..
-    "CASE WHEN jsonb_typeof(activity.record::jsonb->'contributors') = 'array' " ..
-    "THEN activity.record::jsonb->'contributors' ELSE '[]'::jsonb END) AS contributor(value) " ..
-    "LEFT JOIN " .. visible_records("ci") .. " ON ci.collection = " .. collection_literal(ACTIVITY_LIST_CONTRIBUTOR_INFORMATION) .. " " ..
-    "AND jsonb_typeof(contributor.value->'contributorIdentity'->'cid') = 'string' " ..
-    "AND ci.uri = (contributor.value->'contributorIdentity'->>'uri') " ..
-    "WHERE (" .. identity .. " IN (" .. set .. ") " ..
-    "OR substring(" .. identity .. " from '^at://([^/]+)/') IN (" .. set .. ") " ..
-    "OR " .. information_identifier .. " IN (" .. set .. ") " ..
-    "OR substring(" .. information_identifier .. " from '^at://([^/]+)/') IN (" .. set .. ")))"
+  local wanted = {}
+  for index, mark in ipairs(marks) do wanted[index] = mark .. "::text" end
+  return "hc_activity_contributor_keys(activity.record::jsonb->'contributors') && " ..
+    "(ARRAY[" .. table.concat(wanted, ", ") .. "] || ARRAY(SELECT ci.uri FROM " .. visible_records("ci") ..
+    " WHERE ci.collection = " .. collection_literal(ACTIVITY_LIST_CONTRIBUTOR_INFORMATION) ..
+    " AND hc_identity_account(ci.record::jsonb->>'identifier') IN (" .. table.concat(marks, ", ") .. ")))"
 end
 
 local function activity_query(authors, has_organization_record, contributors, involved_actors, uris, search, limit, cursor, direction, include_total, sort_by)
