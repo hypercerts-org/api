@@ -313,7 +313,7 @@ assert(#global.measurements == 2, "unfiltered results include every measurement,
 assert(global.measurements[2].record.subjects == nil, "subjectless record must remain in the global result")
 local global_query = db.calls[1]
 assert(global_query.sql:find("measurement.collection = '" .. MEASUREMENT .. "'", 1, true) and global_query.values[#global_query.values] == 26)
-assert(not global_query.sql:find("jsonb_array_elements", 1, true), "no subject filter should not exclude subjectless rows")
+assert(not global_query.sql:find("'subjects'", 1, true), "no subject filter should not exclude subjectless rows")
 assert(global_query.sql:find("ORDER BY sorted.sort_at DESC, measurement.uri DESC", 1, true))
 
 -- Legacy records sort by a valid createdAt, then indexed_at, then the stored row creation time.
@@ -363,11 +363,12 @@ assert(#filtered.measurements == 2)
 local filter_query = db.calls[1]
 local sql, values = filter_query.sql, filter_query.values
 assert(sql:find("measurement.did IN ($1, $2)", 1, true), "author filter must match repository owners and deduplicate OR values")
-assert(sql:find("jsonb_array_elements", 1, true), "subject filter must inspect every subjects[] entry")
-assert(sql:find("subject.value->>'uri' IN ($3, $4)", 1, true), "subject values must use OR and compare URI only")
+local subjects_match = "measurement.record::jsonb->'subjects' @> ANY (ARRAY(SELECT jsonb_build_array(jsonb_build_object('uri', wanted.value)) " ..
+  "FROM unnest(ARRAY[$3::text, $4::text]) AS wanted(value)))"
+assert(sql:find(subjects_match, 1, true), "subject values must match any subjects[] entry, use OR and compare URI only")
 assert(not sql:find("measurers", 1, true), "authors must not match named measurers")
 assert(not sql:find("->>'cid'", 1, true), "subject matching must not compare CID")
-assert(sql:find("measurement.did IN ($1, $2)", 1, true) < sql:find("jsonb_array_elements", 1, true), "distinct filters must both constrain one query")
+assert(sql:find("measurement.did IN ($1, $2)", 1, true) < sql:find(subjects_match, 1, true), "distinct filters must both constrain one query")
 assert(sql:find("measurement.collection = '" .. MEASUREMENT .. "'", 1, true) and values[1] == DID_A and values[2] == DID_B)
 assert(values[3] == SUBJECT_A and values[4] == SUBJECT_B and values[5] == 3)
 assert(sql:find("ORDER BY sorted.sort_at ASC, measurement.uri ASC", 1, true))

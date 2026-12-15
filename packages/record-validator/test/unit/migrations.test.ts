@@ -123,4 +123,16 @@ describe("no-transaction migrations", () => {
     ]);
     expect(statements.at(-1)).toBe("ANALYZE happyview_records");
   });
+
+  it("include the attachment and measurement subjects indexes, each built concurrently and repeatably", async () => {
+    const sql = await readFile(path.join(MIGRATIONS_DIR, "008_context_subject_arrays.sql"), "utf8");
+    expect(isNoTransaction(sql)).toBe(true);
+    const statements = splitStatements(sql);
+    expect(statements.map(concurrentIndexName)).toEqual([
+      "hc_attachment_subjects",
+      "hc_measurement_subjects",
+      undefined,
+    ]);
+    expect(statements.at(-1)).toBe("ANALYZE happyview_records");
+  });
 });

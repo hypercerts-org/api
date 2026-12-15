@@ -530,6 +530,44 @@ local function add_in(where, binds, column, items)
   where[#where + 1] = column .. " IN (" .. table.concat(bind_values(binds, items), ", ") .. ")"
 end
 
+-- jsonb_build_object calls nesting `value` under the fixed keys in `path`:
+-- { "a", "b" } gives jsonb_build_object('a', jsonb_build_object('b', value)).
+-- Keys come from handler code, never request input; each must be a plain name.
+local function jsonb_object_at(path, value)
+  local object = value
+  for index = #path, 1, -1 do
+    local key = path[index]
+    if type(key) ~= "string" or not key:match("^%a%w*$") then
+      error("jsonb_object_at: not a fixed key", 0)
+    end
+    object = "jsonb_build_object('" .. key .. "', " .. object .. ")"
+  end
+  return object
+end
+
+-- Adds a match for "some element of the jsonb array `array` has one of `items`
+-- (strings) at `path`" to where, binding each item: one containment
+-- (`array @> '[{path: item}]'`) per item, any of which may hold. A partial
+-- jsonb_path_ops GIN index on the array expression serves it. A value that is
+-- not an array, or an element without a string at `path`, never matches, and a
+-- record matching several items is still one row. An empty list matches nothing.
+-- The containments are built once, in an uncommon shape for a reason: written
+-- as `@> ANY (ARRAY(SELECT ...))`, `array` is parsed once per row and the
+-- planner estimates any number of items like a few. Joined with OR, each
+-- containment parses the record again, and 100 of them look like most of the
+-- collection, so plans read the whole collection 100 times over.
+local function add_array_contains_any(where, binds, array, path, items)
+  if #items == 0 then
+    where[#where + 1] = "FALSE"
+    return
+  end
+  local values = {}
+  for _, placeholder in ipairs(bind_values(binds, items)) do values[#values + 1] = placeholder .. "::text" end
+  where[#where + 1] = array .. " @> ANY (ARRAY(SELECT jsonb_build_array(" ..
+    jsonb_object_at(path, "wanted.value") .. ") FROM unnest(ARRAY[" ..
+    table.concat(values, ", ") .. "]) AS wanted(value)))"
+end
+
 local CREATED_AT_SORT_PATTERN = "^[0-9]{4}-[0-9]{2}-[0-9]{2}T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]([.][0-9]+)?(Z|[+-]([01][0-9]|2[0-3]):[0-5][0-9])$"
 
 -- Sort key for a happyview_records row: the record's own createdAt when it is a
@@ -566,15 +604,8 @@ local function measurement_list_query(authors, subjects, limit, cursor, directio
   if uris then add_in(where, values, "measurement.uri", uris) end
   if authors then add_in(where, values, "measurement.did", authors) end
   if subjects then
-    if #subjects == 0 then
-      where[#where + 1] = "FALSE"
-    else
-      local source = "CASE WHEN jsonb_typeof(measurement.record::jsonb->'subjects') = 'array' " ..
-        "THEN measurement.record::jsonb->'subjects' ELSE '[]'::jsonb END"
-      local placeholders = bind_values(values, subjects)
-      where[#where + 1] = "EXISTS (SELECT 1 FROM jsonb_array_elements(" .. source .. ") AS subject(value) " ..
-        "WHERE subject.value->>'uri' IN (" .. table.concat(placeholders, ", ") .. "))"
-    end
+    -- hc_measurement_subjects indexes this array expression; keep it identical.
+    add_array_contains_any(where, values, "measurement.record::jsonb->'subjects'", { "uri" }, subjects)
   end
 
   local rows, next_cursor, total_count = query_record_page({
