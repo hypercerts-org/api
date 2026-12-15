@@ -58,6 +58,7 @@ test("presentation preserves endpoint contracts and explains unresolved schema r
     "org.hypercerts.funding.listReceipts",
     "app.certified.actor.searchProfiles",
     "app.certified.actor.searchOrganizations",
+    "app.certified.actor.searchActors",
     "app.certified.badge.searchBadgeDefinitions",
     "org.hypercerts.claim.searchActivities",
     "org.hypercerts.collection.searchCollections",

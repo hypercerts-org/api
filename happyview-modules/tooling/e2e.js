@@ -545,6 +545,38 @@ export function buildChecks(get) {
     },
   );
 
+  check(
+    "searchActors: one view per account in both sort modes, and totals split by organization record",
+    async () => {
+      const search = "app.certified.actor.searchActors";
+      const { profiles } = await getOk("app.certified.actor.listProfiles", { limit: 5 });
+      const term = need(
+        profiles
+          .flatMap((profile) =>
+            String(profile.record?.displayName ?? "")
+              .toLowerCase()
+              .split(/\s+/),
+          )
+          .find((word) => /^[a-z0-9]{4,}$/.test(word)),
+        "profile display name word",
+      );
+      const counted = { search: term, includeTotal: "true" };
+      const count = async (params) =>
+        (await getOkIfSupported(search, { ...counted, ...params, limit: 1 })).totalCount;
+      const notes = [];
+      for (const sortBy of ["createdAt", "relevance"]) {
+        const w = await walk(get, search, { ...counted, sortBy }, "actors", 25, 8);
+        notes.push(expectConsistentWalk(w, (actor) => actor.did, `${sortBy} walk`));
+      }
+      const all = await count({});
+      const organizations = await count({ hasOrganizationRecord: "true" });
+      const others = await count({ hasOrganizationRecord: "false" });
+      expect(near(all, organizations + others), `${all} accounts vs ${organizations} + ${others}`);
+      expect((await count({ excludeUnlisted: "true" })) <= all, "excludeUnlisted added accounts");
+      return `"${term}": ${all} accounts, ${organizations} organizations; ${notes.join("; ")}`;
+    },
+  );
+
   check("listBadgeAwards: unknown author → empty page with totalCount 0", async () => {
     const j = await getOk(LB, { authors: FAKE_DID, includeTotal: "true" });
     expect(

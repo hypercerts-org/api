@@ -24,8 +24,10 @@ test("the largest cursor each list endpoint issues is below the decode cap and i
       "string",
       `${endpoint.id}: no cursor issued (${JSON.stringify(issued.outcome).slice(0, 200)})`,
     );
-    // The NSID appears once in the URI, so each extra character adds two hex characters.
-    const worstCase = cursor.length + 2 * (MAX_NSID_LENGTH - big.collection.length);
+    // The NSID appears once in the URI, so each extra character adds two hex
+    // characters. An account cursor carries a DID and no NSID.
+    const nsid = big.collection ? 2 * (MAX_NSID_LENGTH - big.collection.length) : 0;
+    const worstCase = cursor.length + nsid;
     assert.ok(
       worstCase < CURSOR_CAP,
       `${endpoint.id}: worst-case cursor is ${worstCase} characters, cap is ${CURSOR_CAP}`,

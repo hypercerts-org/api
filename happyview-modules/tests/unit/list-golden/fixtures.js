@@ -10,6 +10,7 @@ const ACTIVITY_URI = `at://${DID}/org.hypercerts.claim.activity/3kabcdefghijk`;
  * collection the cursor `u` must point at, and which cursor layout the handler
  * decodes. `dir` is {v,d,t,u}; `before` adds b=false; `filter` adds f="";
  * `item` is the position cursor {v,u,i} used by collection items (no timestamp).
+ * `key: "did"` marks a list of accounts, whose cursor `u` is the account DID.
  * Timestamp format matters: acknowledgements only accept fractional seconds.
  */
 const CURSORS = {
@@ -21,6 +22,7 @@ const CURSORS = {
     collection: "app.certified.actor.profile",
     rkey: "self",
   },
+  "app.certified.actor.searchActors": { key: "did" },
   "app.certified.actor.searchOrganizations": {
     collection: "app.certified.actor.organization",
     rkey: "self",
@@ -138,7 +140,8 @@ export function cursorFor(endpoint, direction, year = "2025", tOverride = undefi
   if (!spec) return null;
   const timestamp = spec.timestamp ?? TIMESTAMP;
   const t = tOverride ?? `${year}${timestamp.slice(4)}`;
-  const u = `at://${DID}/${spec.collection}/${spec.rkey ?? "3kabcdefghijk"}`;
+  const u =
+    spec.key === "did" ? DID : `at://${DID}/${spec.collection}/${spec.rkey ?? "3kabcdefghijk"}`;
   if (spec.shape === "item") return { v: 1, u: COLLECTION_URI, i: 1 };
   if (spec.shape === "before") return { v: 1, t, u, b: false };
   if (spec.shape === "filter") return { v: 1, d: direction, f: "", t, u };
@@ -625,7 +628,8 @@ function locationRef(collection, n) {
 function pageRow(endpoint, n) {
   const spec = CURSORS[endpoint.id] ?? {};
   const collection = spec.collection ?? "org.hypercerts.claim.activity";
-  const uri = `at://${rowDid(n)}/${collection}/${spec.rkey ?? rkey(n)}`;
+  const uri =
+    spec.key === "did" ? rowDid(n) : `at://${rowDid(n)}/${collection}/${spec.rkey ?? rkey(n)}`;
   const createdAt = `2025-01-0${n + 1}T00:00:00Z`;
   return {
     uri,
@@ -718,11 +722,12 @@ const UNBOUNDED_CURSOR_IDS = new Set([
  */
 export function maximalCursorCase(endpoint) {
   const spec = CURSORS[endpoint.id];
-  if (!spec?.collection || UNBOUNDED_CURSOR_IDS.has(endpoint.id)) return null;
+  if (!(spec?.collection || spec?.key) || UNBOUNDED_CURSOR_IDS.has(endpoint.id)) return null;
   const did = `did:plc:${"a".repeat(2040)}`;
   const rows = Array.from({ length: PAGE_ROWS }, (_, n) => ({
     ...pageRow(endpoint, n),
-    uri: `at://${did}/${spec.collection}/${spec.rkey ?? "k".repeat(512)}`,
+    uri:
+      spec.key === "did" ? did : `at://${did}/${spec.collection}/${spec.rkey ?? "k".repeat(512)}`,
     did,
     actor_did: did,
     subject_did: did,
