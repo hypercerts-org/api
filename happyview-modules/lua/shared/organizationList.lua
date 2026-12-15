@@ -37,10 +37,6 @@ local function add_organization_types(where, values, organization_types)
     ") AS organization_type(value) WHERE organization_type.value IN (" .. table.concat(placeholders, ", ") .. "))"
 end
 
-local function organization_search_fields(record)
-  return { record .. "->>'legalName'" }
-end
-
 -- The organization's legal name or its account's visible profile matches.
 local function organization_search_condition(values, search)
   local indexed = text_search_indexed(search)

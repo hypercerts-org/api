@@ -118,6 +118,7 @@
         "../../lua/shared/searchRelevance.lua",
         "../../lua/shared/textSearch.lua",
         "../../lua/shared/profileSearch.lua",
+        "../../lua/shared/organizationSearch.lua",
         "../../lua/shared/organizationList.lua"
       ],
       "config": {
@@ -157,6 +158,7 @@
         "../../lua/shared/searchRelevance.lua",
         "../../lua/shared/textSearch.lua",
         "../../lua/shared/profileSearch.lua",
+        "../../lua/shared/organizationSearch.lua",
         "../../lua/shared/organizationList.lua"
       ],
       "config": {

@@ -680,10 +680,27 @@ local function text_search_matcher(values, search)
   return text_search_parsed_matcher(values, search)
 end
 
+-- luacheck: push ignore 211
+-- A handler may bundle this file for either helper alone.
+-- The profile name searchActors matches, for text_search_matcher. Migration
+-- 006's hc_profile_search_trgm indexes it as its first column.
+local function profile_name_fields(record)
+  return { record .. "->>'displayName'" }
+end
+
 -- The profile text searchProfiles and searchOrganizations match, for
 -- text_search_matcher. Migration 006's hc_profile_search_trgm indexes it.
 local function profile_search_fields(record)
-  return { record .. "->>'displayName'", record .. "->>'description'" }
+  local fields = profile_name_fields(record)
+  fields[#fields + 1] = record .. "->>'description'"
+  return fields
+end
+-- luacheck: pop
+
+-- The organization text searchOrganizations and searchActors match, for
+-- text_search_matcher. Migration 006's hc_organization_search_trgm indexes it.
+local function organization_search_fields(record)
+  return { record .. "->>'legalName'" }
 end
 
 -- Hydrates page rows through the shared actor lookup, keeping this API's error
@@ -723,10 +740,6 @@ local function add_organization_types(where, values, organization_types)
     "THEN organization.record::jsonb->'organizationType' ELSE '[]'::jsonb END"
   where[#where + 1] = "EXISTS (SELECT 1 FROM jsonb_array_elements_text(" .. array_value ..
     ") AS organization_type(value) WHERE organization_type.value IN (" .. table.concat(placeholders, ", ") .. "))"
-end
-
-local function organization_search_fields(record)
-  return { record .. "->>'legalName'" }
 end
 
 -- The organization's legal name or its account's visible profile matches.
