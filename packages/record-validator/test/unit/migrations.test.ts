@@ -147,4 +147,12 @@ describe("no-transaction migrations", () => {
     ]);
     expect(statements.at(-1)).toBe("ANALYZE happyview_records");
   });
+
+  it("include the evaluation evaluators index, built concurrently and repeatably", async () => {
+    const sql = await readFile(path.join(MIGRATIONS_DIR, "010_evaluation_evaluators.sql"), "utf8");
+    expect(isNoTransaction(sql)).toBe(true);
+    const statements = splitStatements(sql);
+    expect(statements.map(concurrentIndexName)).toEqual(["hc_evaluation_evaluators", undefined]);
+    expect(statements.at(-1)).toBe("ANALYZE happyview_records");
+  });
 });

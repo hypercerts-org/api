@@ -449,6 +449,49 @@ local function add_in(where, binds, column, items)
   where[#where + 1] = column .. " IN (" .. table.concat(bind_values(binds, items), ", ") .. ")"
 end
 
+-- jsonb_build_object calls nesting `value` under the fixed keys in `path`:
+-- { "a", "b" } gives jsonb_build_object('a', jsonb_build_object('b', value)).
+-- Keys come from handler code, never request input; each must be a plain name.
+local function jsonb_object_at(path, value)
+  local object = value
+  for index = #path, 1, -1 do
+    local key = path[index]
+    if type(key) ~= "string" or not key:match("^%a%w*$") then
+      error("jsonb_object_at: not a fixed key", 0)
+    end
+    object = "jsonb_build_object('" .. key .. "', " .. object .. ")"
+  end
+  return object
+end
+
+-- "FROM unnest(ARRAY[$n::text, ...]) AS wanted(value)", binding each item.
+-- An ARRAY constructor, unlike a function call, takes any number of values.
+local function wanted_values_from(binds, items)
+  local values = {}
+  for _, placeholder in ipairs(bind_values(binds, items)) do values[#values + 1] = placeholder .. "::text" end
+  return "FROM unnest(ARRAY[" .. table.concat(values, ", ") .. "]) AS wanted(value)"
+end
+
+-- Adds a match for "some element of the jsonb array `array` has one of `items`
+-- (strings) at `path`" to where, binding each item: one containment
+-- (`array @> '[{path: item}]'`) per item, any of which may hold. A partial
+-- jsonb_path_ops GIN index on the array expression serves it. A value that is
+-- not an array, or an element without a string at `path`, never matches, and a
+-- record matching several items is still one row. An empty list matches nothing.
+-- The containments are built once, in an uncommon shape for a reason: written
+-- as `@> ANY (ARRAY(SELECT ...))`, `array` is parsed once per row and the
+-- planner estimates any number of items like a few. Joined with OR, each
+-- containment parses the record again, and 100 of them look like most of the
+-- collection, so plans read the whole collection 100 times over.
+local function add_array_contains_any(where, binds, array, path, items)
+  if #items == 0 then
+    where[#where + 1] = "FALSE"
+    return
+  end
+  where[#where + 1] = array .. " @> ANY (ARRAY(SELECT jsonb_build_array(" ..
+    jsonb_object_at(path, "wanted.value") .. ") " .. wanted_values_from(binds, items) .. "))"
+end
+
 local CREATED_AT_SORT_PATTERN = "^[0-9]{4}-[0-9]{2}-[0-9]{2}T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]([.][0-9]+)?(Z|[+-]([01][0-9]|2[0-3]):[0-5][0-9])$"
 
 -- Sort key for a happyview_records row: the record's own createdAt when it is a
@@ -602,34 +645,14 @@ local function evaluation_filter_values(key, format)
   end)
 end
 
-local function bind_evaluation_values(values, items)
-  local placeholders = {}
-  for _, item in ipairs(items) do
-    values[#values + 1] = item
-    placeholders[#placeholders + 1] = "$" .. #values
-  end
-  return placeholders
-end
-
-local function evaluation_evaluator_match(values, dids)
-  local marks = bind_evaluation_values(values, dids)
-  local source = "CASE WHEN jsonb_typeof(evaluation.record::jsonb->'evaluators') = 'array' " ..
-    "THEN evaluation.record::jsonb->'evaluators' ELSE '[]'::jsonb END"
-  return "EXISTS (SELECT 1 FROM jsonb_array_elements(" .. source .. ") AS evaluator(value) " ..
-    "WHERE evaluator.value->>'did' IN (" .. table.concat(marks, ", ") .. "))"
-end
-
 local function evaluation_list_filters(authors, evaluators, subjects)
   local where, values = { "evaluation.collection = " .. collection_literal(EVALUATION) }, {}
   local uris = record_uri_values(params, EVALUATION)
   if uris then add_in(where, values, "evaluation.uri", uris) end
   if authors then add_in(where, values, "evaluation.did", authors) end
   if evaluators then
-    if #evaluators == 0 then
-      where[#where + 1] = "FALSE"
-    else
-      where[#where + 1] = evaluation_evaluator_match(values, evaluators)
-    end
+    -- hc_evaluation_evaluators indexes this array expression; keep it identical.
+    add_array_contains_any(where, values, "evaluation.record::jsonb->'evaluators'", { "did" }, evaluators)
   end
   -- hc_evaluation_subject_uri indexes this expression; keep it identical.
   if subjects then add_in(where, values, "evaluation.record::jsonb->'subject'->>'uri'", subjects) end
