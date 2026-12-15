@@ -4,8 +4,10 @@
 -- Built concurrently, outside a transaction, so HappyView keeps writing while
 -- they build. Every statement must be safe to repeat: a failed run is retried
 -- by the next migrate. See happyview-modules/query-paths.md.
--- The lists match a subject anywhere in the subjects array with containment
--- (subjects @> [{"uri": ...}], one per requested subject, joined with OR).
+-- The lists match a subject anywhere in the subjects array with containment:
+-- subjects @> ANY of the arrays [{"uri": ...}], one per requested subject,
+-- built once per query. See query-paths.md for why it is not written as
+-- containments joined with OR.
 -- jsonb_path_ops keeps the GIN index small and supports exactly @>.
 
 -- listAttachments subjects. The list reads the subjects array itself, so it
