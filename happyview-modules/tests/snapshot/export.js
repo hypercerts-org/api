@@ -18,11 +18,24 @@ assert.ok(url, "Set SNAPSHOT_DATABASE_URL to a read-only postgres:// URL for the
 
 const BATCH = 5000;
 mkdirSync(values.out, { recursive: true });
-const client = new pg.Client({ connectionString: url, application_name: "hypercerts-snapshot" });
+// Read-only twice over: the session defaults to read-only transactions, and
+// the export runs in a READ ONLY transaction. Writes fail in either case.
+const client = new pg.Client({
+  connectionString: url,
+  application_name: "hypercerts-snapshot",
+  options: "-c default_transaction_read_only=on -c statement_timeout=120000",
+});
 await client.connect();
+const { rows: readOnly } = await client.query("SHOW default_transaction_read_only");
+if (readOnly[0].default_transaction_read_only !== "on") {
+  await client.end();
+  throw new Error("The session is not read-only; refusing to export.");
+}
 const counts = {};
 try {
   await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
+  const { rows: inTransaction } = await client.query("SHOW transaction_read_only");
+  assert.equal(inTransaction[0].transaction_read_only, "on", "The transaction is not read-only.");
   for (const table of SNAPSHOT_TABLES) {
     const out = createWriteStream(path.join(values.out, table.file));
     let after = null;
