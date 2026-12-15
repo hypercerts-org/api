@@ -29,3 +29,10 @@ FROM follows;
 INSERT INTO hc_validation.invalid_records (uri, cid, collection, errors, lexicon_rev)
 SELECT uri, cid, collection, '[]', 'test' FROM happyview_records WHERE cid IN ('target798', 'followr1000');
 ANALYZE;
+
+-- HappyView writes a reference row for every `at://` string in a record; these
+-- are the subjects the follower and reaction counts read.
+INSERT INTO happyview_record_refs (source_uri, target_uri, collection)
+SELECT uri, record::jsonb->'subject'->>'uri', collection FROM happyview_records
+WHERE collection = 'app.certified.graph.entityFollow' AND record::jsonb->'subject'->>'uri' LIKE 'at://%';
+ANALYZE;

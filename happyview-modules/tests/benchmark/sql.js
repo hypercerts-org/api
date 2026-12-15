@@ -16,7 +16,7 @@ const base = runQuiet("git", [
   "--end-of-options",
   `${positionals[0] ?? "HEAD"}^{commit}`,
 ]);
-// HappyView's tables with the validator's indexes, including 002 and 003, as in production.
+// HappyView's tables with the validator's indexes, including 002 to 004, as in production.
 const db = await createDatabase();
 
 // Capture the primary SQL and bind values from the actual generated handler.
@@ -194,7 +194,25 @@ async function compareRelationships() {
   const star = "did:web:star.invalid";
   const subject = `at://${star}/org.hypercerts.claim.activity/1`;
   await compare("listActorFollowing", [counted("default", { actor })]);
-  await compare("listActorFollowers", [counted("default", { actor: star })]);
+  // Popular, single-follower and missing subjects.
+  const account = "did:web:account5.invalid";
+  const project = `at://${account}/org.hypercerts.claim.activity/1`;
+  const missing = "did:web:missing.invalid";
+  await compare("listActorFollowers", [
+    counted("default", { actor: star }),
+    counted("one", { actor: account }),
+    counted("miss", { actor: missing }),
+  ]);
+  await compare("listEntityFollowers", [
+    counted("default", { entity: subject }),
+    counted("one", { entity: project }),
+  ]);
+  const accounts = Array.from({ length: 25 }, (_, i) => `did:web:account${i + 1}.invalid`);
+  await compare("getFollowerCounts", [
+    { name: "popular", params: { subjects: [star, subject] } },
+    { name: "25 accounts", params: { subjects: accounts } },
+    { name: "miss", params: { subjects: missing } },
+  ]);
   await compare("listRecentFollows", [{ name: "default", params: {} }]);
   for (const endpoint of ["getActorLikes", "getActorReposts"]) {
     await compare(endpoint, [{ name: "default", params: { actor } }]);

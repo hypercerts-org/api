@@ -9,7 +9,7 @@ import { createDatabase, loadSql, runHandler } from "./happyview.js";
  */
 export async function createPlanDatabase() {
   const db = await createDatabase();
-  const files = ["search", "following", "actors", "records"].map(
+  const files = ["search", "following", "actors", "records", "relationships"].map(
     (name) => new URL(`../benchmark/${name}.sql`, import.meta.url),
   );
   await loadSql(db, ...files, new URL("./awards-receipts.sql", import.meta.url));

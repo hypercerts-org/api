@@ -1,4 +1,4 @@
-// The API's own indexes (validator migrations 002 and 003) in the generic
+// The API's own indexes (validator migrations 002 to 004) in the generic
 // plans of the queries they exist for, on a production-sized dataset.
 import { readFileSync } from "node:fs";
 import test, { after } from "node:test";
@@ -12,6 +12,8 @@ const source = (name) =>
 
 const did = "did:plc:s1";
 const uri = `at://${did}/org.hypercerts.collection/1`;
+const followed = "did:web:star.invalid";
+const project = "at://did:web:targets.invalid/org.hypercerts.collection/5";
 const cases = {
   listBadgeAwards: [
     [{ subjects: did }, "hc_award_subject_string", "hc_award_subject_did"],
@@ -34,6 +36,16 @@ const cases = {
     [{ from: [did, uri], includeTotal: true }, "hc_receipt_from_did", "hc_receipt_from_uri"],
     [{ forUris: uri }, "hc_receipt_for_uri"],
     [{ transactionIds: ["tx1", "tx2"] }, "hc_receipt_transaction"],
+  ],
+  listActorFollowers: [[{ actor: followed }, "hc_follow_subject"]],
+  listEntityFollowers: [[{ entity: project }, "hc_entity_follow_subject_uri"]],
+  getFollowerCounts: [
+    [{ subjects: followed }, "hc_follow_subject"],
+    [
+      { subjects: [followed, project] },
+      "hc_follow_subject",
+      "happyview_record_refs_target_uri_collection_idx",
+    ],
   ],
   searchActivities: [[{ search: "wetland" }, "hc_record_search_trgm"]],
   searchCollections: [[{ search: "kenya" }, "hc_record_search_trgm"]],
