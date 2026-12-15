@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import test, { after } from "node:test";
 import { createDatabase, loadSql } from "../../pglite/happyview.js";
 import { assertPlan, createPlanDatabase, nodes, queryPlan } from "../../pglite/plans.js";
+import { hexCursor } from "../list-golden/harness.js";
 
 const db = await createPlanDatabase();
 after(() => db.close());
@@ -94,6 +95,59 @@ for (const [endpoint, filters] of Object.entries(cases)) {
       await assertPlan(db, source(endpoint), params, { indexes, seqScan: false });
     });
   }
+}
+
+// Relationship lists (CONTRIBUTING.md "Relationship lists"): an actor's likes
+// and reposts with the opt-in total, on a first and a later page and for a
+// miss, and the lists that always count with includeTotal=true, which they
+// accept without changing the query. The total reads the same deduplicated
+// rows as the page, so it stays on the page's index and parses each record once.
+const fan = "did:web:fan.invalid";
+const reactionCursor = (collection) =>
+  hexCursor({
+    v: 1,
+    d: "desc",
+    t: "2025-01-01T00:00:30.000000Z",
+    u: `at://${fan}/${collection}/r1000`,
+  });
+const relationshipCases = [
+  ["getActorLikes", { actor: fan }, "happyview_records_did_collection_idx"],
+  ["getActorLikes", { actor: fan, includeTotal: true }, "happyview_records_did_collection_idx"],
+  [
+    "getActorLikes",
+    { actor: fan, includeTotal: true, cursor: reactionCursor("app.certified.feed.like") },
+    "happyview_records_did_collection_idx",
+  ],
+  [
+    "getActorLikes",
+    { actor: "did:web:missing.invalid", includeTotal: true },
+    "happyview_records_did_collection_idx",
+  ],
+  ["getActorReposts", { actor: fan, includeTotal: true }, "happyview_records_did_collection_idx"],
+  [
+    "getActorReposts",
+    { actor: fan, includeTotal: true, cursor: reactionCursor("app.certified.feed.repost") },
+    "happyview_records_did_collection_idx",
+  ],
+  ["getLikes", { subject: reacted, includeTotal: true }, "hc_like_subject_uri"],
+  ["getReposts", { subject: reacted, includeTotal: false }, "hc_repost_subject_uri"],
+  ["listActorFollowers", { actor: followed, includeTotal: true }, "hc_follow_subject"],
+  [
+    "listActorFollowing",
+    { actor: fan, includeTotal: true },
+    "happyview_records_did_collection_idx",
+  ],
+  ["listEntityFollowers", { entity: project, includeTotal: true }, "hc_entity_follow_subject_uri"],
+];
+for (const [endpoint, params, index] of relationshipCases) {
+  const label = describe({ ...params, ...(params.cursor && { cursor: "later page" }) });
+  test(`${endpoint} ${label} uses ${index} and parses once`, async () => {
+    await assertPlan(db, source(endpoint), params, {
+      indexes: [index],
+      seqScan: false,
+      parsesOnce: true,
+    });
+  });
 }
 
 // HappyView plans each prepared statement for its values (a custom plan) for the

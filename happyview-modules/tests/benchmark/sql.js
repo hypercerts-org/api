@@ -241,12 +241,32 @@ function counted(name, params) {
   return { name, params, rows, baseRows: rows };
 }
 
+// The same counted page with includeTotal=true, which such a list accepts and ignores.
+function countedFlag(name, params) {
+  return { ...counted(name, { ...params, includeTotal: true }), baseParams: params };
+}
+
+// A cursor halfway through the fan's reactions, descending.
+function actorCursor(endpoint) {
+  const collection =
+    endpoint === "getActorLikes" ? "app.certified.feed.like" : "app.certified.feed.repost";
+  return hexCursor({
+    v: 1,
+    d: "desc",
+    t: "2025-01-01T00:00:30.000000Z",
+    u: `at://did:web:fan.invalid/${collection}/r1000`,
+  });
+}
+
 async function compareRelationships() {
   await load(new URL("./relationships.sql", import.meta.url));
   const actor = "did:web:fan.invalid";
   const star = "did:web:star.invalid";
   const subject = `at://${star}/org.hypercerts.claim.activity/1`;
-  await compare("listActorFollowing", [counted("default", { actor })]);
+  await compare("listActorFollowing", [
+    counted("default", { actor }),
+    countedFlag("default + includeTotal", { actor }),
+  ]);
   // Popular, single-follower and missing subjects.
   const account = "did:web:account5.invalid";
   const project = `at://${account}/org.hypercerts.claim.activity/1`;
@@ -255,10 +275,12 @@ async function compareRelationships() {
     counted("default", { actor: star }),
     counted("one", { actor: account }),
     counted("miss", { actor: missing }),
+    countedFlag("default + includeTotal", { actor: star }),
   ]);
   await compare("listEntityFollowers", [
     counted("default", { entity: subject }),
     counted("one", { entity: project }),
+    countedFlag("default + includeTotal", { entity: subject }),
   ]);
   const accounts = Array.from({ length: 25 }, (_, i) => `did:web:account${i + 1}.invalid`);
   await compare("getFollowerCounts", [
@@ -267,8 +289,16 @@ async function compareRelationships() {
     { name: "miss", params: { subjects: missing } },
   ]);
   await compare("listRecentFollows", [{ name: "default", params: {} }]);
+  // An actor's likes and reposts, with the opt-in total: 1,800 distinct
+  // subjects for the fan, one for a single account and none for a miss.
   for (const endpoint of ["getActorLikes", "getActorReposts"]) {
-    await compare(endpoint, [{ name: "default", params: { actor } }]);
+    await compare(endpoint, [
+      { name: "default", params: { actor } },
+      countedPage("total", { actor }, 1800),
+      countedPage("later total", { actor, cursor: actorCursor(endpoint) }, 1800),
+      countedPage("one + total", { actor: account }, 1),
+      countedPage("miss + total", { actor: missing }, 0),
+    ]);
   }
   // Popular, single-reaction and missing subjects.
   const missingSubject = `at://${missing}/org.hypercerts.claim.activity/1`;
@@ -277,6 +307,7 @@ async function compareRelationships() {
       counted("default", { subject }),
       counted("one", { subject: project }),
       counted("miss", { subject: missingSubject }),
+      countedFlag("default + includeTotal", { subject }),
     ]);
   }
 }

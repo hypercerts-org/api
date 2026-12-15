@@ -24,6 +24,7 @@ const MAX_PAGES = 60;
 const FAKE_DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
 const FAKE_URI = `at://${FAKE_DID}/org.hypercerts.collection/3zzzzzzzzzzzz`;
 const GRAPH = "app.certified.graph";
+const FEED = "app.certified.feed";
 const FC = `${GRAPH}.getFollowerCounts`;
 const CC = "org.hypercerts.context.getCommentCounts";
 const LB = "app.certified.badge.listBadgeAwards";
@@ -228,6 +229,22 @@ export function buildChecks(get) {
       return [all, projects].map((w) => expectConsistentWalk(w, (f) => f.uri, endpoint)).join("; ");
     },
   );
+
+  check("getActorLikes and getActorReposts: opt-in totals match walks", async () => {
+    const actor = need(s.entityFollower, "entity follower");
+    const notes = [];
+    for (const [nsid, key] of [
+      [`${FEED}.getActorLikes`, "likes"],
+      [`${FEED}.getActorReposts`, "reposts"],
+    ]) {
+      const off = await getOkIfSupported(nsid, { actor, limit: 1, includeTotal: "false" });
+      expect(!("totalCount" in off), `${nsid}: totalCount present with includeTotal=false`);
+      const w = await walk(get, nsid, { actor, includeTotal: "true" }, key);
+      expect(w.totals.length, `${nsid}: includeTotal=true gave no totalCount`);
+      notes.push(expectConsistentWalk(w, (r) => r.uri, nsid));
+    }
+    return notes.join("; ");
+  });
 
   check("listEntityFollowers walk vs getFollowerCounts", async () => {
     const entity = need(s.entities, "followed entity")[0];
