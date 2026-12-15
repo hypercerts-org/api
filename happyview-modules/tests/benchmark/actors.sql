@@ -2,7 +2,7 @@
 -- tied timestamps and 50 public organizations matching both requested types.
 -- Search text: 10 profiles and 10 organizations named "Wetland ...", a
 -- "Kenya" description on every 200th profile, the rest "Uganda" or none, and
--- literal wildcard characters on account 3.
+-- literal wildcard characters on account 3. Personal profiles follow.
 INSERT INTO happyview_records
 SELECT 'at://' || did || '/' || nsid || '/self', did, nsid, 'self',
   (jsonb_build_object('$type', nsid, 'createdAt', stamp) ||
@@ -23,6 +23,17 @@ SELECT 'at://' || did || '/' || nsid || '/self', did, nsid, 'self',
 FROM (VALUES ('app.certified.actor.profile', 2000), ('app.certified.actor.organization', 1000)) AS kinds(nsid, n)
 CROSS JOIN LATERAL generate_series(1, n) AS i
 CROSS JOIN LATERAL (SELECT 'did:web:actor' || i || '.invalid', '2025-01-01T00:00:00Z') AS props(did, stamp);
+
+-- Personal profiles, ten for each organization, on accounts without an
+-- organization record: every one says "hiking", every third is a "Gardener",
+-- and none matches the organization searches' other terms.
+INSERT INTO happyview_records
+SELECT 'at://' || did || '/app.certified.actor.profile/self', did, 'app.certified.actor.profile', 'self',
+  jsonb_build_object('$type', 'app.certified.actor.profile', 'createdAt', stamp,
+    'displayName', 'Person ' || i || CASE WHEN i % 3 = 0 THEN ' Gardener' ELSE '' END,
+    'description', 'I enjoy hiking and making things')::text, 'person' || i, stamp, stamp
+FROM generate_series(1, 10000) AS i
+CROSS JOIN LATERAL (SELECT 'did:web:person' || i || '.invalid', '2024-06-01T00:00:00Z') AS props(did, stamp);
 
 INSERT INTO hc_validation.invalid_records (uri, cid, collection, errors, lexicon_rev)
 SELECT uri, cid, collection, '[]', 'test' FROM happyview_records WHERE did = 'did:web:actor1000.invalid';

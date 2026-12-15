@@ -1,8 +1,10 @@
 // The API's own indexes (validator migrations 002 to 006) in the plans of the
 // queries they exist for, on a production-sized dataset.
+
+import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test, { after } from "node:test";
-import { assertPlan, createPlanDatabase } from "../../pglite/plans.js";
+import { assertPlan, createPlanDatabase, nodes, queryPlan } from "../../pglite/plans.js";
 
 const db = await createPlanDatabase();
 after(() => db.close());
@@ -57,7 +59,7 @@ const cases = {
     [{ search: "kenya", sortBy: "relevance" }, "hc_profile_search_trgm"],
   ],
   searchOrganizations: [
-    [{ search: "wetland" }, "hc_organization_search_trgm", "hc_profile_search_trgm"],
+    [{ search: "wetland" }, "hc_organization_search_trgm", "happyview_records_did_collection_idx"],
   ],
   searchBadgeDefinitions: [[{ search: "wetland" }, "hc_badge_definition_search_trgm"]],
 };
@@ -96,5 +98,21 @@ for (const [endpoint, filters] of Object.entries(customCases)) {
 for (const endpoint of ["listProfiles", "listOrganizations"]) {
   test(`${endpoint} with includeTotal parses each record once`, async () => {
     await assertPlan(db, source(endpoint), { includeTotal: true, limit: 5 }, { parsesOnce: true });
+  });
+}
+
+// searchOrganizations checks each organization's own profile by account. Through
+// the profile index, a word in every personal profile would read all of them.
+for (const generic of [true, false]) {
+  test(`searchOrganizations ${generic ? "generic" : "custom"} plan looks up each organization's profile`, async () => {
+    const plan = await queryPlan(
+      db,
+      source("searchOrganizations"),
+      { search: "hiking" },
+      { generic },
+    );
+    const used = nodes(plan).map((node) => node["Index Name"]);
+    assert.ok(!used.includes("hc_profile_search_trgm"), JSON.stringify(plan, null, 1));
+    assert.ok(used.includes("happyview_records_did_collection_idx"), JSON.stringify(plan, null, 1));
   });
 }

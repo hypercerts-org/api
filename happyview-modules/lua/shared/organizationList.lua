@@ -41,6 +41,25 @@ local function organization_search_fields(record)
   return { record .. "->>'legalName'" }
 end
 
+-- The organization's legal name or its account's visible profile matches.
+local function organization_search_condition(values, search)
+  local indexed = text_search_indexed(search)
+  local matches = text_search_matcher(values, search)
+  -- Check each candidate's own profile, by account. Through the profile index
+  -- or a hashed subquery, a term would read every personal profile, and those
+  -- far outnumber organizations. OFFSET 0 keeps PostgreSQL from hashing it.
+  local parsed = indexed and text_search_parsed_matcher(values, search) or matches
+  local profile = "EXISTS (SELECT 1 FROM " .. visible_records("profile") .. " WHERE profile.collection = " ..
+    collection_literal(PROFILE) .. " AND profile.did = organization.did AND profile.rkey = 'self' AND " ..
+    parsed("profile", profile_search_fields) .. " OFFSET 0)"
+  if not indexed then return "(" .. matches("organization", organization_search_fields) .. " OR " .. profile .. ")" end
+  -- Legal names come from hc_organization_search_trgm. An account has one
+  -- organization record, with key self, so a matching one is the candidate's own.
+  return "(organization.did IN (SELECT named.did FROM " .. visible_records("named") .. " WHERE named.collection = " ..
+    collection_literal(ORGANIZATION) .. " AND named.rkey = 'self' AND " ..
+    matches("named", organization_search_fields) .. ") OR " .. profile .. ")"
+end
+
 local function query_organizations(filters, limit, cursor, direction, include_total)
   local where, values = { "organization.collection = " .. collection_literal(ORGANIZATION), "organization.rkey = 'self'" }, {}
   if filters.actors then add_in(where, values, "organization.did", filters.actors) end
@@ -54,19 +73,7 @@ local function query_organizations(filters, limit, cursor, direction, include_to
   end
   local search = filters.search
   local profile_collection = collection_literal(PROFILE)
-  if search then
-    -- The organization's legal name or its visible profile matches. Each side
-    -- is a separate set of accounts, so migration 006's trigram index for each
-    -- collection can serve it; an OR on the candidate row could use neither.
-    -- An account has one organization record with key self, so a matching
-    -- legal name in the first set is the candidate's own.
-    local matches = text_search_matcher(values, search)
-    where[#where + 1] = "organization.did IN (SELECT named.did FROM " .. visible_records("named") ..
-      " WHERE named.collection = " .. collection_literal(ORGANIZATION) .. " AND named.rkey = 'self' AND " ..
-      matches("named", organization_search_fields) .. " UNION ALL SELECT profile.did FROM " ..
-      visible_records("profile") .. " WHERE profile.collection = " .. profile_collection ..
-      " AND profile.rkey = 'self' AND " .. matches("profile", profile_search_fields) .. ")"
-  end
+  if search then where[#where + 1] = organization_search_condition(values, search) end
   -- Search matches the legal name or the account's profile, so rank by the better of its two names.
   local rank_sql = search_rank_for(filters.sortBy, values, search, {
     "organization.record::jsonb->>'legalName'",

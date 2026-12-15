@@ -7,7 +7,7 @@
 -- by the next migrate. Migration 003 enables pg_trgm. See
 -- happyview-modules/query-paths.md.
 
--- searchProfiles, and the profile half of searchOrganizations.
+-- searchProfiles.
 CREATE INDEX CONCURRENTLY IF NOT EXISTS hc_profile_search_trgm
 ON happyview_records USING gin (
   lower(record::jsonb->>'displayName') gin_trgm_ops,

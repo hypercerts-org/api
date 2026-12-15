@@ -375,8 +375,8 @@ try {
   await compare("listProfiles", [
     ...defaultPages,
     actorPage,
-    countedPage("total", actorPage.params, 1999),
-    countedPage("past end", { cursor: pastProfiles, limit: 1 }, 1999),
+    countedPage("total", actorPage.params, 11999),
+    countedPage("past end", { cursor: pastProfiles, limit: 1 }, 11999),
   ]);
   await compare("listOrganizations", [
     ...defaultPages,
@@ -385,14 +385,22 @@ try {
     countedPage("filtered later page", { ...orgFilters, cursor: orgCursor, limit: 5 }, 49),
     countedPage("no matches", { visibility: "absent", limit: 1 }, 0),
   ]);
+  // A word in every personal profile and in no organization's names.
+  const personal = (count) => ({
+    name: "personal",
+    params: { search: "hiking" },
+    check: rowCount(count),
+  });
   await compare("searchProfiles", [
     { name: "blank", params: { search: "" } },
     ...nameSearches("profile", { selective: 10, description: 9 }),
+    personal(26),
   ]);
   await compare("searchOrganizations", [
     { name: "blank", params: { search: "" } },
     // Ten legal names and five profiles; descriptions are on profiles.
     ...nameSearches("organization", { selective: 15, description: 4 }),
+    personal(0),
   ]);
   await load(new URL("./records.sql", import.meta.url));
   for (const [endpoint, filters] of Object.entries(recordFilters)) {
