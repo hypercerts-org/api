@@ -6,7 +6,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
 import { refSeedSql } from "../../tooling/seed.js";
 import { seedSql } from "../fixtures/records.js";
-import { DB_ERROR, runCases } from "../unit/list-golden/harness.js";
+import { DB_ERROR, runCases } from "../unit/list-cases/harness.js";
 
 const migrations = new URL("../../../packages/record-validator/migrations/", import.meta.url);
 
@@ -112,11 +112,12 @@ async function answer(db, { sql, binds }) {
  * Runs `{ name, params }` cases against one handler source and returns each
  * case's `{ calls, outcome }`. The handler reruns until the database has
  * answered every query it makes, so each query sees the real earlier rows.
+ * `run` runs the Lua, by default runCases; pass a luaPool's run to run many at once.
  */
-export async function runHandler(db, source, cases, scriptVariables) {
+export async function runHandler(db, source, cases, scriptVariables, run = runCases) {
   const answers = cases.map(() => []);
   for (;;) {
-    const records = runCases(
+    const records = await run(
       source,
       cases.map(({ name, params }, index) => ({ name, params, rowsByCall: answers[index] })),
       scriptVariables,

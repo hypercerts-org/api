@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { PGlite } from "@electric-sql/pglite";
-import { runCases } from "../list-golden/harness.js";
+import { runCases } from "../list-cases/harness.js";
 
 const COLLECTION = "org.hypercerts.collection";
 const PROFILE = "app.certified.actor.profile";

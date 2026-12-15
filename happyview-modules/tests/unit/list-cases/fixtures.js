@@ -232,8 +232,8 @@ const ARRAY_MAX_VALUES = 100;
 /**
  * Repeated-parameter shape and size cases. They record how each endpoint's own
  * parser treats counts, item types, oversize items and the keyed or sparse
- * tables that only a lenient parser walks past; the golden
- * records whichever outcome each endpoint has.
+ * tables that only a lenient parser walks past; parity
+ * compares whichever outcome each endpoint has.
  */
 function arrayShapeCases(name, values, base) {
   const withValue = (suffix, value) => ({
@@ -524,7 +524,7 @@ function cursorErrorCases(endpoint, base, direction, good) {
   ];
   // Most shared decoders cap the token at CURSOR_MAX_HEX characters (even
   // length, so +/-2 is the nearest accepted/rejected neighbour); the organization
-  // decoders do not. These are characterization cases, so the golden records
+  // decoders do not. These are characterization cases, so parity compares
   // whichever outcome each endpoint has. Padding with trailing JSON whitespace
   // keeps the payload valid, so only the length varies.
   for (const [label, hexLength] of [
