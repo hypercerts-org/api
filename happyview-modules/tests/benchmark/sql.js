@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { isDeepStrictEqual, parseArgs } from "node:util";
 import { runQuiet } from "../../tooling/task-compose.js";
-import { createDatabase, loadSql, migrationSources } from "../pglite/happyview.js";
+import { createDatabase, loadSql, migrationSources, runHandler } from "../pglite/happyview.js";
 import { hexCursor, runCases } from "../unit/list-golden/harness.js";
 
 const { values, positionals } = parseArgs({
@@ -224,6 +224,24 @@ async function compareActorSearch(cases) {
       assert.equal(new Set(found.map(({ uri }) => uri)).size, found.length);
     });
   });
+}
+
+// Account getters by DID (TECH-1063): every query the handler makes, each side
+// answered by its own database, for an indexed account and a miss. A handle
+// resolves to the same DID before these queries, so they cover it too.
+async function compareAccountGetters(endpoint) {
+  const file = `happyview-modules/lua/endpoints/${endpoint}.lua`;
+  const sources = [runQuiet("git", ["show", `${base}:${file}`]), readFileSync(file, "utf8")];
+  for (const [name, actor] of [
+    ["indexed", "did:web:actor20.invalid"],
+    ["miss", "did:web:absent.invalid"],
+  ]) {
+    const pair = await Array.fromAsync(sources, async (source, side) => {
+      const [{ calls }] = await runHandler(dbs[side], source, [{ name, params: { actor } }]);
+      return calls;
+    });
+    await measure(`${endpoint} ${name}`, pair, assert.deepEqual);
+  }
 }
 
 async function compareFollowing() {
@@ -459,6 +477,8 @@ try {
     countedPage("filtered later page", { ...orgFilters, cursor: orgCursor, limit: 5 }, 49),
     countedPage("no matches", { visibility: "absent", limit: 1 }, 0),
   ]);
+  await compareAccountGetters("getProfile");
+  await compareAccountGetters("getOrganization");
   // A word in every personal profile and in no organization's names.
   const personal = (count) => ({
     name: "personal",
