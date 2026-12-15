@@ -319,6 +319,7 @@ local function feed_reaction_query_page(reaction, mode, identity, limit, cursor,
   local filters, values = { "collection = " .. collection_literal(reaction.collection) }, { identity }
   if mode == "subject" then
     -- Subject identity is the AT-URI only; a newer CID must not split one reaction relationship.
+    -- hc_like_subject_uri and hc_repost_subject_uri index this expression per collection.
     filters[#filters + 1] = "record::jsonb->'subject'->>'uri' = $1"
   else
     filters[#filters + 1] = "did = $1"

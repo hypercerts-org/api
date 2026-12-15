@@ -162,18 +162,20 @@ describe("record validator", () => {
     expect(await missingTriggers(admin)).toEqual([]);
   });
 
-  it("builds the API query, search and follower indexes concurrently, all valid", async () => {
+  it("builds the API query, search, follower and reaction indexes concurrently, all valid", async () => {
     const { rows } = await admin.query<{ name: string; valid: boolean }>(
       `SELECT c.relname AS name, i.indisvalid AS valid FROM pg_index i
          JOIN pg_class c ON c.oid = i.indexrelid
         WHERE i.indrelid = 'happyview_records'::regclass AND c.relname LIKE 'hc\\_%'`,
     );
-    expect(rows).toHaveLength(14);
+    expect(rows).toHaveLength(16);
     expect(rows.map((row) => row.name)).toEqual(
       expect.arrayContaining([
         "hc_record_search_trgm",
         "hc_follow_subject",
         "hc_entity_follow_subject_uri",
+        "hc_like_subject_uri",
+        "hc_repost_subject_uri",
       ]),
     );
     expect(rows.every((row) => row.valid)).toBe(true);
