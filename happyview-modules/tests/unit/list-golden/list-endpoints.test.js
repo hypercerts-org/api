@@ -247,9 +247,13 @@ test("opt-in totals preserve page-only behavior when disabled", () => {
 });
 
 test("trigram searches bind literal patterns and fall back for short or fragmented terms", () => {
-  for (const id of [
-    "org.hypercerts.claim.searchActivities",
-    "org.hypercerts.collection.searchCollections",
+  // searchProfiles lowercases the term before binding it.
+  for (const [id, pattern] of [
+    ["org.hypercerts.claim.searchActivities", "%AbC !%!_!!\\%"],
+    ["org.hypercerts.collection.searchCollections", "%AbC !%!_!!\\%"],
+    ["app.certified.actor.searchProfiles", "%abc !%!_!!\\%"],
+    ["app.certified.actor.searchOrganizations", "%AbC !%!_!!\\%"],
+    ["app.certified.badge.searchBadgeDefinitions", "%AbC !%!_!!\\%"],
   ]) {
     const { source } = endpoints.find((endpoint) => endpoint.id === id);
     const cases = ["  AbC %_!\\  ", "ab", "ab_cd", "%%!", "  "].map((search) => ({
@@ -260,7 +264,7 @@ test("trigram searches bind literal patterns and fall back for short or fragment
     const { sql, binds } = indexed.calls[0];
     assert.doesNotMatch(sql, /AbC/);
     assert.match(sql, /LIKE lower\(\$1\) ESCAPE '!'/);
-    assert.equal(binds[0], "%AbC !%!_!!\\%");
+    assert.equal(binds[0], pattern);
     for (const record of fallback.filter(({ calls }) => calls.length > 0)) {
       assert.doesNotMatch(record.calls[0].sql, /LIKE/, record.case);
     }

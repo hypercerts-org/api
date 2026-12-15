@@ -31,16 +31,18 @@ local function add_badge_definition_filter(where, values, column, items)
   where[#where + 1] = column .. " IN (" .. table.concat(placeholders, ",") .. ")"
 end
 
+local function badge_definition_search_fields(record)
+  return { record .. "->>'title'", record .. "->>'description'" }
+end
+
 local function query_badge_definitions(authors, badge_types, uris, search, limit, cursor, direction, sort_by)
   local where, values = { "collection = " .. collection_literal(COLLECTION) }, {}
   if uris then add_in(where, values, "uri", uris) end
   add_badge_definition_filter(where, values, "did", authors)
   add_badge_definition_filter(where, values, "record::jsonb->>'badgeType'", badge_types)
   if search ~= nil then
-    values[#values + 1] = search
-    local term = "$" .. #values
-    where[#where + 1] = "(strpos(lower(COALESCE(record::jsonb->>'title', '')), lower(" .. term .. ")) > 0 " ..
-      "OR strpos(lower(COALESCE(record::jsonb->>'description', '')), lower(" .. term .. ")) > 0)"
+    -- Migration 006's hc_badge_definition_search_trgm covers these fields.
+    where[#where + 1] = text_search_matcher(values, search)("happyview_records", badge_definition_search_fields)
   end
   local rank_sql = search_rank_for(sort_by, values, search, { "record::jsonb->>'title'" })
   local rows, next_cursor = query_record_page({

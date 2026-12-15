@@ -585,6 +585,46 @@ local function search_rank_for(sort_by, values, search, names)
   return search_rank_sql("lower($" .. #values .. ")", names)
 end
 
+-- Whether a trimmed search term can use a trigram index (record validator
+-- migrations 003 and 006). Without a usable trigram, LIKE can scan the entire
+-- GIN index. Be conservative: require three consecutive ASCII letters or digits.
+local function text_search_indexed(search)
+  return search:find("%w%w%w") ~= nil
+end
+
+-- Binds `search` once and returns a function that builds the case-insensitive
+-- substring condition for one record: matches(alias, fields), where `fields`
+-- maps the record's jsonb expression to its searched text expressions. A field
+-- without text does not match. Indexed terms use an escaped, literal LIKE on
+-- `alias.record::jsonb`, the expression the trigram indexes cover; other terms
+-- parse the record once and use strpos. Both match the same records.
+local function text_search_matcher(values, search)
+  local indexed = text_search_indexed(search)
+  -- Escape the escape character itself as well as both LIKE wildcards.
+  values[#values + 1] = indexed and ("%" .. search:gsub("([!%%_])", "!%1") .. "%") or search
+  local term = "lower($" .. #values .. ")"
+  return function(alias, fields)
+    local record = indexed and alias .. ".record::jsonb" or "parsed.doc"
+    local matches = {}
+    for _, field in ipairs(fields(record)) do
+      matches[#matches + 1] = indexed and "lower(" .. field .. ") LIKE " .. term .. " ESCAPE '!'"
+        or "strpos(lower(" .. field .. "), " .. term .. ") > 0"
+    end
+    local predicate = table.concat(matches, " OR ")
+    if indexed then return "(" .. predicate .. ")" end
+    -- HappyView stores JSON as text. OFFSET 0 prevents PostgreSQL from inlining
+    -- the cast into every field expression, so the search parses each candidate once.
+    return "EXISTS (SELECT 1 FROM (SELECT " .. alias ..
+      ".record::jsonb AS doc OFFSET 0) AS parsed WHERE " .. predicate .. ")"
+  end
+end
+
+-- The profile text searchProfiles and searchOrganizations match, for
+-- text_search_matcher. Migration 006's hc_profile_search_trgm indexes it.
+local function profile_search_fields(record)
+  return { record .. "->>'displayName'", record .. "->>'description'" }
+end
+
 -- Hydrates page rows through the shared actor lookup, keeping this API's error
 -- mapping. Rows are unique per DID, so the result keeps row order.
 local function organization_actors(rows)
@@ -624,6 +664,10 @@ local function add_organization_types(where, values, organization_types)
     ") AS organization_type(value) WHERE organization_type.value IN (" .. table.concat(placeholders, ", ") .. "))"
 end
 
+local function organization_search_fields(record)
+  return { record .. "->>'legalName'" }
+end
+
 local function query_organizations(filters, limit, cursor, direction, include_total)
   local where, values = { "organization.collection = " .. collection_literal(ORGANIZATION), "organization.rkey = 'self'" }, {}
   if filters.actors then add_in(where, values, "organization.did", filters.actors) end
@@ -638,14 +682,17 @@ local function query_organizations(filters, limit, cursor, direction, include_to
   local search = filters.search
   local profile_collection = collection_literal(PROFILE)
   if search then
-    values[#values + 1] = search
-    local search_parameter = "$" .. #values
-    where[#where + 1] = "(strpos(lower(COALESCE(organization.record::jsonb->>'legalName', '')), lower(" ..
-      search_parameter .. ")) > 0 OR EXISTS (SELECT 1 FROM " .. visible_records("profile") .. " " ..
-      "WHERE profile.collection = " .. profile_collection .. " AND profile.did = organization.did " ..
-      "AND profile.rkey = 'self' AND (strpos(lower(COALESCE(profile.record::jsonb->>'displayName', '')), lower(" ..
-      search_parameter .. ")) > 0 OR strpos(lower(COALESCE(profile.record::jsonb->>'description', '')), lower(" ..
-      search_parameter .. ")) > 0)))"
+    -- The organization's legal name or its visible profile matches. Each side
+    -- is a separate set of accounts, so migration 006's trigram index for each
+    -- collection can serve it; an OR on the candidate row could use neither.
+    -- An account has one organization record with key self, so a matching
+    -- legal name in the first set is the candidate's own.
+    local matches = text_search_matcher(values, search)
+    where[#where + 1] = "organization.did IN (SELECT named.did FROM " .. visible_records("named") ..
+      " WHERE named.collection = " .. collection_literal(ORGANIZATION) .. " AND named.rkey = 'self' AND " ..
+      matches("named", organization_search_fields) .. " UNION ALL SELECT profile.did FROM " ..
+      visible_records("profile") .. " WHERE profile.collection = " .. profile_collection ..
+      " AND profile.rkey = 'self' AND " .. matches("profile", profile_search_fields) .. ")"
   end
   -- Search matches the legal name or the account's profile, so rank by the better of its two names.
   local rank_sql = search_rank_for(filters.sortBy, values, search, {

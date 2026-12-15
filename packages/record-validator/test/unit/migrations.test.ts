@@ -98,4 +98,17 @@ describe("no-transaction migrations", () => {
     ]);
     expect(statements.at(-1)).toBe("ANALYZE happyview_records");
   });
+
+  it("include the name search trigram indexes, each built concurrently and repeatably", async () => {
+    const sql = await readFile(path.join(MIGRATIONS_DIR, "006_name_search_trigrams.sql"), "utf8");
+    expect(isNoTransaction(sql)).toBe(true);
+    const statements = splitStatements(sql);
+    expect(statements.map(concurrentIndexName)).toEqual([
+      "hc_profile_search_trgm",
+      "hc_organization_search_trgm",
+      "hc_badge_definition_search_trgm",
+      undefined,
+    ]);
+    expect(statements.at(-1)).toBe("ANALYZE happyview_records");
+  });
 });

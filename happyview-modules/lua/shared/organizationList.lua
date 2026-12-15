@@ -37,6 +37,10 @@ local function add_organization_types(where, values, organization_types)
     ") AS organization_type(value) WHERE organization_type.value IN (" .. table.concat(placeholders, ", ") .. "))"
 end
 
+local function organization_search_fields(record)
+  return { record .. "->>'legalName'" }
+end
+
 local function query_organizations(filters, limit, cursor, direction, include_total)
   local where, values = { "organization.collection = " .. collection_literal(ORGANIZATION), "organization.rkey = 'self'" }, {}
   if filters.actors then add_in(where, values, "organization.did", filters.actors) end
@@ -51,14 +55,17 @@ local function query_organizations(filters, limit, cursor, direction, include_to
   local search = filters.search
   local profile_collection = collection_literal(PROFILE)
   if search then
-    values[#values + 1] = search
-    local search_parameter = "$" .. #values
-    where[#where + 1] = "(strpos(lower(COALESCE(organization.record::jsonb->>'legalName', '')), lower(" ..
-      search_parameter .. ")) > 0 OR EXISTS (SELECT 1 FROM " .. visible_records("profile") .. " " ..
-      "WHERE profile.collection = " .. profile_collection .. " AND profile.did = organization.did " ..
-      "AND profile.rkey = 'self' AND (strpos(lower(COALESCE(profile.record::jsonb->>'displayName', '')), lower(" ..
-      search_parameter .. ")) > 0 OR strpos(lower(COALESCE(profile.record::jsonb->>'description', '')), lower(" ..
-      search_parameter .. ")) > 0)))"
+    -- The organization's legal name or its visible profile matches. Each side
+    -- is a separate set of accounts, so migration 006's trigram index for each
+    -- collection can serve it; an OR on the candidate row could use neither.
+    -- An account has one organization record with key self, so a matching
+    -- legal name in the first set is the candidate's own.
+    local matches = text_search_matcher(values, search)
+    where[#where + 1] = "organization.did IN (SELECT named.did FROM " .. visible_records("named") ..
+      " WHERE named.collection = " .. collection_literal(ORGANIZATION) .. " AND named.rkey = 'self' AND " ..
+      matches("named", organization_search_fields) .. " UNION ALL SELECT profile.did FROM " ..
+      visible_records("profile") .. " WHERE profile.collection = " .. profile_collection ..
+      " AND profile.rkey = 'self' AND " .. matches("profile", profile_search_fields) .. ")"
   end
   -- Search matches the legal name or the account's profile, so rank by the better of its two names.
   local rank_sql = search_rank_for(filters.sortBy, values, search, {

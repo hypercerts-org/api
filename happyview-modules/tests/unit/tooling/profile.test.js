@@ -636,10 +636,10 @@ assert(result.profiles[1].did == '${actor}' and result.profiles[1].cid == '${fir
 assert(result.profiles[1].indexedAt == '${indexedAt}' and result.profiles[1].organization == nil)
 assert(calls[1].sql:find("collection = '${collection}'", 1, true))
 assert(calls[1].values[1] == '${actor}' and calls[1].values[2] == '${secondActor}')
-assert(calls[1].values[3] == '100%_forest' and calls[1].values[4] == 2)
+assert(calls[1].values[3] == '%100!%!_forest%' and calls[1].values[4] == 2)
 local sql = calls[1].sql
 assert(sql:find('did IN ($1, $2)', 1, true))
-assert(sql:find('AND', 1, true) and sql:find('strpos', 1, true))
+assert(sql:find("AND (lower(happyview_records.record::jsonb->>'displayName') LIKE lower($3) ESCAPE '!' OR lower(happyview_records.record::jsonb->>'description') LIKE lower($3) ESCAPE '!')", 1, true))
 assert(not sql:find('100%%_forest', 1, true), 'search text must stay a bound literal, not SQL pattern syntax')
 assert(sql:find('ORDER BY sorted.sort_at ASC, candidate.uri ASC', 1, true))
 assert(result.cursor ~= nil)

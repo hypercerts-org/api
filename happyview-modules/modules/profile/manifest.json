@@ -107,6 +107,8 @@
         "../../lua/shared/recordListPage.lua",
         "../../lua/shared/organizationRecordFilter.lua",
         "../../lua/shared/searchRelevance.lua",
+        "../../lua/shared/textSearch.lua",
+        "../../lua/shared/profileSearch.lua",
         "../../lua/shared/profileList.lua"
       ],
       "config": {
@@ -142,6 +144,8 @@
         "../../lua/shared/recordListPage.lua",
         "../../lua/shared/organizationRecordFilter.lua",
         "../../lua/shared/searchRelevance.lua",
+        "../../lua/shared/textSearch.lua",
+        "../../lua/shared/profileSearch.lua",
         "../../lua/shared/profileList.lua"
       ],
       "config": {

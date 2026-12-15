@@ -503,6 +503,46 @@ local function search_rank_for(sort_by, values, search, names)
   return search_rank_sql("lower($" .. #values .. ")", names)
 end
 
+-- Whether a trimmed search term can use a trigram index (record validator
+-- migrations 003 and 006). Without a usable trigram, LIKE can scan the entire
+-- GIN index. Be conservative: require three consecutive ASCII letters or digits.
+local function text_search_indexed(search)
+  return search:find("%w%w%w") ~= nil
+end
+
+-- Binds `search` once and returns a function that builds the case-insensitive
+-- substring condition for one record: matches(alias, fields), where `fields`
+-- maps the record's jsonb expression to its searched text expressions. A field
+-- without text does not match. Indexed terms use an escaped, literal LIKE on
+-- `alias.record::jsonb`, the expression the trigram indexes cover; other terms
+-- parse the record once and use strpos. Both match the same records.
+local function text_search_matcher(values, search)
+  local indexed = text_search_indexed(search)
+  -- Escape the escape character itself as well as both LIKE wildcards.
+  values[#values + 1] = indexed and ("%" .. search:gsub("([!%%_])", "!%1") .. "%") or search
+  local term = "lower($" .. #values .. ")"
+  return function(alias, fields)
+    local record = indexed and alias .. ".record::jsonb" or "parsed.doc"
+    local matches = {}
+    for _, field in ipairs(fields(record)) do
+      matches[#matches + 1] = indexed and "lower(" .. field .. ") LIKE " .. term .. " ESCAPE '!'"
+        or "strpos(lower(" .. field .. "), " .. term .. ") > 0"
+    end
+    local predicate = table.concat(matches, " OR ")
+    if indexed then return "(" .. predicate .. ")" end
+    -- HappyView stores JSON as text. OFFSET 0 prevents PostgreSQL from inlining
+    -- the cast into every field expression, so the search parses each candidate once.
+    return "EXISTS (SELECT 1 FROM (SELECT " .. alias ..
+      ".record::jsonb AS doc OFFSET 0) AS parsed WHERE " .. predicate .. ")"
+  end
+end
+
+-- The profile text searchProfiles and searchOrganizations match, for
+-- text_search_matcher. Migration 006's hc_profile_search_trgm indexes it.
+local function profile_search_fields(record)
+  return { record .. "->>'displayName'", record .. "->>'description'" }
+end
+
 local PROFILE_LIST_ORGANIZATION = "app.certified.actor.organization"
 
 local function valid_profile_uri(value)
@@ -536,10 +576,8 @@ local function query_profiles(filters, limit, cursor, direction, include_total)
   if filters.excludeUnlisted then add_unlisted_organization_filter(where, "happyview_records.did") end
   local search = filters.search
   if search then
-    values[#values + 1] = search
-    local term = "$" .. #values
-    where[#where + 1] = "(strpos(lower(COALESCE(record::jsonb->>'displayName', '')), lower(" .. term
-      .. ")) > 0 OR strpos(lower(COALESCE(record::jsonb->>'description', '')), lower(" .. term .. ")) > 0)"
+    -- Migration 006's hc_profile_search_trgm covers these fields for profiles.
+    where[#where + 1] = text_search_matcher(values, search)("happyview_records", profile_search_fields)
   end
   local rank_sql = search_rank_for(filters.sortBy, values, search, { "record::jsonb->>'displayName'" })
   local rows, next_cursor, total_count = query_record_page({

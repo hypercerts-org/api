@@ -198,15 +198,14 @@ assert(result.badgeDefinitions[1].author.organization.indexedAt == '${indexedAt}
 local cursor = json.decode(result.cursor)
 assert(cursor.v == 1 and cursor.d == 'asc' and cursor.t == '${definition.sort_timestamp}' and cursor.u == '${definition.uri}')
 local sql = calls[1].sql
-assert(sql:find("strpos(lower(COALESCE(record::jsonb->>'title'", 1, true))
-assert(sql:find("record::jsonb->>'description'", 1, true))
-assert(sql:find(' OR ', 1, true), 'title and description are alternatives')
-assert(not sql:find('ILIKE', 1, true), 'percent is treated literally')
+assert(sql:find("(lower(happyview_records.record::jsonb->>'title') LIKE lower($", 1, true))
+assert(sql:find(" OR lower(happyview_records.record::jsonb->>'description') LIKE lower($", 1, true), 'title and description are alternatives')
+assert(sql:find("ESCAPE '!'", 1, true) and not sql:find('ILIKE', 1, true), 'percent is treated literally')
 local function has(values, expected)
   for _, value in ipairs(values) do if value == expected then return true end end
   return false
 end
-assert(has(calls[1].values, '100% GOLD'))
+assert(has(calls[1].values, '%100!% GOLD%'))
 assert(has(calls[1].values, '${issuer}') and has(calls[1].values, 'certification'))
 assert(has(calls[1].values, 2), 'the query fetches one lookahead row')
 assert(sql:find('ORDER BY sorted.sort_at ASC, candidate.uri ASC', 1, true))

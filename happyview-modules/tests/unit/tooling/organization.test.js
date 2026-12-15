@@ -524,12 +524,13 @@ test("searchOrganizations binds the complete trimmed literal and also matches le
     },
     assertions: `
 assert(#result.actors == 1 and result.actors[1].did == '${actor}', 'actor result')
-assert(calls[1].sql:find('strpos(lower', 1, true), 'literal substring SQL')
-assert(calls[1].sql:find("organization.record::jsonb->>'legalName'", 1, true), 'legalName predicate')
-assert(calls[1].sql:find(') > 0 OR EXISTS (SELECT 1', 1, true) and calls[1].sql:find('profile.did = organization.did', 1, true), 'profile alternative predicate')
+assert(calls[1].sql:find("lower(named.record::jsonb->>'legalName') LIKE lower($3) ESCAPE '!'", 1, true), 'escaped legalName LIKE')
+assert(calls[1].sql:find("organization.did IN (SELECT named.did FROM", 1, true), 'accounts whose legal name matches')
+assert(calls[1].sql:find(" UNION ALL SELECT profile.did FROM", 1, true), 'or whose profile matches')
+assert(calls[1].sql:find("lower(profile.record::jsonb->>'displayName') LIKE lower($3) ESCAPE '!'", 1, true), 'profile predicate reuses the bound term')
 assert(not calls[1].sql:find('Forest', 1, true), 'search text must be a bound SQL value')
 assert(calls[1].sql:find('organization.did IN ($1)', 1, true), 'search retains its actors filter')
-assert(calls[1].values[1] == '${actor}' and calls[1].values[2] == 'nonprofit' and calls[1].values[3] == 'Forest %_ Restoration', table.concat(calls[1].values, '|'))
+assert(calls[1].values[1] == '${actor}' and calls[1].values[2] == 'nonprofit' and calls[1].values[3] == '%Forest !%!_ Restoration%', table.concat(calls[1].values, '|'))
 assert(calls[1].sql:find("WHERE profile.collection = '${profileCollection}'", 1, true), calls[1].sql)
 assert(#calls[1].values == 4, table.concat(calls[1].values, '|'))
 assert(result.actors[1].profile.record.displayName == 'Forest %_ Restoration', 'profile hydrated')

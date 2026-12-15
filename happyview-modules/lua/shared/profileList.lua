@@ -31,10 +31,8 @@ local function query_profiles(filters, limit, cursor, direction, include_total)
   if filters.excludeUnlisted then add_unlisted_organization_filter(where, "happyview_records.did") end
   local search = filters.search
   if search then
-    values[#values + 1] = search
-    local term = "$" .. #values
-    where[#where + 1] = "(strpos(lower(COALESCE(record::jsonb->>'displayName', '')), lower(" .. term
-      .. ")) > 0 OR strpos(lower(COALESCE(record::jsonb->>'description', '')), lower(" .. term .. ")) > 0)"
+    -- Migration 006's hc_profile_search_trgm covers these fields for profiles.
+    where[#where + 1] = text_search_matcher(values, search)("happyview_records", profile_search_fields)
   end
   local rank_sql = search_rank_for(filters.sortBy, values, search, { "record::jsonb->>'displayName'" })
   local rows, next_cursor, total_count = query_record_page({
