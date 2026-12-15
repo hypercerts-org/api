@@ -499,6 +499,48 @@ try {
       }),
     ]);
   }
+  // 12,000 collections with items and tags, as in the plan tests: an item and a
+  // tag with 2,000 collections, single collections, 100 values and misses.
+  await load(new URL("../pglite/collection-items-tags.sql", import.meta.url));
+  const collectionItem = (key) => `at://did:plc:${key}/org.hypercerts.claim.activity/1`;
+  const hundredItems = Array.from({ length: 100 }, (_, i) => collectionItem(`i${2001 + i}`));
+  const collectionTag = (key) => `at://did:plc:tagger/org.hypercerts.vocab.tag/${key}`;
+  const hundredTags = Array.from({ length: 100 }, (_, i) => collectionTag(`p${i}`));
+  const collectionFilters = [
+    { name: "popular item", params: { itemUris: [collectionItem("popular")] } },
+    { name: "one item", params: { itemUris: [collectionItem("i100")] } },
+    { name: "100 items", params: { itemUris: hundredItems } },
+    { name: "missing item", params: { itemUris: [collectionItem("missing")] } },
+    { name: "popular tag", params: { tagUris: [collectionTag("popular")] } },
+    { name: "one tag", params: { tagUris: [collectionTag("p100")] } },
+    {
+      name: "two shared tags",
+      params: { tagUris: [collectionTag("common"), collectionTag("popular")] },
+    },
+    {
+      name: "two unshared tags",
+      params: { tagUris: [collectionTag("common"), collectionTag("p101")] },
+    },
+    { name: "100 tags", params: { tagUris: hundredTags } },
+    { name: "missing tag", params: { tagUris: [collectionTag("missing")] } },
+  ];
+  await compare("listCollections", [
+    ...collectionFilters,
+    counted("popular item + total", {
+      itemUris: [collectionItem("popular")],
+      includeTotal: true,
+    }),
+    counted("100 items + total", { itemUris: hundredItems, includeTotal: true }),
+    counted("two shared tags + total", {
+      tagUris: [collectionTag("common"), collectionTag("popular")],
+      includeTotal: true,
+    }),
+    counted("missing tag + total", { tagUris: [collectionTag("missing")], includeTotal: true }),
+  ]);
+  await compare(
+    "searchCollections",
+    collectionFilters.map(({ name, params }) => ({ name, params: { ...params, search: "" } })),
+  );
 } finally {
   await Array.fromAsync(new Set(dbs), (each) => each.close());
 }

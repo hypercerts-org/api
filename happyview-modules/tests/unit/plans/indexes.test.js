@@ -1,4 +1,4 @@
-// The API's own indexes (validator migrations 002 to 008) in the plans of the
+// The API's own indexes (validator migrations 002 to 009) in the plans of the
 // queries they exist for, on a production-sized dataset.
 
 import assert from "node:assert/strict";
@@ -9,17 +9,19 @@ import { assertPlan, createPlanDatabase, nodes, queryPlan } from "../../pglite/p
 
 const db = await createPlanDatabase();
 after(() => db.close());
-// Evaluations, acknowledgements, attachments and measurements by subject
-// (context-subjects.sql and context-subject-arrays.sql, 12,000 of each) get a
-// database of their own: 24,000 more rows in the shared one shift its sampled
-// statistics, and the searchActivities plan below then reads the collection
-// index instead of the trigram index.
+// Evaluations, acknowledgements, attachments and measurements by subject, and
+// collections by item and tag (context-subjects.sql, context-subject-arrays.sql
+// and collection-items-tags.sql, 12,000 of each) get a database of their own:
+// 24,000 more rows in the shared one shift its sampled statistics, and the
+// searchActivities plan below then reads the collection index instead of the
+// trigram index.
 const contextDb = await createDatabase();
 await loadSql(
   contextDb,
   new URL("../../benchmark/records.sql", import.meta.url),
   new URL("../../pglite/context-subjects.sql", import.meta.url),
   new URL("../../pglite/context-subject-arrays.sql", import.meta.url),
+  new URL("../../pglite/collection-items-tags.sql", import.meta.url),
 );
 after(() => contextDb.close());
 
@@ -160,6 +162,78 @@ for (const endpoint of ["listAttachments", "listMeasurements"]) {
       { parsesOnce: true },
     );
   });
+}
+
+// Collections by item (any requested item) and by tag (every requested tag),
+// on listCollections and on searchCollections without a search term, which
+// leaves only these filters to choose an index.
+const collectionItem = (key) => `at://did:plc:${key}/org.hypercerts.claim.activity/1`;
+const hundredItems = Array.from({ length: 100 }, (_, i) => collectionItem(`i${2001 + i}`));
+const collectionTag = (key) => `at://did:plc:tagger/org.hypercerts.vocab.tag/${key}`;
+const hundredTags = Array.from({ length: 100 }, (_, i) => collectionTag(`p${i}`));
+const collectionCases = [
+  // One collection, 100 items with one or two collections each, a miss, a total.
+  [{ itemUris: collectionItem("i100") }, "hc_collection_items"],
+  [{ itemUris: hundredItems }, "hc_collection_items"],
+  [{ itemUris: collectionItem("missing") }, "hc_collection_items"],
+  // A tag with four collections, two tags 1,000 collections share, two tags no
+  // collection shares, 100 tags (no collection has them all) and a miss.
+  [{ tagUris: collectionTag("p100") }, "hc_collection_tags"],
+  [{ tagUris: [collectionTag("common"), collectionTag("popular")] }, "hc_collection_tags"],
+  [{ tagUris: [collectionTag("common"), collectionTag("p101")] }, "hc_collection_tags"],
+  [{ tagUris: hundredTags }, "hc_collection_tags"],
+  [{ tagUris: collectionTag("missing") }, "hc_collection_tags"],
+];
+const collectionCustomCases = [
+  // A custom plan for an item and a tag with 2,000 collections, 100 items and
+  // two tags 1,000 collections share.
+  [{ itemUris: collectionItem("popular") }, "hc_collection_items"],
+  [{ itemUris: hundredItems }, "hc_collection_items"],
+  [{ tagUris: collectionTag("popular") }, "hc_collection_tags"],
+  [{ tagUris: [collectionTag("common"), collectionTag("popular")] }, "hc_collection_tags"],
+];
+for (const [endpoint, extra, counted] of [
+  ["listCollections", {}, { includeTotal: true }],
+  ["searchCollections", { search: "" }, {}],
+]) {
+  const generic = [...collectionCases];
+  if (counted.includeTotal) {
+    generic.push([{ itemUris: hundredItems, ...counted }, "hc_collection_items"]);
+    generic.push([{ tagUris: hundredTags, ...counted }, "hc_collection_tags"]);
+  }
+  for (const [filters, index] of generic) {
+    test(`${endpoint} ${describe(filters)} uses ${index}`, async () => {
+      await assertPlan(
+        contextDb,
+        source(endpoint),
+        { ...filters, ...extra },
+        {
+          indexes: [index],
+          seqScan: false,
+        },
+      );
+    });
+  }
+  for (const [filters, index] of collectionCustomCases) {
+    test(`${endpoint} ${describe(filters)} custom plan uses ${index}`, async () => {
+      await assertPlan(
+        contextDb,
+        source(endpoint),
+        { ...filters, ...extra },
+        {
+          indexes: [index],
+          seqScan: false,
+          generic: false,
+        },
+      );
+    });
+  }
+  // Each containment parses each candidate collection once, also for 100 values.
+  for (const filters of [{ itemUris: hundredItems }, { tagUris: hundredTags }]) {
+    test(`${endpoint} ${describe(filters)} parses each record once`, async () => {
+      await assertPlan(contextDb, source(endpoint), { ...filters, ...extra }, { parsesOnce: true });
+    });
+  }
 }
 
 // The counted list path parses each candidate record once.
