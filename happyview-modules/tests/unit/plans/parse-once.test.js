@@ -68,6 +68,12 @@ for (const endpoint of [
   test(`${endpoint} for a short term parses each record once`, async () => {
     await assertPlan(db, source(endpoint), { search: "ke" }, { parsesOnce: true });
   });
+  for (const sortBy of ["createdAt", "relevance"]) {
+    test(`${endpoint} counting a short term by ${sortBy} parses each record once`, async () => {
+      const params = { search: "ke", sortBy, includeTotal: true, limit: 5 };
+      await assertPlan(db, source(endpoint), params, { parsesOnce: true });
+    });
+  }
 }
 
 // Lists that moved to the shared counted shape parse each record once there too.

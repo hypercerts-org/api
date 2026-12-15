@@ -142,6 +142,19 @@ const searches = [
   },
 ];
 
+// Searches count on request (CONTRIBUTING.md "Search endpoints"): a broad term
+// and a term too short for the trigram indexes, in both sort modes, against
+// the same page without a count on the base.
+function countedSearches(broad, counts) {
+  return [
+    ["broad", broad, counts.broad],
+    ["short", "ke", counts.short],
+  ].flatMap(([name, search, expected]) => [
+    countedPage(`${name} + total`, { search }, expected),
+    countedPage(`${name} + total by relevance`, { search, sortBy: "relevance" }, expected),
+  ]);
+}
+
 // Rows must match the base and number `count` (lookahead included).
 const rowCount = (count) => (after, before) => {
   assert.equal(after.length, count);
@@ -396,8 +409,14 @@ try {
   process.stdout.write(
     `PGlite SQL medians, 10 samples, ${schema}: ${base.slice(0, 8)} → working tree\n`,
   );
-  await compare("searchActivities", searches);
-  await compare("searchCollections", searches);
+  await compare("searchActivities", [
+    ...searches,
+    ...countedSearches("survey", { broad: 2000, short: 10 }),
+  ]);
+  await compare("searchCollections", [
+    ...searches,
+    ...countedSearches("survey", { broad: 2000, short: 10 }),
+  ]);
   await compare("searchActivities", [{ name: "blank", params: { search: "" } }]);
   await compare("listActivities", defaultPages);
   await compare("listCollections", defaultPages);
@@ -426,12 +445,14 @@ try {
     { name: "blank", params: { search: "" } },
     ...nameSearches("profile", { selective: 10, description: 9 }),
     personal(26),
+    ...countedSearches("profile", { broad: 1989, short: 9 }),
   ]);
   await compare("searchOrganizations", [
     { name: "blank", params: { search: "" } },
     // Ten legal names and five profiles; descriptions are on profiles.
     ...nameSearches("organization", { selective: 15, description: 4 }),
     personal(0),
+    ...countedSearches("organization", { broad: 988, short: 4 }),
   ]);
   await load(new URL("./records.sql", import.meta.url));
   for (const [endpoint, filters] of Object.entries(recordFilters)) {
@@ -495,6 +516,7 @@ try {
   await compare("searchBadgeDefinitions", [
     { name: "blank", params: { search: "" } },
     ...nameSearches("badge", { selective: 5, description: 4 }),
+    ...countedSearches("badge", { broad: 494, short: 4 }),
   ]);
   await compareRelationships();
   // 12,000 awards and receipts, as in the plan tests.

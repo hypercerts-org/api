@@ -150,6 +150,53 @@ for (const [endpoint, params, index] of relationshipCases) {
   });
 }
 
+// Searches (CONTRIBUTING.md "Search endpoints") count on request. The total
+// reads the same matches as the page, so a counted search, in either sort mode,
+// on a later page and for a miss, stays on its trigram index and parses once.
+const searchTotals = [
+  ["searchActivities", "wetland", "org.hypercerts.claim.activity/1", "hc_record_search_trgm"],
+  ["searchCollections", "kenya", "org.hypercerts.collection/1", "hc_record_search_trgm"],
+  ["searchProfiles", "wetland", "app.certified.actor.profile/self", "hc_profile_search_trgm"],
+  [
+    "searchOrganizations",
+    "wetland",
+    "app.certified.actor.organization/self",
+    "hc_organization_search_trgm",
+  ],
+  [
+    "searchBadgeDefinitions",
+    "wetland",
+    "app.certified.badge.definition/1",
+    "hc_badge_definition_search_trgm",
+  ],
+];
+const searchCursor = (path, ranked) =>
+  hexCursor({
+    v: ranked ? 2 : 1,
+    ...(ranked && { s: "relevance", r: 2 }),
+    d: "desc",
+    t: "2025-01-01T00:00:30.000000Z",
+    u: `at://did:web:account5.invalid/${path}`,
+  });
+for (const [endpoint, term, path, index] of searchTotals) {
+  for (const params of [
+    { search: term, includeTotal: true },
+    { search: term, includeTotal: true, sortBy: "relevance" },
+    { search: term, includeTotal: true, cursor: searchCursor(path, false) },
+    { search: term, includeTotal: true, sortBy: "relevance", cursor: searchCursor(path, true) },
+    { search: "zqxjv", includeTotal: true },
+  ]) {
+    const label = describe({ ...params, ...(params.cursor && { cursor: "later page" }) });
+    test(`${endpoint} ${label} uses ${index} and parses once`, async () => {
+      await assertPlan(db, source(endpoint), params, {
+        indexes: [index],
+        seqScan: false,
+        parsesOnce: true,
+      });
+    });
+  }
+}
+
 // HappyView plans each prepared statement for its values (a custom plan) for the
 // first executions. Follower lookups of a popular account and project, and the
 // likes and reposts of a popular record, stay indexed.
