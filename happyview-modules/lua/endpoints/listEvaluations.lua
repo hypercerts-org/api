@@ -631,6 +631,7 @@ local function evaluation_list_filters(authors, evaluators, subjects)
       where[#where + 1] = evaluation_evaluator_match(values, evaluators)
     end
   end
+  -- hc_evaluation_subject_uri indexes this expression; keep it identical.
   if subjects then add_in(where, values, "evaluation.record::jsonb->'subject'->>'uri'", subjects) end
   return where, values
 end
