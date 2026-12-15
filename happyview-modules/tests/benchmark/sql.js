@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { parseArgs } from "node:util";
+import { isDeepStrictEqual, parseArgs } from "node:util";
 import { runQuiet } from "../../tooling/task-compose.js";
-import { createDatabase, loadSql } from "../pglite/happyview.js";
+import { createDatabase, loadSql, migrationSources } from "../pglite/happyview.js";
 import { hexCursor, runCases } from "../unit/list-golden/harness.js";
 
 const { values, positionals } = parseArgs({
@@ -16,8 +16,30 @@ const base = runQuiet("git", [
   "--end-of-options",
   `${positionals[0] ?? "HEAD"}^{commit}`,
 ]);
-// HappyView's tables with the validator's indexes, including 002 to 004, as in production.
-const db = await createDatabase();
+// The validator's migration files at the base ref, in apply order.
+function baseMigrations() {
+  const dir = "packages/record-validator/migrations/";
+  const files = runQuiet("git", ["ls-tree", "--name-only", base, "--", dir])
+    .split("\n")
+    .filter(Boolean);
+  return files.toSorted().map((file) => runQuiet("git", ["show", `${base}:${file}`]));
+}
+
+// HappyView's tables with the validator's indexes, as in production. Each side
+// runs on its own migrations, so a new index is measured against its absence.
+const migrations = [baseMigrations(), migrationSources()];
+// git show output arrives trimmed.
+const sameSchema = isDeepStrictEqual(
+  migrations[0],
+  migrations[1].map((source) => source.trim()),
+);
+const db = await createDatabase(migrations[1]);
+const dbs = [sameSchema ? db : await createDatabase(migrations[0]), db];
+
+// Loads seed files into each side's database.
+async function load(file) {
+  await Array.fromAsync(new Set(dbs), (each) => loadSql(each, file));
+}
 
 // Capture the primary SQL and bind values from the actual generated handler.
 // No page rows: the fake db supplies only the count sentinel when needed.
@@ -29,8 +51,11 @@ function queries(source, cases) {
   });
 }
 
-async function execute(statements) {
-  const results = await Array.fromAsync(statements, ({ sql, binds }) => db.query(sql, binds));
+// Runs one side's statements on that side's database.
+async function execute(statements, side) {
+  const results = await Array.fromAsync(statements, ({ sql, binds }) =>
+    dbs[side].query(sql, binds),
+  );
   return results.flatMap(({ rows }) => rows);
 }
 
@@ -40,7 +65,7 @@ async function medians(pair) {
   await Array.fromAsync({ length: 10 }, async (_, round) => {
     await Array.fromAsync(round % 2 ? [1, 0] : [0, 1], async (side) => {
       const start = performance.now();
-      await execute(pair[side]);
+      await execute(pair[side], side);
       times[side].push(performance.now() - start);
     });
   });
@@ -61,7 +86,10 @@ async function measure(label, pair, check) {
     // A series of single-record lookups has one SQL shape; show the first.
     await Array.fromAsync(pair, async ([{ sql, binds }], side) => {
       process.stdout.write(`${side ? "Working tree" : "Base"} plan:\n`);
-      const { rows } = await db.query(`EXPLAIN (ANALYZE, BUFFERS, TIMING OFF) ${sql}`, binds);
+      const { rows } = await dbs[side].query(
+        `EXPLAIN (ANALYZE, BUFFERS, TIMING OFF) ${sql}`,
+        binds,
+      );
       process.stdout.write(`${rows.map((row) => row["QUERY PLAN"]).join("\n")}\n`);
     });
   }
@@ -137,7 +165,7 @@ function countedPage(name, baseParams, expected) {
 }
 
 async function compareFollowing() {
-  await loadSql(db, new URL("./following.sql", import.meta.url));
+  await load(new URL("./following.sql", import.meta.url));
   const actor = "did:web:follower.invalid";
   const follow = (key) => `at://${actor}/app.certified.graph.entityFollow/${key}`;
   const first = { actor, limit: 1 };
@@ -189,7 +217,7 @@ function counted(name, params) {
 }
 
 async function compareRelationships() {
-  await loadSql(db, new URL("./relationships.sql", import.meta.url));
+  await load(new URL("./relationships.sql", import.meta.url));
   const actor = "did:web:fan.invalid";
   const star = "did:web:star.invalid";
   const subject = `at://${star}/org.hypercerts.claim.activity/1`;
@@ -301,15 +329,18 @@ async function compareUris(endpoint, collection) {
 }
 
 try {
-  await loadSql(db, new URL("./search.sql", import.meta.url));
-  process.stdout.write(`PGlite SQL medians, 10 samples: ${base.slice(0, 8)} → working tree\n`);
+  await load(new URL("./search.sql", import.meta.url));
+  const schema = sameSchema ? "same migrations" : "each side's migrations";
+  process.stdout.write(
+    `PGlite SQL medians, 10 samples, ${schema}: ${base.slice(0, 8)} → working tree\n`,
+  );
   await compare("searchActivities", searches);
   await compare("searchCollections", searches);
   await compare("searchActivities", [{ name: "blank", params: { search: "" } }]);
   await compare("listActivities", defaultPages);
   await compare("listCollections", defaultPages);
   await compareFollowing();
-  await loadSql(db, new URL("./actors.sql", import.meta.url));
+  await load(new URL("./actors.sql", import.meta.url));
   await compare("listProfiles", [
     ...defaultPages,
     actorPage,
@@ -325,7 +356,7 @@ try {
   ]);
   await compare("searchProfiles", [{ name: "blank", params: { search: "" } }]);
   await compare("searchOrganizations", [{ name: "blank", params: { search: "" } }]);
-  await loadSql(db, new URL("./records.sql", import.meta.url));
+  await load(new URL("./records.sql", import.meta.url));
   for (const [endpoint, filters] of Object.entries(recordFilters)) {
     // One oversized evaluation is omitted by the view, independently of validation.
     const total = endpoint === "listEvaluations" ? 498 : 499;
@@ -387,9 +418,9 @@ try {
   await compare("searchBadgeDefinitions", [{ name: "blank", params: { search: "" } }]);
   await compareRelationships();
   // 12,000 awards and receipts, as in the plan tests.
-  await loadSql(db, new URL("../pglite/awards-receipts.sql", import.meta.url));
+  await load(new URL("../pglite/awards-receipts.sql", import.meta.url));
   await compare("listReceipts", defaultPages);
   await compare("listBadgeAwards", defaultPages);
 } finally {
-  await db.close();
+  await Array.fromAsync(new Set(dbs), (each) => each.close());
 }

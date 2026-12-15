@@ -10,14 +10,24 @@ import { DB_ERROR, runCases } from "../unit/list-golden/harness.js";
 
 const migrations = new URL("../../../packages/record-validator/migrations/", import.meta.url);
 
-/** An empty database with HappyView's tables and the record validator's migrations. */
-export async function createDatabase() {
+/** The record validator's migration files in the order migrate applies them. */
+export function migrationSources() {
+  return readdirSync(migrations)
+    .toSorted()
+    .map((file) => readFileSync(new URL(file, migrations), "utf8"));
+}
+
+/**
+ * An empty database with HappyView's tables and the record validator's
+ * migrations, or the given migration file contents.
+ */
+export async function createDatabase(sources = migrationSources()) {
   const db = new PGlite({ extensions: { pg_trgm } });
   await db.exec(readFileSync(new URL("./schema.sql", import.meta.url), "utf8"));
   // The validator's migrate applies files in order. A no-transaction file runs
   // one statement at a time; running every file that way is equivalent here.
-  for (const file of readdirSync(migrations).toSorted()) {
-    for (const statement of readFileSync(new URL(file, migrations), "utf8").split(/;[ \t]*$/m)) {
+  for (const source of sources) {
+    for (const statement of source.split(/;[ \t]*$/m)) {
       if (statement.trim()) await db.exec(statement); // NOSONAR: statements run in order
     }
   }
