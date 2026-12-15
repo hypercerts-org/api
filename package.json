@@ -17,6 +17,8 @@
     "test:http": "pnpm --filter @hypercerts-org/happyview-modules run test:http",
     "bench:sql": "node happyview-modules/tests/benchmark/sql.js",
     "parity": "node happyview-modules/tests/parity/run.js",
+    "snapshot:export": "node happyview-modules/tests/snapshot/export.js",
+    "snapshot:compare": "node happyview-modules/tests/snapshot/compare.js",
     "build": "pnpm --filter @hypercerts-org/happyview-modules run build:lua && pnpm --filter hypercerts-api-endpoints build && pnpm --filter @hypercerts-org/api build",
     "docs:dev": "pnpm --filter hypercerts-api-endpoints dev",
     "docs:sync": "node docs/scripts/refresh-sources.mjs",

@@ -119,6 +119,37 @@ Three local checks for query changes. Each runs the generated Lua handlers on PG
 - **Query plans:** `happyview-modules/tests/unit/plans/`, part of `pnpm test:unit`. `createPlanDatabase()` in `tests/pglite/plans.js` seeds about 80,000 records in 24 collections. `assertPlan(db, source, params, { indexes, seqScan: false, parsesOnce: true })` checks the generic plan (`plan_cache_mode=force_generic_plan`) of a handler's query: the indexes it must use, no sequential scan of `happyview_records`, and at most one `record::jsonb` cast per row in any plan node. Pass `generic: false` for a custom plan and `call` for a later query of the handler. `indexes.test.js` covers the indexes from migrations 002 to 011, the relationship lists with `includeTotal` (an actor's likes and reposts on a first and later page and for a miss, and the lists that always count), the five searches with `includeTotal` (an indexed term in both sort modes, on a first and later page, and a miss), `searchActors` on both name indexes (a broad and a rare term in both sort modes, a later page, a miss and 100 actors, also under custom plans), every query of `getProfile` and `getOrganization` through `(did, collection)` for an indexed account and a miss, and the follower, reaction, evaluation, acknowledgement, attachment and measurement subject indexes, the collection items and tags indexes, the evaluation evaluators index and the activity contributor indexes under custom plans too. It checks the evaluation, acknowledgement, attachment and measurement subject indexes, the collection items and tags indexes, the evaluation evaluators index and the activity contributor indexes on a database of their own (`tests/pglite/context-subjects.sql`, `tests/pglite/context-subject-arrays.sql`, `tests/pglite/collection-items-tags.sql` and `tests/pglite/activity-contributors.sql`), so their rows do not shift the statistics behind the other plans. `literal-collections.test.js` adds a partial probe index per collection and checks that generic plans of the list and lookup queries use it. `parse-once.test.js` checks that every list's default query, and every search for a term too short for the trigram indexes, with and without a total in both sort modes, parses each record once.
 - **SQL timings:** `pnpm bench:sql <ref> [--explain]`, below.
 
+## Comparing with real data
+
+The gates above run on fixtures. Before a release, compare the deployed code with the new code on a snapshot of a real database:
+
+```sh
+# 1. Copy the tables the API reads (records, references, validation results) into CSV files.
+#    Use a read-only role. No sessions, tokens or logs are copied.
+SNAPSHOT_DATABASE_URL='postgres://...' pnpm snapshot:export --out snapshots/production
+
+# 2. Build the bundles, then compare a base ref (default origin/production) with the working tree.
+pnpm --filter @hypercerts-org/happyview-modules run build:lua
+pnpm snapshot:compare --snapshot snapshots/production --base origin/production --out snapshot-report
+```
+
+`snapshot:export` reads all tables in one read-only, repeatable-read transaction. `snapshot:compare` loads the snapshot into two PGlite databases, one with the base ref's record validator migrations and one with the working tree's, so new indexes are built on the real rows and measured against their absence. For every query endpoint both sides declare, it builds requests from the Lexicon and from values in the snapshot:
+- the required parameters filled in;
+- one parameter varied at a time, with popular and sampled DIDs, record URIs and referenced URIs, and 1, 25 and 100 values for arrays;
+- every enum value and boolean;
+- the maximum `limit`;
+- search terms taken from real names (common, middling, rare and two letters);
+- cursor walks of up to five pages in each direction.
+
+Each request runs on the base's handlers and the working tree's. Any difference in result or error is reported, and each request's SQL is timed on both sides (median of `--samples`, default 3, alternating sides).
+
+The report goes to `snapshot-report/`:
+- `summary.md`: per endpoint, requests, differing responses, and median and maximum query time before and after;
+- `differences.md`: up to five diffs per endpoint;
+- `results.json`: every request.
+
+The command exits with status 1 when a response differs. Check each difference against the changes the release intends. Times are PGlite times: compare the two sides with each other, not with production. `--only <nsid,...>` limits the run to some endpoints. `snapshots/` and `snapshot-report/` are ignored by Git; delete a snapshot when you are done with it.
+
 ## Local SQL benchmark
 
 Run from the root with the dependencies and Lua above. No Docker or live credentials needed.
