@@ -12,6 +12,8 @@ Use the [`docs/` endpoint explorer](../docs/) and generated [OpenAPI reference](
 
 `getActor` makes one `blue.microcosm.identity.resolveMiniDoc` request. For a handle, it resolves the lowercased input before reading the index and reuses the returned handle. If the resolver does not return a valid DID and matching handle, the query fails with `HandleResolutionFailed`. For a DID, it reads the index first and omits `handle` if the lookup fails or the DID does not match. `getActors`, `searchActors` and other endpoints returning actor views skip resolution and omit `handle`: HappyView Lua HTTP calls run serially.
 
+`app.certified.actor.getProfile` and `app.certified.actor.getOrganization` also take one DID or handle in `actor` and resolve a handle with the same `resolveMiniDoc` request, so all three accept and reject the same handles: a handle whose DID does not claim it back fails with `HandleResolutionFailed`. They make no resolver call for a DID, and their responses for a handle equal those for the resolved DID, without `handle`.
+
 `app.certified.actor.searchActors` finds people and organizations by name in one call: a profile's `displayName` or an organization's `legalName`, never descriptions, handles or DIDs. It returns one actor view per account, built as `getActors` builds it, so organizations without a profile are included and `handle` is omitted. It follows the [search conventions](../CONTRIBUTING.md#search-endpoints) and filters accounts by `actors`, `hasOrganizationRecord` and `excludeUnlisted`.
 
 The primary location matches the strong reference's AT-URI, not its pinned CID. It can return a different version than the one named by the CID, or null when no primary location is indexed. Images, blobs, and additional location references stay as stored. Database errors are not empty projections. Existing organization and embedded author responses are unchanged.
@@ -79,7 +81,7 @@ HAPPYVIEW_ADMIN_TOKEN='<scoped-admin-token>' \
 pnpm install:api
 ```
 
-`getProfile` (`com.atproto.identity.resolveHandle`) and `getActor` (`blue.microcosm.identity.resolveMiniDoc`) use `https://slingshot.microcosm.blue` by default. To use another resolver, set the HappyView script variable `HYPERCERTS_HANDLE_RESOLVER_URL` to an HTTPS origin without credentials, path, query, or fragment, directly in HappyView. The installer does not prompt for, read, create or change it, so an existing value is kept. If the variable is set but invalid, both queries fail with `HandleResolverConfigError` for handle input; remove or fix it. See [CONTRIBUTING.md](../CONTRIBUTING.md) for release-note requirements and installer safety details.
+`getActor`, `getProfile` and `getOrganization` resolve through `blue.microcosm.identity.resolveMiniDoc` on `https://slingshot.microcosm.blue` by default. To use another resolver, set the HappyView script variable `HYPERCERTS_HANDLE_RESOLVER_URL` to an HTTPS origin without credentials, path, query, or fragment, directly in HappyView. The installer does not prompt for, read, create or change it, so an existing value is kept. If the variable is set but invalid, the three queries fail with `HandleResolverConfigError` for handle input; remove or fix it. See [CONTRIBUTING.md](../CONTRIBUTING.md) for release-note requirements and installer safety details.
 
 ## Query performance
 
