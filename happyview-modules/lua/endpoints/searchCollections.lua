@@ -500,6 +500,61 @@ local function add_in(where, binds, column, items)
   where[#where + 1] = column .. " IN (" .. table.concat(bind_values(binds, items), ", ") .. ")"
 end
 
+-- jsonb_build_object calls nesting `value` under the fixed keys in `path`:
+-- { "a", "b" } gives jsonb_build_object('a', jsonb_build_object('b', value)).
+-- Keys come from handler code, never request input; each must be a plain name.
+local function jsonb_object_at(path, value)
+  local object = value
+  for index = #path, 1, -1 do
+    local key = path[index]
+    if type(key) ~= "string" or not key:match("^%a%w*$") then
+      error("jsonb_object_at: not a fixed key", 0)
+    end
+    object = "jsonb_build_object('" .. key .. "', " .. object .. ")"
+  end
+  return object
+end
+
+-- "FROM unnest(ARRAY[$n::text, ...]) AS wanted(value)", binding each item.
+-- An ARRAY constructor, unlike a function call, takes any number of values.
+local function wanted_values_from(binds, items)
+  local values = {}
+  for _, placeholder in ipairs(bind_values(binds, items)) do values[#values + 1] = placeholder .. "::text" end
+  return "FROM unnest(ARRAY[" .. table.concat(values, ", ") .. "]) AS wanted(value)"
+end
+
+-- Adds a match for "some element of the jsonb array `array` has one of `items`
+-- (strings) at `path`" to where, binding each item: one containment
+-- (`array @> '[{path: item}]'`) per item, any of which may hold. A partial
+-- jsonb_path_ops GIN index on the array expression serves it. A value that is
+-- not an array, or an element without a string at `path`, never matches, and a
+-- record matching several items is still one row. An empty list matches nothing.
+-- The containments are built once, in an uncommon shape for a reason: written
+-- as `@> ANY (ARRAY(SELECT ...))`, `array` is parsed once per row and the
+-- planner estimates any number of items like a few. Joined with OR, each
+-- containment parses the record again, and 100 of them look like most of the
+-- collection, so plans read the whole collection 100 times over.
+local function add_array_contains_any(where, binds, array, path, items)
+  if #items == 0 then
+    where[#where + 1] = "FALSE"
+    return
+  end
+  where[#where + 1] = array .. " @> ANY (ARRAY(SELECT jsonb_build_array(" ..
+    jsonb_object_at(path, "wanted.value") .. ") " .. wanted_values_from(binds, items) .. "))"
+end
+
+-- Adds a match for "for every one of `items` (strings), some element of the
+-- jsonb array `array` has it at `path`" to where, binding each item: one
+-- containment (`array @> '[{path: item1}, {path: item2}, ...]'`) listing every
+-- item, which a partial jsonb_path_ops GIN index on the array expression serves.
+-- Shapes match as for add_array_contains_any. An empty list adds no condition:
+-- every one of no items is present. The array of items is built once per query.
+local function add_array_contains_all(where, binds, array, path, items)
+  if #items == 0 then return end
+  where[#where + 1] = array .. " @> (SELECT jsonb_agg(" ..
+    jsonb_object_at(path, "wanted.value") .. ") " .. wanted_values_from(binds, items) .. ")"
+end
+
 -- An optional true/false query flag: nil when omitted. HappyView can hand
 -- boolean-typed query parameters to Lua as booleans rather than strings.
 local function parse_optional_flag(values, key)
@@ -779,15 +834,6 @@ local function collection_filter_values(key, kind)
   end)
 end
 
-local function collection_bind_values(values, items)
-  local placeholders = {}
-  for _, item in ipairs(items) do
-    values[#values + 1] = item
-    placeholders[#placeholders + 1] = "$" .. #values
-  end
-  return placeholders
-end
-
 local function collection_list_filters(filters, search)
   local where, values = { "collection.collection = " .. collection_literal(COLLECTION) }, {}
 
@@ -796,25 +842,13 @@ local function collection_list_filters(filters, search)
   if filters.types then add_in(where, values, "collection.record::jsonb->>'type'", filters.types) end
   if filters.uris then add_in(where, values, "collection.uri", filters.uris) end
   if filters.itemUris then
-    if #filters.itemUris == 0 then
-      where[#where + 1] = "FALSE"
-    else
-      local item_marks = collection_bind_values(values, filters.itemUris)
-      where[#where + 1] = "EXISTS (SELECT 1 FROM jsonb_array_elements(" ..
-        "CASE WHEN jsonb_typeof(collection.record::jsonb->'items') = 'array' " ..
-        "THEN collection.record::jsonb->'items' ELSE '[]'::jsonb END) AS item(value) " ..
-        "WHERE item.value->'itemIdentifier'->>'uri' IN (" .. table.concat(item_marks, ", ") .. "))"
-    end
+    -- hc_collection_items indexes this array expression; keep it identical.
+    add_array_contains_any(where, values, "collection.record::jsonb->'items'", { "itemIdentifier", "uri" },
+      filters.itemUris)
   end
   if filters.tagUris then
-    for _, tag_uri in ipairs(filters.tagUris) do
-      values[#values + 1] = tag_uri
-      local tag_parameter = "$" .. #values
-      where[#where + 1] = "EXISTS (SELECT 1 FROM jsonb_array_elements(" ..
-        "CASE WHEN jsonb_typeof(collection.record::jsonb->'tags') = 'array' " ..
-        "THEN collection.record::jsonb->'tags' ELSE '[]'::jsonb END) AS tag(value) " ..
-        "WHERE tag.value->>'uri' = " .. tag_parameter .. ")"
-    end
+    -- hc_collection_tags indexes this array expression; keep it identical.
+    add_array_contains_all(where, values, "collection.record::jsonb->'tags'", { "uri" }, filters.tagUris)
   end
   add_record_text_search(where, values, "collection", search)
   return where, values

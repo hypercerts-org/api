@@ -94,6 +94,35 @@ test("listCollections applies author, organization, item, and conjunctive tag fi
   assert.equal(requiringBothTags.body.totalCount, 1);
 });
 
+test("listCollections matches any requested item and every requested tag, once per collection", async () => {
+  const missingTag = `at://${authorA}/org.hypercerts.vocab.tag/missing`;
+  const cases = [
+    [{ tagUris: [tagUris.mangrove] }, [collectionUris.main, collectionUris.overview]],
+    [{ tagUris: [tagUris.restoration] }, [collectionUris.main, collectionUris.watershed]],
+    [
+      { tagUris: [tagUris.restoration, tagUris.mangrove, tagUris.restoration] },
+      [collectionUris.main],
+    ],
+    [{ tagUris: [tagUris.mangrove, missingTag] }, []],
+    [{ itemUris: [activityUri, collectionUris.riverProgram, activityUri] }, [collectionUris.main]],
+    [{ itemUris: [`at://${authorB}/org.hypercerts.claim.activity/missing`] }, []],
+  ];
+  for (const [filters, expected] of cases) {
+    const { response, body } = await listCollections({
+      ...filters,
+      includeTotal: true,
+      sortDirection: "asc",
+    });
+    assert.equal(response.status, 200, JSON.stringify(body));
+    assert.deepEqual(
+      body.collections.map(({ uri }) => uri),
+      expected,
+      JSON.stringify(filters),
+    );
+    assert.equal(body.totalCount, expected.length);
+  }
+});
+
 test("listCollections paginates tied createdAt values by URI without duplicates or omissions", async () => {
   const first = await listCollections({
     authors: [authorA],

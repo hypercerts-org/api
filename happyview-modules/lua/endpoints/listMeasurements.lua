@@ -545,6 +545,14 @@ local function jsonb_object_at(path, value)
   return object
 end
 
+-- "FROM unnest(ARRAY[$n::text, ...]) AS wanted(value)", binding each item.
+-- An ARRAY constructor, unlike a function call, takes any number of values.
+local function wanted_values_from(binds, items)
+  local values = {}
+  for _, placeholder in ipairs(bind_values(binds, items)) do values[#values + 1] = placeholder .. "::text" end
+  return "FROM unnest(ARRAY[" .. table.concat(values, ", ") .. "]) AS wanted(value)"
+end
+
 -- Adds a match for "some element of the jsonb array `array` has one of `items`
 -- (strings) at `path`" to where, binding each item: one containment
 -- (`array @> '[{path: item}]'`) per item, any of which may hold. A partial
@@ -561,11 +569,8 @@ local function add_array_contains_any(where, binds, array, path, items)
     where[#where + 1] = "FALSE"
     return
   end
-  local values = {}
-  for _, placeholder in ipairs(bind_values(binds, items)) do values[#values + 1] = placeholder .. "::text" end
   where[#where + 1] = array .. " @> ANY (ARRAY(SELECT jsonb_build_array(" ..
-    jsonb_object_at(path, "wanted.value") .. ") FROM unnest(ARRAY[" ..
-    table.concat(values, ", ") .. "]) AS wanted(value)))"
+    jsonb_object_at(path, "wanted.value") .. ") " .. wanted_values_from(binds, items) .. "))"
 end
 
 local CREATED_AT_SORT_PATTERN = "^[0-9]{4}-[0-9]{2}-[0-9]{2}T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]([.][0-9]+)?(Z|[+-]([01][0-9]|2[0-3]):[0-5][0-9])$"
