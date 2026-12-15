@@ -142,6 +142,31 @@ const searches = [
   },
 ];
 
+// Rows must match the base and number `count` (lookahead included).
+const rowCount = (count) => (after, before) => {
+  assert.equal(after.length, count);
+  assert.deepEqual(after, before);
+};
+
+// Name searches over actors.sql and records.sql: a selective name, a
+// description word, the same word as a two-letter term (no trigram), a word in
+// almost every name, a miss, literal wildcards and a selective relevance page.
+function nameSearches(common, counts) {
+  return [
+    { name: "selective", params: { search: "wetland" }, check: rowCount(counts.selective) },
+    { name: "description", params: { search: "kenya" }, check: rowCount(counts.description) },
+    { name: "short", params: { search: "ke" }, check: rowCount(counts.description) },
+    { name: "common", params: { search: common }, check: rowCount(26) },
+    { name: "miss", params: { search: "absent" }, check: rowCount(0) },
+    { name: "literal", params: { search: String.raw`  rATe %_!\  ` }, check: rowCount(1) },
+    {
+      name: "relevance",
+      params: { search: "wetland", sortBy: "relevance" },
+      check: rowCount(counts.selective),
+    },
+  ];
+}
+
 // Measure the extra cost over the same page, including on refs predating includeTotal.
 function countedPage(name, baseParams, expected) {
   return {
@@ -360,8 +385,15 @@ try {
     countedPage("filtered later page", { ...orgFilters, cursor: orgCursor, limit: 5 }, 49),
     countedPage("no matches", { visibility: "absent", limit: 1 }, 0),
   ]);
-  await compare("searchProfiles", [{ name: "blank", params: { search: "" } }]);
-  await compare("searchOrganizations", [{ name: "blank", params: { search: "" } }]);
+  await compare("searchProfiles", [
+    { name: "blank", params: { search: "" } },
+    ...nameSearches("profile", { selective: 10, description: 9 }),
+  ]);
+  await compare("searchOrganizations", [
+    { name: "blank", params: { search: "" } },
+    // Ten legal names and five profiles; descriptions are on profiles.
+    ...nameSearches("organization", { selective: 15, description: 4 }),
+  ]);
   await load(new URL("./records.sql", import.meta.url));
   for (const [endpoint, filters] of Object.entries(recordFilters)) {
     // One oversized evaluation is omitted by the view, independently of validation.
@@ -421,7 +453,10 @@ try {
   })) {
     await compareUris(endpoint, collection);
   }
-  await compare("searchBadgeDefinitions", [{ name: "blank", params: { search: "" } }]);
+  await compare("searchBadgeDefinitions", [
+    { name: "blank", params: { search: "" } },
+    ...nameSearches("badge", { selective: 5, description: 4 }),
+  ]);
   await compareRelationships();
   // 12,000 awards and receipts, as in the plan tests.
   await load(new URL("../pglite/awards-receipts.sql", import.meta.url));

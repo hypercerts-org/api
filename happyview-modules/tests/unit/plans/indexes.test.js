@@ -1,4 +1,4 @@
-// The API's own indexes (validator migrations 002 to 005) in the plans of the
+// The API's own indexes (validator migrations 002 to 006) in the plans of the
 // queries they exist for, on a production-sized dataset.
 import { readFileSync } from "node:fs";
 import test, { after } from "node:test";
@@ -52,6 +52,14 @@ const cases = {
   getReposts: [[{ subject: reacted }, "hc_repost_subject_uri"]],
   searchActivities: [[{ search: "wetland" }, "hc_record_search_trgm"]],
   searchCollections: [[{ search: "kenya" }, "hc_record_search_trgm"]],
+  searchProfiles: [
+    [{ search: "wetland" }, "hc_profile_search_trgm"],
+    [{ search: "kenya", sortBy: "relevance" }, "hc_profile_search_trgm"],
+  ],
+  searchOrganizations: [
+    [{ search: "wetland" }, "hc_organization_search_trgm", "hc_profile_search_trgm"],
+  ],
+  searchBadgeDefinitions: [[{ search: "wetland" }, "hc_badge_definition_search_trgm"]],
 };
 
 for (const [endpoint, filters] of Object.entries(cases)) {

@@ -57,6 +57,19 @@ for (const [endpoint, params] of Object.entries(lists)) {
   });
 }
 
+// Searches for terms the trigram indexes cannot serve parse each candidate once.
+for (const endpoint of [
+  "searchProfiles",
+  "searchOrganizations",
+  "searchBadgeDefinitions",
+  "searchActivities",
+  "searchCollections",
+]) {
+  test(`${endpoint} for a short term parses each record once`, async () => {
+    await assertPlan(db, source(endpoint), { search: "ke" }, { parsesOnce: true });
+  });
+}
+
 // Lists that moved to the shared counted shape parse each record once there too.
 for (const endpoint of ["listActivities", "listCollections", "listReceipts", "listBadgeAwards"]) {
   test(`${endpoint} with includeTotal parses each record once`, async () => {
