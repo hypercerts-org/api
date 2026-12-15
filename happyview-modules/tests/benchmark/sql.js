@@ -560,6 +560,38 @@ try {
     "searchCollections",
     collectionFilters.map(({ name, params }) => ({ name, params: { ...params, search: "" } })),
   );
+  // 12,000 activities with contributors, as in the plan tests: a DID with 2,000
+  // activities, one with a single inline, AT-URI or linked match, 100 DIDs, a
+  // publisher with 40 activities through involvedActors and a miss.
+  await load(new URL("../pglite/activity-contributors.sql", import.meta.url));
+  const contributor = (key) => `did:plc:${key}`;
+  const hundredContributors = Array.from({ length: 100 }, (_, i) => contributor(`m${2001 + i}`));
+  const contributorFilters = [
+    { name: "popular contributor", params: { contributors: [contributor("popular")] } },
+    { name: "one contributor", params: { contributors: [contributor("m100")] } },
+    { name: "AT-URI contributor", params: { contributors: [contributor("u99")] } },
+    { name: "linked contributor", params: { contributors: [contributor("l500")] } },
+    { name: "100 contributors", params: { contributors: hundredContributors } },
+    { name: "missing contributor", params: { contributors: [contributor("missing")] } },
+    { name: "publisher actor", params: { involvedActors: [contributor("a7")] } },
+    { name: "100 actors", params: { involvedActors: hundredContributors } },
+  ];
+  await compare("listActivities", [
+    ...contributorFilters,
+    counted("popular contributor + total", {
+      contributors: [contributor("popular")],
+      includeTotal: true,
+    }),
+    counted("100 contributors + total", { contributors: hundredContributors, includeTotal: true }),
+    counted("missing contributor + total", {
+      contributors: [contributor("missing")],
+      includeTotal: true,
+    }),
+  ]);
+  await compare(
+    "searchActivities",
+    contributorFilters.map(({ name, params }) => ({ name, params: { ...params, search: "" } })),
+  );
 } finally {
   await Array.fromAsync(new Set(dbs), (each) => each.close());
 }

@@ -1,4 +1,4 @@
-// The API's own indexes (validator migrations 002 to 010) in the plans of the
+// The API's own indexes (validator migrations 002 to 011) in the plans of the
 // queries they exist for, on a production-sized dataset.
 
 import assert from "node:assert/strict";
@@ -9,9 +9,10 @@ import { assertPlan, createPlanDatabase, nodes, queryPlan } from "../../pglite/p
 
 const db = await createPlanDatabase();
 after(() => db.close());
-// Evaluations, acknowledgements, attachments and measurements by subject, and
-// collections by item and tag (context-subjects.sql, context-subject-arrays.sql
-// and collection-items-tags.sql, 12,000 of each) get a database of their own:
+// Evaluations, acknowledgements, attachments and measurements by subject,
+// collections by item and tag, and activities by contributor
+// (context-subjects.sql, context-subject-arrays.sql, collection-items-tags.sql
+// and activity-contributors.sql, 12,000 of each) get a database of their own:
 // 24,000 more rows in the shared one shift its sampled statistics, and the
 // searchActivities plan below then reads the collection index instead of the
 // trigram index.
@@ -22,6 +23,7 @@ await loadSql(
   new URL("../../pglite/context-subjects.sql", import.meta.url),
   new URL("../../pglite/context-subject-arrays.sql", import.meta.url),
   new URL("../../pglite/collection-items-tags.sql", import.meta.url),
+  new URL("../../pglite/activity-contributors.sql", import.meta.url),
 );
 after(() => contextDb.close());
 
@@ -265,6 +267,80 @@ for (const [endpoint, extra, counted] of [
       await assertPlan(contextDb, source(endpoint), { ...filters, ...extra }, { parsesOnce: true });
     });
   }
+}
+
+// Activities by contributor (activity-contributors.sql), on listActivities and
+// on searchActivities without a search term: an inline DID with one or two
+// activities, 100 of them, an AT-URI identity's account, a linked
+// contributorInformation identifier and an AT-URI identifier's account, a
+// miss, and involvedActors for a publisher with 40 activities and for 100
+// DIDs with a total; custom plans for a DID with 2,000 activities and 100 DIDs.
+// The linked branch finds contributorInformation records through
+// hc_contributor_information_identifier, except in custom plans for many DIDs,
+// which read that (smaller) collection instead, as for evaluation subjects.
+const contributor = (key) => `did:plc:${key}`;
+const hundredContributors = Array.from({ length: 100 }, (_, i) => contributor(`m${2001 + i}`));
+const contributorIndexes = ["hc_activity_contributors", "hc_contributor_information_identifier"];
+const contributorCases = [
+  [{ contributors: contributor("m100") }, contributorIndexes],
+  [{ contributors: hundredContributors }, contributorIndexes],
+  [{ contributors: contributor("u99") }, contributorIndexes],
+  [{ contributors: contributor("l500") }, contributorIndexes],
+  [{ contributors: contributor("l505") }, contributorIndexes],
+  [{ contributors: contributor("missing") }, contributorIndexes],
+  [
+    { involvedActors: contributor("a7") },
+    [...contributorIndexes, "happyview_records_did_collection_idx"],
+  ],
+  [{ involvedActors: hundredContributors }, contributorIndexes],
+];
+const contributorCustomCases = [
+  [{ contributors: contributor("popular") }, contributorIndexes],
+  [{ contributors: hundredContributors }, ["hc_activity_contributors"]],
+  [{ involvedActors: hundredContributors }, ["hc_activity_contributors"]],
+];
+for (const [endpoint, extra, counted] of [
+  ["listActivities", {}, { includeTotal: true }],
+  ["searchActivities", { search: "" }, {}],
+]) {
+  const generic = [...contributorCases];
+  if (counted.includeTotal) {
+    generic.push([{ contributors: contributor("missing"), ...counted }, contributorIndexes]);
+    generic.push([{ involvedActors: hundredContributors, ...counted }, contributorIndexes]);
+  }
+  for (const [filters, indexes] of generic) {
+    test(`${endpoint} ${describe(filters)} uses ${indexes.join(", ")}`, async () => {
+      await assertPlan(
+        contextDb,
+        source(endpoint),
+        { ...filters, ...extra },
+        { indexes, seqScan: false },
+      );
+    });
+  }
+  for (const [filters, indexes] of contributorCustomCases) {
+    test(`${endpoint} ${describe(filters)} custom plan uses ${indexes.join(", ")}`, async () => {
+      await assertPlan(
+        contextDb,
+        source(endpoint),
+        { ...filters, ...extra },
+        { indexes, seqScan: false, generic: false },
+      );
+    });
+  }
+  test(`${endpoint} with 100 contributors parses each record once`, async () => {
+    await assertPlan(
+      contextDb,
+      source(endpoint),
+      {
+        contributors: hundredContributors,
+        involvedActors: hundredContributors,
+        ...extra,
+        ...counted,
+      },
+      { parsesOnce: true },
+    );
+  });
 }
 
 // The counted list path parses each candidate record once.
