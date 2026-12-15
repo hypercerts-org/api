@@ -171,6 +171,8 @@ test("opt-in totals preserve page-only behavior when disabled", () => {
     ["app.certified.actor.listProfiles", "profiles", "ProfileQueryFailed"],
     ["app.certified.actor.listOrganizations", "actors", "OrganizationQueryFailed"],
     ["app.certified.graph.listEntityFollowing", "entities", "EntityFollowQueryFailed"],
+    ["app.certified.feed.getActorLikes", "likes", "LikeQueryFailed"],
+    ["app.certified.feed.getActorReposts", "reposts", "RepostQueryFailed"],
     ["app.certified.badge.listBadgeAwards", "badgeAwards", "BadgeAwardQueryFailed"],
     ["app.certified.badge.listBadgeDefinitions", "badgeDefinitions", "BadgeDefinitionQueryFailed"],
     ["app.certified.badge.listBadgeResponses", "badgeResponses", "BadgeResponseQueryFailed"],
@@ -243,6 +245,40 @@ test("opt-in totals preserve page-only behavior when disabled", () => {
     const search = cases(endpoint, "error:includeTotal-on-search");
     assert.match(search.outcome.error, /^InvalidRequest:/);
     assert.equal(Object.keys(search.calls).length, 0);
+  }
+});
+
+test("relationship lists that always count accept includeTotal without changing their response", () => {
+  const cases = (endpoint, name) =>
+    records.find((record) => record.endpoint === endpoint && record.case === name);
+  for (const [endpoint, countKey, queryError] of [
+    ["app.certified.feed.getLikes", "likeCount", "LikeQueryFailed"],
+    ["app.certified.feed.getReposts", "repostCount", "RepostQueryFailed"],
+    ["app.certified.graph.listActorFollowers", "totalCount", "ActorFollowQueryFailed"],
+    ["app.certified.graph.listActorFollowing", "totalCount", "ActorFollowQueryFailed"],
+    ["app.certified.graph.listEntityFollowers", "totalCount", "EntityFollowQueryFailed"],
+  ]) {
+    const ordinary = cases(endpoint, "default");
+    assert.equal(ordinary.outcome.result[countKey], 0, `${endpoint}: counts without the flag`);
+    for (const value of ["boolean:true", "boolean:false", "string:true", "string:false"]) {
+      const flagged = cases(endpoint, `filter:includeTotal=${value}`);
+      assert.deepEqual(flagged.calls, ordinary.calls, `${endpoint}: ${value} sends the same query`);
+      assert.deepEqual(
+        flagged.outcome,
+        ordinary.outcome,
+        `${endpoint}: ${value} keeps the response`,
+      );
+    }
+    // The shared total check bounds every count at 2^53 - 1, as standard lists do.
+    for (const label of ["negative", "fractional", "unsafe", "invalid"]) {
+      const invalidCount = cases(endpoint, `error:includeTotal-count-${label}`);
+      assert.match(invalidCount.outcome.error, new RegExp(`^${queryError}:`));
+    }
+    for (const label of ["invalid", "repeated"]) {
+      const invalidInput = cases(endpoint, `error:includeTotal-${label}`);
+      assert.match(invalidInput.outcome.error, /^InvalidRequest:/);
+      assert.equal(Object.keys(invalidInput.calls).length, 0);
+    }
   }
 });
 

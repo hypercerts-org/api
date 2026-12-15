@@ -51,12 +51,7 @@ local function record_page_rows(page)
   end
   local rows = page.query(sql, values)
   if not page.include_total then return rows end
-  local count = rows[1] and tonumber(rows[1].total_count)
-  if not count or count < 0 or count > 9007199254740991 or count % 1 ~= 0 then
-    error(page.failure .. ": " .. (page.record_name or "record") .. " count unavailable", 0)
-  end
-  if rows[1].uri == nil then rows = {} end
-  return rows, count
+  return counted_page_rows(rows, page.failure .. ": " .. (page.record_name or "record") .. " count unavailable")
 end
 
 -- Only project and hydrate rows after removing the lookahead.

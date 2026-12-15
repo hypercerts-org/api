@@ -1647,6 +1647,16 @@
             }
           },
           {
+            "name": "includeTotal",
+            "in": "query",
+            "required": false,
+            "description": "When true, include totalCount: the exact number of matching relationships (one per liked subject URI), before cursor and limit, also on an empty page. Omit or set to false to skip counting.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
             "name": "sortDirection",
             "in": "query",
             "required": false,
@@ -1796,6 +1806,16 @@
             }
           },
           {
+            "name": "includeTotal",
+            "in": "query",
+            "required": false,
+            "description": "When true, include totalCount: the exact number of matching relationships (one per reposted subject URI), before cursor and limit, also on an empty page. Omit or set to false to skip counting.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
             "name": "sortDirection",
             "in": "query",
             "required": false,
@@ -1877,6 +1897,16 @@
             "schema": {
               "type": "string",
               "format": "at-uri"
+            }
+          },
+          {
+            "name": "includeTotal",
+            "in": "query",
+            "required": false,
+            "description": "Accepted so clients can send the same parameters to every list; this list always returns likeCount, also when false. likeCount is the exact number of relationships after duplicates are collapsed, before cursor and limit, also on an empty page.",
+            "schema": {
+              "type": "boolean",
+              "default": false
             }
           },
           {
@@ -2016,6 +2046,16 @@
             "schema": {
               "type": "string",
               "format": "at-uri"
+            }
+          },
+          {
+            "name": "includeTotal",
+            "in": "query",
+            "required": false,
+            "description": "Accepted so clients can send the same parameters to every list; this list always returns repostCount, also when false. repostCount is the exact number of relationships after duplicates are collapsed, before cursor and limit, also on an empty page.",
+            "schema": {
+              "type": "boolean",
+              "default": false
             }
           },
           {
@@ -2401,6 +2441,16 @@
             }
           },
           {
+            "name": "includeTotal",
+            "in": "query",
+            "required": false,
+            "description": "Accepted so clients can send the same parameters to every list; this list always returns totalCount, also when false. totalCount is the exact number of relationships after duplicates are collapsed, before cursor and limit, also on an empty page.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
             "name": "sortDirection",
             "in": "query",
             "required": false,
@@ -2481,6 +2531,16 @@
             }
           },
           {
+            "name": "includeTotal",
+            "in": "query",
+            "required": false,
+            "description": "Accepted so clients can send the same parameters to every list; this list always returns totalCount, also when false. totalCount is the exact number of relationships after duplicates are collapsed, before cursor and limit, also on an empty page.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
             "name": "sortDirection",
             "in": "query",
             "required": false,
@@ -2558,6 +2618,16 @@
             "schema": {
               "type": "string",
               "format": "at-uri"
+            }
+          },
+          {
+            "name": "includeTotal",
+            "in": "query",
+            "required": false,
+            "description": "Accepted so clients can send the same parameters to every list; this list always returns totalCount, also when false. totalCount is the exact number of relationships after duplicates are collapsed, before cursor and limit, also on an empty page.",
+            "schema": {
+              "type": "boolean",
+              "default": false
             }
           },
           {
@@ -2735,7 +2805,7 @@
         "tags": [
           "app.certified.graph"
         ],
-        "description": "Beta query for raw account- and entity-follow records from any publisher. No authentication is required; duplicates are preserved, and before is an exclusive bound on publisher-declared createdAt. Pages are not a snapshot, so late indexing or concurrent changes may cause records to be missed.",
+        "description": "Beta query for raw account- and entity-follow records from any publisher. No authentication is required; duplicates are preserved, and before is an exclusive bound on publisher-declared createdAt. Pages are not a snapshot, so late indexing or concurrent changes may cause records to be missed. Unlike the relationship lists, this is a raw feed: it keeps duplicates, sorts newest first only and returns no total, so it has no sortDirection or includeTotal.",
         "parameters": [
           {
             "name": "before",
@@ -4077,7 +4147,7 @@
         "tags": [
           "org.hypercerts.collection"
         ],
-        "description": "Resolves one collection's embedded items in source order, one level only. Each item matches the current indexed record at itemIdentifier.uri while preserving the original itemIdentifier.cid so callers can detect version changes; nested collections are summaries, and unindexed or unsupported targets return record null. Pagination follows the latest indexed collection at the same URI across pages, even after collection changes; no version-change error or restart is required. Item additions, removals, or reordering may cause skipped or repeated results. There is no sortDirection parameter. Authentication is not required.",
+        "description": "Resolves one collection's embedded items in source order, one level only. Each item matches the current indexed record at itemIdentifier.uri while preserving the original itemIdentifier.cid so callers can detect version changes; nested collections are summaries, and unindexed or unsupported targets return record null. Pagination follows the latest indexed collection at the same URI across pages, even after collection changes; no version-change error or restart is required. Item additions, removals, or reordering may cause skipped or repeated results. Results follow the publisher's array order with a position cursor and are not deduplicated, so there is no sortDirection, includeTotal or totalCount. Authentication is not required.",
         "parameters": [
           {
             "name": "collection",
@@ -6927,6 +6997,11 @@
               "$ref": "#/components/schemas/app.certified.feed.getLikes.likeRecordView"
             }
           },
+          "totalCount": {
+            "type": "integer",
+            "description": "Distinct subject URIs among the actor's visible likes, even on an empty page. Only returned with includeTotal=true.",
+            "minimum": 0
+          },
           "cursor": {
             "type": "string",
             "description": "Next-page cursor; omitted when pagination is complete."
@@ -7038,6 +7113,11 @@
             "items": {
               "$ref": "#/components/schemas/app.certified.feed.getReposts.repostRecordView"
             }
+          },
+          "totalCount": {
+            "type": "integer",
+            "description": "Distinct subject URIs among the actor's visible reposts, even on an empty page. Only returned with includeTotal=true.",
+            "minimum": 0
           },
           "cursor": {
             "type": "string",
