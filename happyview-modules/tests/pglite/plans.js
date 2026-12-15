@@ -16,7 +16,8 @@ export async function createPlanDatabase() {
   return db;
 }
 
-function nodes(plan) {
+/** Every node of a plan, depth first. */
+export function nodes(plan) {
   return [plan, ...(plan.Plans ?? []).flatMap(nodes)];
 }
 

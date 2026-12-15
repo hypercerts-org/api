@@ -341,6 +341,13 @@ try {
         uris: [...Array.from({ length: 50 }, (_, i) => award((i + 1) * 10)), award(10), award(600)],
       },
     },
+    // A definition filter joins only the definition before the page.
+    { name: "badgeTypes page", params: { badgeTypes: ["selected"], limit: 5 } },
+    {
+      name: "badgeTypes + total",
+      params: { badgeTypes: ["selected"], limit: 5, includeTotal: true },
+      rows: [{ total_count: 0 }],
+    },
   ]);
   for (const [endpoint, collection] of Object.entries({
     listBadgeAwards: "app.certified.badge.award",

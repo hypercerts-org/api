@@ -132,13 +132,16 @@ local function badge_award_view(row)
   return view
 end
 
--- Joins each award (as `award`) to its exact badge definition version and its
--- recipient's latest response.
-local function badge_award_joins()
+-- Joins each award (as `award`) to its exact badge definition version as `badge`.
+local function badge_definition_join()
   return "LEFT JOIN " .. visible_records("badge") .. " ON badge.collection = " .. collection_literal(DEFINITION) .. " " ..
     "AND badge.uri = award.record::jsonb->'badge'->>'uri' " ..
-    "AND badge.cid = award.record::jsonb->'badge'->>'cid' " ..
-    badge_award_recipient_response_join()
+    "AND badge.cid = award.record::jsonb->'badge'->>'cid'"
+end
+
+-- Joins the page's awards to their badge definition and recipient response.
+local function badge_award_page_joins()
+  return badge_definition_join() .. " " .. badge_award_recipient_response_join()
 end
 
 local function list_badge_awards(authors, badge_uris, badge_types, subjects, responses, limit, cursor, direction,
@@ -152,10 +155,15 @@ local function list_badge_awards(authors, badge_uris, badge_types, subjects, res
     add_filter(where, values, uri_expression, badge_uris)
   end
   add_subject_filter(where, values, subjects)
-  -- Filters on the badge or response join run after the award is parsed.
-  local joined_where = {}
-  if badge_types then add_filter(joined_where, values, "badge.record::jsonb->>'badgeType'", badge_types) end
+  -- Filters on the badge or response join run after the award is parsed, and
+  -- each adds only the join it reads.
+  local joins, joined_where = {}, {}
+  if badge_types then
+    joins[#joins + 1] = badge_definition_join()
+    add_filter(joined_where, values, "badge.record::jsonb->>'badgeType'", badge_types)
+  end
   if responses then
+    joins[#joins + 1] = badge_award_recipient_response_join()
     if #responses == 0 then joined_where[#joined_where + 1] = "FALSE"
     else
       local placeholders = {}
@@ -182,7 +190,7 @@ local function list_badge_awards(authors, badge_uris, badge_types, subjects, res
   -- badge and response to the page only.
   local matches = parsed_records(visible_records("award"), table.concat(where, " AND "), "award") ..
     " CROSS JOIN LATERAL (SELECT " .. created_at_sort("award") .. " AS sort_at) sorted" ..
-    (#joined_where > 0 and " " .. badge_award_joins() .. " WHERE " .. table.concat(joined_where, " AND ") or "")
+    (#joined_where > 0 and " " .. table.concat(joins, " ") .. " WHERE " .. table.concat(joined_where, " AND ") or "")
   local page_order = " ORDER BY sort_at " .. ordering .. ", uri " .. ordering .. " LIMIT $" .. #values
   -- `page` names the page's (uri, sort_at) keys: `sorted` when counted, else the award.
   local page = include_total and "sorted" or "award"
@@ -205,12 +213,12 @@ local function list_badge_awards(authors, badge_uris, badge_types, subjects, res
       "page AS (SELECT * FROM matching" .. page_filter .. page_order .. ") " ..
       columns .. ", total.total_count FROM total LEFT JOIN (page AS sorted CROSS JOIN LATERAL " ..
       "(SELECT uri, did, cid, indexed_at, record AS raw_record, record FROM " .. visible_records() ..
-      " WHERE uri = sorted.uri LIMIT 1) AS award " .. badge_award_joins() .. ") ON TRUE" .. order
+      " WHERE uri = sorted.uri LIMIT 1) AS award " .. badge_award_page_joins() .. ") ON TRUE" .. order
   else
     -- A top-N sort keeps only the page's awards, so carry them along.
     sql = "WITH matching AS (SELECT award.*, sorted.sort_at FROM " .. matches .. ") " ..
       columns .. " FROM (SELECT * FROM matching" .. page_filter .. page_order .. ") AS award " ..
-      badge_award_joins() .. order
+      badge_award_page_joins() .. order
   end
   local rows = query(sql, values)
   local total_count

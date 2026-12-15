@@ -1,8 +1,10 @@
 // The default query of every list parses each candidate record once
 // (parsedRecords.lua): no plan node casts record::jsonb more than once per row.
+
+import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test, { after } from "node:test";
-import { assertPlan, createPlanDatabase } from "../../pglite/plans.js";
+import { assertPlan, createPlanDatabase, nodes, queryPlan } from "../../pglite/plans.js";
 
 const db = await createPlanDatabase();
 after(() => db.close());
@@ -59,5 +61,19 @@ for (const [endpoint, params] of Object.entries(lists)) {
 for (const endpoint of ["listActivities", "listCollections", "listReceipts", "listBadgeAwards"]) {
   test(`${endpoint} with includeTotal parses each record once`, async () => {
     await assertPlan(db, source(endpoint), { includeTotal: true, limit: 5 }, { parsesOnce: true });
+  });
+}
+
+// A badgeTypes filter joins only the badge definition before the page, so the
+// recipient response lookup runs for the page's awards alone.
+const responseLookups = (plan) =>
+  nodes(plan).filter(
+    (node) => node["Node Type"] === "Subquery Scan" && /^response/.test(node.Alias ?? ""),
+  ).length;
+for (const includeTotal of [false, true]) {
+  test(`listBadgeAwards filtered by badgeTypes${includeTotal ? " with includeTotal" : ""} looks up responses for the page only`, async () => {
+    const params = { badgeTypes: ["volunteer"], ...(includeTotal && { includeTotal }) };
+    const plan = await queryPlan(db, source("listBadgeAwards"), params);
+    assert.equal(responseLookups(plan), 1, JSON.stringify(plan, null, 1));
   });
 }
