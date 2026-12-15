@@ -1,4 +1,4 @@
-// The API's own indexes (validator migrations 002 to 007) in the plans of the
+// The API's own indexes (validator migrations 002 to 008) in the plans of the
 // queries they exist for, on a production-sized dataset.
 
 import assert from "node:assert/strict";
@@ -9,15 +9,17 @@ import { assertPlan, createPlanDatabase, nodes, queryPlan } from "../../pglite/p
 
 const db = await createPlanDatabase();
 after(() => db.close());
-// Evaluations and acknowledgements by subject (context-subjects.sql, 12,000 of
-// each) get a database of their own: 24,000 more rows in the shared one shift
-// its sampled statistics, and the searchActivities plan below then reads the
-// collection index instead of the trigram index.
+// Evaluations, acknowledgements, attachments and measurements by subject
+// (context-subjects.sql and context-subject-arrays.sql, 12,000 of each) get a
+// database of their own: 24,000 more rows in the shared one shift its sampled
+// statistics, and the searchActivities plan below then reads the collection
+// index instead of the trigram index.
 const contextDb = await createDatabase();
 await loadSql(
   contextDb,
   new URL("../../benchmark/records.sql", import.meta.url),
   new URL("../../pglite/context-subjects.sql", import.meta.url),
+  new URL("../../pglite/context-subject-arrays.sql", import.meta.url),
 );
 after(() => contextDb.close());
 
@@ -117,8 +119,10 @@ const hundredSubjects = Array.from({ length: 100 }, (_, i) => contextSubject(`s$
 for (const [endpoint, index] of [
   ["listEvaluations", "hc_evaluation_subject_uri"],
   ["listAcknowledgements", "hc_acknowledgement_subject_uri"],
+  ["listAttachments", "hc_attachment_subjects"],
+  ["listMeasurements", "hc_measurement_subjects"],
 ]) {
-  // One record, 100 subjects with two records each, a miss, and a total.
+  // One record, 100 subjects with one or two records each, a miss, and a total.
   for (const params of [
     { subjects: contextSubject("s100") },
     { subjects: hundredSubjects },
@@ -130,14 +134,31 @@ for (const [endpoint, index] of [
     });
   }
   // A custom plan for a subject with 2,000 records. Custom plans for about 75
-  // or more subjects read the collection index instead (see query-paths.md).
-  const params = { subjects: contextSubject("popular") };
-  test(`${endpoint} ${describe(params)} custom plan uses ${index}`, async () => {
-    await assertPlan(contextDb, source(endpoint), params, {
-      indexes: [index],
-      seqScan: false,
-      generic: false,
+  // or more evaluation or acknowledgement subjects read the collection index
+  // instead (see query-paths.md); attachments and measurements are checked at 100.
+  const custom = [{ subjects: contextSubject("popular") }];
+  if (index.endsWith("_subjects")) custom.push({ subjects: hundredSubjects });
+  for (const params of custom) {
+    test(`${endpoint} ${describe(params)} custom plan uses ${index}`, async () => {
+      await assertPlan(contextDb, source(endpoint), params, {
+        indexes: [index],
+        seqScan: false,
+        generic: false,
+      });
     });
+  }
+}
+
+// The subjects containment parses each candidate attachment or measurement
+// once, also for 100 subjects.
+for (const endpoint of ["listAttachments", "listMeasurements"]) {
+  test(`${endpoint} with 100 subjects parses each record once`, async () => {
+    await assertPlan(
+      contextDb,
+      source(endpoint),
+      { subjects: hundredSubjects },
+      { parsesOnce: true },
+    );
   });
 }
 

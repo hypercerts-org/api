@@ -475,7 +475,15 @@ try {
   await load(new URL("../pglite/context-subjects.sql", import.meta.url));
   const contextSubject = (key) => `at://did:plc:${key}/org.hypercerts.claim.activity/1`;
   const hundredSubjects = Array.from({ length: 100 }, (_, i) => contextSubject(`s${2001 + i}`));
-  for (const endpoint of ["listEvaluations", "listAcknowledgements"]) {
+  // 12,000 attachments and measurements with the same kinds of subjects, in
+  // subjects arrays of one or two entries.
+  await load(new URL("../pglite/context-subject-arrays.sql", import.meta.url));
+  for (const endpoint of [
+    "listEvaluations",
+    "listAcknowledgements",
+    "listAttachments",
+    "listMeasurements",
+  ]) {
     await compare(endpoint, [
       { name: "popular subject", params: { subjects: [contextSubject("popular")] } },
       counted("popular subject + total", {
