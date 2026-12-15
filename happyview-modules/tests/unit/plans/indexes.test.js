@@ -1,13 +1,25 @@
-// The API's own indexes (validator migrations 002 to 006) in the plans of the
+// The API's own indexes (validator migrations 002 to 007) in the plans of the
 // queries they exist for, on a production-sized dataset.
 
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test, { after } from "node:test";
+import { createDatabase, loadSql } from "../../pglite/happyview.js";
 import { assertPlan, createPlanDatabase, nodes, queryPlan } from "../../pglite/plans.js";
 
 const db = await createPlanDatabase();
 after(() => db.close());
+// Evaluations and acknowledgements by subject (context-subjects.sql, 12,000 of
+// each) get a database of their own: 24,000 more rows in the shared one shift
+// its sampled statistics, and the searchActivities plan below then reads the
+// collection index instead of the trigram index.
+const contextDb = await createDatabase();
+await loadSql(
+  contextDb,
+  new URL("../../benchmark/records.sql", import.meta.url),
+  new URL("../../pglite/context-subjects.sql", import.meta.url),
+);
+after(() => contextDb.close());
 
 const source = (name) =>
   readFileSync(new URL(`../../../lua/endpoints/${name}.lua`, import.meta.url), "utf8");
@@ -64,9 +76,15 @@ const cases = {
   searchBadgeDefinitions: [[{ search: "wetland" }, "hc_badge_definition_search_trgm"]],
 };
 
+// Test names list long value arrays by their length.
+const describe = (params) =>
+  JSON.stringify(params, (_key, value) =>
+    Array.isArray(value) && value.length > 2 ? `${value.length} values` : value,
+  );
+
 for (const [endpoint, filters] of Object.entries(cases)) {
   for (const [params, ...indexes] of filters) {
-    test(`${endpoint} ${JSON.stringify(params)} uses ${indexes.join(", ")}`, async () => {
+    test(`${endpoint} ${describe(params)} uses ${indexes.join(", ")}`, async () => {
       await assertPlan(db, source(endpoint), params, { indexes, seqScan: false });
     });
   }
@@ -88,10 +106,39 @@ const customCases = {
 
 for (const [endpoint, filters] of Object.entries(customCases)) {
   for (const [params, ...indexes] of filters) {
-    test(`${endpoint} ${JSON.stringify(params)} custom plan uses ${indexes.join(", ")}`, async () => {
+    test(`${endpoint} ${describe(params)} custom plan uses ${indexes.join(", ")}`, async () => {
       await assertPlan(db, source(endpoint), params, { indexes, seqScan: false, generic: false });
     });
   }
+}
+
+const contextSubject = (key) => `at://did:plc:${key}/org.hypercerts.claim.activity/1`;
+const hundredSubjects = Array.from({ length: 100 }, (_, i) => contextSubject(`s${2001 + i}`));
+for (const [endpoint, index] of [
+  ["listEvaluations", "hc_evaluation_subject_uri"],
+  ["listAcknowledgements", "hc_acknowledgement_subject_uri"],
+]) {
+  // One record, 100 subjects with two records each, a miss, and a total.
+  for (const params of [
+    { subjects: contextSubject("s100") },
+    { subjects: hundredSubjects },
+    { subjects: contextSubject("missing") },
+    { subjects: hundredSubjects, includeTotal: true },
+  ]) {
+    test(`${endpoint} ${describe(params)} uses ${index}`, async () => {
+      await assertPlan(contextDb, source(endpoint), params, { indexes: [index], seqScan: false });
+    });
+  }
+  // A custom plan for a subject with 2,000 records. Custom plans for about 75
+  // or more subjects read the collection index instead (see query-paths.md).
+  const params = { subjects: contextSubject("popular") };
+  test(`${endpoint} ${describe(params)} custom plan uses ${index}`, async () => {
+    await assertPlan(contextDb, source(endpoint), params, {
+      indexes: [index],
+      seqScan: false,
+      generic: false,
+    });
+  });
 }
 
 // The counted list path parses each candidate record once.

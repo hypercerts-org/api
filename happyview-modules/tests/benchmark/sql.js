@@ -470,6 +470,27 @@ try {
   await load(new URL("../pglite/awards-receipts.sql", import.meta.url));
   await compare("listReceipts", defaultPages);
   await compare("listBadgeAwards", defaultPages);
+  // 12,000 evaluations and acknowledgements, as in the plan tests: a subject
+  // with 2,000 records, one with a single record, 100 subjects and a miss.
+  await load(new URL("../pglite/context-subjects.sql", import.meta.url));
+  const contextSubject = (key) => `at://did:plc:${key}/org.hypercerts.claim.activity/1`;
+  const hundredSubjects = Array.from({ length: 100 }, (_, i) => contextSubject(`s${2001 + i}`));
+  for (const endpoint of ["listEvaluations", "listAcknowledgements"]) {
+    await compare(endpoint, [
+      { name: "popular subject", params: { subjects: [contextSubject("popular")] } },
+      counted("popular subject + total", {
+        subjects: [contextSubject("popular")],
+        includeTotal: true,
+      }),
+      { name: "one subject", params: { subjects: [contextSubject("s100")] } },
+      { name: "100 subjects", params: { subjects: hundredSubjects } },
+      counted("100 subjects + total", { subjects: hundredSubjects, includeTotal: true }),
+      counted("missing subject + total", {
+        subjects: [contextSubject("missing")],
+        includeTotal: true,
+      }),
+    ]);
+  }
 } finally {
   await Array.fromAsync(new Set(dbs), (each) => each.close());
 }
