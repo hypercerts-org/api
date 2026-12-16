@@ -621,7 +621,7 @@
             "name": "hasOrganizationRecord",
             "in": "query",
             "required": false,
-            "description": "Filter by whether the account has an app.certified.actor.organization/self record: true keeps only organizations, false only accounts without one. false does not prove the account is a person.",
+            "description": "Filter by whether the account has an app.certified.actor.organization/self record. false keeps accounts without one, regardless of profile presence; it does not prove the account is a person.",
             "schema": {
               "type": "boolean"
             }
@@ -640,7 +640,7 @@
             "name": "sortBy",
             "in": "query",
             "required": false,
-            "description": "createdAt orders by creation time, then DID, following sortDirection. relevance puts the best matches first, scoring the better of the two names: name equal to the search term, then name starting with it, then a word in the name starting with it, then the name containing it. Ties keep the createdAt order. Cursors are bound to sortBy.",
+            "description": "createdAt orders by creation time, then DID, following sortDirection. relevance puts the best matches first, scoring the better of the two names: name equal to the search term, then name starting with it, then a word in the name starting with it, then the name containing it. Ties keep the createdAt order, so a blank search term returns the createdAt order. Cursors are bound to sortBy.",
             "schema": {
               "type": "string",
               "enum": [
@@ -830,7 +830,7 @@
             "name": "sortBy",
             "in": "query",
             "required": false,
-            "description": "createdAt orders by creation time, then AT-URI, following sortDirection. relevance puts the best matches first: name equal to the search term, then name starting with it, then a word in the name starting with it, then the name containing it, then a match elsewhere (such as the description). Ties keep the createdAt order. Cursors are bound to sortBy.",
+            "description": "createdAt orders by creation time, then AT-URI, following sortDirection. relevance puts the best matches first: name equal to the search term, then name starting with it, then a word in the name starting with it, then the name containing it, then a match elsewhere (such as the description). Ties keep the createdAt order, so a blank search term returns the createdAt order. Cursors are bound to sortBy.",
             "schema": {
               "type": "string",
               "enum": [
@@ -968,7 +968,7 @@
             "name": "sortBy",
             "in": "query",
             "required": false,
-            "description": "createdAt orders by creation time, then AT-URI, following sortDirection. relevance puts the best matches first: name equal to the search term, then name starting with it, then a word in the name starting with it, then the name containing it, then a match elsewhere (such as the description). Ties keep the createdAt order. Cursors are bound to sortBy.",
+            "description": "createdAt orders by creation time, then AT-URI, following sortDirection. relevance puts the best matches first: name equal to the search term, then name starting with it, then a word in the name starting with it, then the name containing it, then a match elsewhere (such as the description). Ties keep the createdAt order, so a blank search term returns the createdAt order. Cursors are bound to sortBy.",
             "schema": {
               "type": "string",
               "enum": [
@@ -1698,7 +1698,7 @@
             "name": "sortBy",
             "in": "query",
             "required": false,
-            "description": "createdAt orders by creation time, then AT-URI, following sortDirection. relevance puts the best matches first: name equal to the search term, then name starting with it, then a word in the name starting with it, then the name containing it, then a match elsewhere (such as the description). Ties keep the createdAt order. Cursors are bound to sortBy.",
+            "description": "createdAt orders by creation time, then AT-URI, following sortDirection. relevance puts the best matches first: name equal to the search term, then name starting with it, then a word in the name starting with it, then the name containing it, then a match elsewhere (such as the description). Ties keep the createdAt order, so a blank search term returns the createdAt order. Cursors are bound to sortBy.",
             "schema": {
               "type": "string",
               "enum": [
@@ -4056,7 +4056,7 @@
             "name": "sortBy",
             "in": "query",
             "required": false,
-            "description": "createdAt orders by creation time, then AT-URI, following sortDirection. relevance puts the best matches first: name equal to the search term, then name starting with it, then a word in the name starting with it, then the name containing it, then a match elsewhere (such as the description). Ties keep the createdAt order. Cursors are bound to sortBy.",
+            "description": "createdAt orders by creation time, then AT-URI, following sortDirection. relevance puts the best matches first: name equal to the search term, then name starting with it, then a word in the name starting with it, then the name containing it, then a match elsewhere (such as the description). Ties keep the createdAt order, so a blank search term returns the createdAt order. Cursors are bound to sortBy.",
             "schema": {
               "type": "string",
               "enum": [
@@ -4523,7 +4523,7 @@
             "name": "sortBy",
             "in": "query",
             "required": false,
-            "description": "createdAt orders by creation time, then AT-URI, following sortDirection. relevance puts the best matches first: name equal to the search term, then name starting with it, then a word in the name starting with it, then the name containing it, then a match elsewhere (such as the description). Ties keep the createdAt order. Cursors are bound to sortBy.",
+            "description": "createdAt orders by creation time, then AT-URI, following sortDirection. relevance puts the best matches first: name equal to the search term, then name starting with it, then a word in the name starting with it, then the name containing it, then a match elsewhere (such as the description). Ties keep the createdAt order, so a blank search term returns the createdAt order. Cursors are bound to sortBy.",
             "schema": {
               "type": "string",
               "enum": [
