@@ -59,16 +59,16 @@
         "tags": [
           "app.certified.actor"
         ],
-        "description": "Projects one actor's indexed profile, organization and primary location by DID. Makes one best-effort handle lookup against the configured resolver; the handle is omitted when it fails. An empty projection is not proof that an account exists. Authentication is not required.",
+        "description": "Projects one actor's indexed profile, organization and primary location by DID or handle. Uses one resolveMiniDoc lookup on the configured resolver (default Slingshot). Handle input requires successful resolution. For DID input, the handle is omitted if lookup fails. An empty projection is not proof that an account exists. Authentication is not required.",
         "parameters": [
           {
             "name": "actor",
             "in": "query",
             "required": true,
-            "description": "DID of the actor to look up. Handles are not accepted.",
+            "description": "DID or handle of the actor to look up.",
             "schema": {
               "type": "string",
-              "format": "did"
+              "format": "at-identifier"
             }
           }
         ],
@@ -92,7 +92,15 @@
         "x-lexicon-errors": [
           {
             "name": "InvalidRequest",
-            "description": "An actor DID or query parameter is invalid."
+            "description": "The actor is not a valid DID or handle, or an unsupported parameter was supplied."
+          },
+          {
+            "name": "HandleResolverConfigError",
+            "description": "HYPERCERTS_HANDLE_RESOLVER_URL is set but is not a valid HTTPS origin."
+          },
+          {
+            "name": "HandleResolutionFailed",
+            "description": "The resolver did not return a valid DID and matching handle."
           },
           {
             "name": "ActorQueryFailed",
@@ -162,16 +170,16 @@
         "tags": [
           "app.certified.actor"
         ],
-        "description": "Gets an actor's indexed organization sidecar, associated profile and location by DID. Authentication is not required.",
+        "description": "Gets an actor's indexed organization sidecar, associated profile and location by DID or handle. A handle costs one blue.microcosm.identity.resolveMiniDoc lookup on the configured resolver, or on https://slingshot.microcosm.blue when none is configured, which must return a valid DID together with the same handle, as for getActor and getProfile. A DID makes no resolver call. The response is the one for the resolved DID and omits handle. Authentication is not required.",
         "parameters": [
           {
             "name": "actor",
             "in": "query",
             "required": true,
-            "description": "DID of the actor to look up.",
+            "description": "DID or handle of the actor to look up.",
             "schema": {
               "type": "string",
-              "format": "did"
+              "format": "at-identifier"
             }
           }
         ],
@@ -195,11 +203,19 @@
         "x-lexicon-errors": [
           {
             "name": "InvalidRequest",
-            "description": "The actor DID is invalid or an unsupported parameter was supplied."
+            "description": "The actor is not a valid DID or handle, or an unsupported parameter was supplied."
+          },
+          {
+            "name": "HandleResolverConfigError",
+            "description": "HYPERCERTS_HANDLE_RESOLVER_URL is set but is not a valid HTTPS origin."
+          },
+          {
+            "name": "HandleResolutionFailed",
+            "description": "The resolver did not return a valid DID and matching handle."
           },
           {
             "name": "RecordNotFound",
-            "description": "No indexed organization sidecar exists for this DID."
+            "description": "No indexed organization sidecar exists for the actor's DID."
           },
           {
             "name": "OrganizationQueryFailed",
@@ -269,7 +285,7 @@
         "tags": [
           "app.certified.actor"
         ],
-        "description": "Gets an indexed Certified profile by DID or handle. Handles resolve to a DID through com.atproto.identity.resolveHandle on the configured resolver, or on https://slingshot.microcosm.blue when none is configured; no DID document is fetched for independent verification. Authentication is not required.",
+        "description": "Gets an indexed Certified profile by DID or handle. A handle costs one blue.microcosm.identity.resolveMiniDoc lookup on the configured resolver, or on https://slingshot.microcosm.blue when none is configured, which must return a valid DID together with the same handle; a handle that resolves to a DID one way only is rejected. A DID makes no resolver call. No DID document is fetched for independent verification. Authentication is not required.",
         "parameters": [
           {
             "name": "actor",
@@ -310,7 +326,7 @@
           },
           {
             "name": "HandleResolutionFailed",
-            "description": "The handle could not be resolved to a valid DID."
+            "description": "The resolver did not return a valid DID and matching handle."
           },
           {
             "name": "RecordNotFound",
@@ -637,7 +653,7 @@
             "name": "hasOrganizationRecord",
             "in": "query",
             "required": false,
-            "description": "Filter by whether the account has an app.certified.actor.organization/self record: true keeps only organizations, false only accounts without one. false does not prove the account is a person.",
+            "description": "Filter by whether the account has an app.certified.actor.organization/self record. false keeps accounts without one, regardless of profile presence; it does not prove the account is a person.",
             "schema": {
               "type": "boolean"
             }
@@ -656,7 +672,7 @@
             "name": "sortBy",
             "in": "query",
             "required": false,
-            "description": "createdAt orders by creation time, then DID, following sortDirection. relevance puts the best matches first, scoring the better of the two names: name equal to the search term, then name starting with it, then a word in the name starting with it, then the name containing it. Ties keep the createdAt order. Cursors are bound to sortBy.",
+            "description": "createdAt orders by creation time, then DID, following sortDirection. relevance puts the best matches first, scoring the better of the two names: name equal to the search term, then name starting with it, then a word in the name starting with it, then the name containing it. Ties keep the createdAt order, so a blank search term returns the createdAt order. Cursors are bound to sortBy.",
             "schema": {
               "type": "string",
               "enum": [
@@ -850,7 +866,7 @@
             "name": "sortBy",
             "in": "query",
             "required": false,
-            "description": "createdAt orders by creation time, then AT-URI, following sortDirection. relevance puts the best matches first: name equal to the search term, then name starting with it, then a word in the name starting with it, then the name containing it, then a match elsewhere (such as the description). Ties keep the createdAt order. Cursors are bound to sortBy.",
+            "description": "createdAt orders by creation time, then AT-URI, following sortDirection. relevance puts the best matches first: name equal to the search term, then name starting with it, then a word in the name starting with it, then the name containing it, then a match elsewhere (such as the description). Ties keep the createdAt order, so a blank search term returns the createdAt order. Cursors are bound to sortBy.",
             "schema": {
               "type": "string",
               "enum": [
@@ -992,7 +1008,7 @@
             "name": "sortBy",
             "in": "query",
             "required": false,
-            "description": "createdAt orders by creation time, then AT-URI, following sortDirection. relevance puts the best matches first: name equal to the search term, then name starting with it, then a word in the name starting with it, then the name containing it, then a match elsewhere (such as the description). Ties keep the createdAt order. Cursors are bound to sortBy.",
+            "description": "createdAt orders by creation time, then AT-URI, following sortDirection. relevance puts the best matches first: name equal to the search term, then name starting with it, then a word in the name starting with it, then the name containing it, then a match elsewhere (such as the description). Ties keep the createdAt order, so a blank search term returns the createdAt order. Cursors are bound to sortBy.",
             "schema": {
               "type": "string",
               "enum": [
@@ -1750,7 +1766,7 @@
             "name": "sortBy",
             "in": "query",
             "required": false,
-            "description": "createdAt orders by creation time, then AT-URI, following sortDirection. relevance puts the best matches first: name equal to the search term, then name starting with it, then a word in the name starting with it, then the name containing it, then a match elsewhere (such as the description). Ties keep the createdAt order. Cursors are bound to sortBy.",
+            "description": "createdAt orders by creation time, then AT-URI, following sortDirection. relevance puts the best matches first: name equal to the search term, then name starting with it, then a word in the name starting with it, then the name containing it, then a match elsewhere (such as the description). Ties keep the createdAt order, so a blank search term returns the createdAt order. Cursors are bound to sortBy.",
             "schema": {
               "type": "string",
               "enum": [
@@ -3007,8 +3023,7 @@
             "required": false,
             "description": "Opaque next-page cursor; keep before unchanged between pages.",
             "schema": {
-              "type": "string",
-              "maxLength": 8192
+              "type": "string"
             }
           }
         ],
@@ -4225,7 +4240,7 @@
             "name": "sortBy",
             "in": "query",
             "required": false,
-            "description": "createdAt orders by creation time, then AT-URI, following sortDirection. relevance puts the best matches first: name equal to the search term, then name starting with it, then a word in the name starting with it, then the name containing it, then a match elsewhere (such as the description). Ties keep the createdAt order. Cursors are bound to sortBy.",
+            "description": "createdAt orders by creation time, then AT-URI, following sortDirection. relevance puts the best matches first: name equal to the search term, then name starting with it, then a word in the name starting with it, then the name containing it, then a match elsewhere (such as the description). Ties keep the createdAt order, so a blank search term returns the createdAt order. Cursors are bound to sortBy.",
             "schema": {
               "type": "string",
               "enum": [
@@ -4708,7 +4723,7 @@
             "name": "sortBy",
             "in": "query",
             "required": false,
-            "description": "createdAt orders by creation time, then AT-URI, following sortDirection. relevance puts the best matches first: name equal to the search term, then name starting with it, then a word in the name starting with it, then the name containing it, then a match elsewhere (such as the description). Ties keep the createdAt order. Cursors are bound to sortBy.",
+            "description": "createdAt orders by creation time, then AT-URI, following sortDirection. relevance puts the best matches first: name equal to the search term, then name starting with it, then a word in the name starting with it, then the name containing it, then a match elsewhere (such as the description). Ties keep the createdAt order, so a blank search term returns the createdAt order. Cursors are bound to sortBy.",
             "schema": {
               "type": "string",
               "enum": [
@@ -6110,8 +6125,7 @@
             "required": false,
             "description": "Opaque cursor; keep direction and filters unchanged between pages.",
             "schema": {
-              "type": "string",
-              "maxLength": 8192
+              "type": "string"
             }
           }
         ],
@@ -6461,7 +6475,7 @@
             "anyOf": [
               {
                 "type": "string",
-                "description": "Resolved handle, populated only by getActor when a best-effort lookup succeeds. Omitted by every other endpoint; null is accepted for older responses.",
+                "description": "Resolved handle, populated only by getActor when resolution succeeds. Omitted by every other endpoint; null is accepted for older responses.",
                 "format": "handle"
               },
               {

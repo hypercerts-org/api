@@ -51,7 +51,7 @@ Set `limit` to the batch size or follow `cursor` with the same filters. Split ba
 
 ### Batch actor views by DID
 
-`app.certified.actor.getActors` takes 1–100 DIDs as repeated, unbracketed `actors` parameters (for example, `actors=did%3Aweb%3Aa.example&actors=did%3Aweb%3Ab.example`). It returns `{ actors }` in that order, including duplicates and DIDs without indexed sidecars. Use `getActor` with one `actor` parameter for a single `{ actor }` response. `getActors` never looks up handles, so its views omit `handle`; `getActor` makes one best-effort lookup.
+`app.certified.actor.getActors` takes 1–100 DIDs as repeated, unbracketed `actors` parameters (for example, `actors=did%3Aweb%3Aa.example&actors=did%3Aweb%3Ab.example`). It returns `{ actors }` in that order, including duplicates and DIDs without indexed sidecars. Use `getActor` with a single DID or handle (for example, `actor=alice.example`) for a single `{ actor }` response. `getActors` never looks up handles, so its views omit `handle`; `getActor` makes one lookup.
 
 ### Batch an actor's reactions for known subjects
 
@@ -102,6 +102,8 @@ for (;;) {
 ```
 
 Treat cursors as opaque. Do not decode, synthesize, or reuse one after changing a filter/sort. A changed query begins at page one. Use a bounded `limit`; the bundled contract shows many list queries allow 1–100 and default to 25, but check the exact schema instead of assuming those bounds apply universally. Page stability is endpoint-specific; a cursor does not imply snapshot isolation.
+
+Use the cursor limit declared by the endpoint. `listVocabTags` and `listRecentFollows` have no 8,192-character cap. A large `authors` filter on `listVocabTags` can produce a longer token. Pass it back in full and account for URL length limits when choosing a batch size.
 
 ## Request exact list totals
 

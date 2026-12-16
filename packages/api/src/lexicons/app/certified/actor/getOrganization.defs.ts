@@ -11,7 +11,7 @@ type $nsid = typeof $nsid;
 
 export { $nsid };
 
-export const $params = /*#__PURE__*/ l.params({"actor":/*#__PURE__*/ l.string({"format":"did"})});
+export const $params = /*#__PURE__*/ l.params({"actor":/*#__PURE__*/ l.string({"format":"at-identifier"})});
 
 export type $Params = l.InferOutput<typeof $params>;
 
@@ -20,8 +20,8 @@ export const $output = /*#__PURE__*/ l.payload("application/json", /*#__PURE__*/
 export type $Output<B = l.BinaryData> = l.InferPayload<typeof $output, B>;
 export type $OutputBody<B = l.BinaryData> = l.InferPayloadBody<typeof $output, B>;
 
-/** Gets an actor's indexed organization sidecar, associated profile and location by DID. Authentication is not required. */
-const main = /*#__PURE__*/ l.query($nsid, $params, $output, ["InvalidRequest","RecordNotFound","OrganizationQueryFailed"]);
+/** Gets an actor's indexed organization sidecar, associated profile and location by DID or handle. A handle costs one blue.microcosm.identity.resolveMiniDoc lookup on the configured resolver, or on https://slingshot.microcosm.blue when none is configured, which must return a valid DID together with the same handle, as for getActor and getProfile. A DID makes no resolver call. The response is the one for the resolved DID and omits handle. Authentication is not required. */
+const main = /*#__PURE__*/ l.query($nsid, $params, $output, ["InvalidRequest","HandleResolverConfigError","HandleResolutionFailed","RecordNotFound","OrganizationQueryFailed"]);
 
 export { main };
 

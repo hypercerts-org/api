@@ -53,6 +53,8 @@
         "../../lua/shared/recordView.lua",
         "../../lua/shared/profile.lua",
         "../../lua/shared/identityResolver.lua",
+        "../../lua/shared/actorHandle.lua",
+        "../../lua/shared/actorDid.lua",
         "../../lua/shared/profileLookup.lua"
       ],
       "config": {

@@ -4,9 +4,9 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test, { after } from "node:test";
-import { createDatabase, loadSql } from "../../pglite/happyview.js";
+import { createDatabase, loadSql, runHandler } from "../../pglite/happyview.js";
 import { assertPlan, createPlanDatabase, nodes, queryPlan } from "../../pglite/plans.js";
-import { hexCursor } from "../list-golden/harness.js";
+import { hexCursor } from "../list-cases/harness.js";
 
 const db = await createPlanDatabase();
 after(() => db.close());
@@ -20,7 +20,7 @@ after(() => db.close());
 const contextDb = await createDatabase();
 await loadSql(
   contextDb,
-  new URL("../../benchmark/records.sql", import.meta.url),
+  new URL("../../pglite/records.sql", import.meta.url),
   new URL("../../pglite/context-subjects.sql", import.meta.url),
   new URL("../../pglite/context-subject-arrays.sql", import.meta.url),
   new URL("../../pglite/collection-items-tags.sql", import.meta.url),
@@ -520,3 +520,34 @@ test("searchActors for 100 actors without a term uses (did, collection) and pars
     { indexes: ["happyview_records_did_collection_idx"], seqScan: false, parsesOnce: true },
   );
 });
+
+// getProfile and getOrganization (TECH-1063) resolve a handle to a DID before
+// querying, so a handle runs the same statements as its DID. Each of their
+// queries reads the account's own records through (did, collection), for an
+// indexed account and a miss.
+for (const endpoint of ["getProfile", "getOrganization"]) {
+  for (const [label, actor] of [
+    ["an indexed account", "did:web:actor20.invalid"],
+    ["a miss", "did:web:absent.invalid"],
+  ]) {
+    test(`${endpoint} for ${label} reads (did, collection) in every query`, async () => {
+      const [{ calls }] = await runHandler(db, source(endpoint), [
+        { name: label, params: { actor } },
+      ]);
+      assert.equal(calls.length, endpoint === "getProfile" ? 1 : 2);
+      for (const call of calls.keys()) {
+        await assertPlan(
+          db,
+          source(endpoint),
+          { actor },
+          {
+            call,
+            indexes: ["happyview_records_did_collection_idx"],
+            seqScan: false,
+            parsesOnce: true,
+          },
+        );
+      }
+    });
+  }
+}

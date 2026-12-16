@@ -611,11 +611,11 @@ local function badge_award_view(row)
   return view
 end
 
--- Joins each award (as `award`) to its exact badge definition version as `badge`.
+-- Joins each award (as `award`) to the current indexed version of its badge definition as `badge`,
+-- by AT-URI: editing a definition must not drop its earlier awards (TECH-1066).
 local function badge_definition_join()
   return "LEFT JOIN " .. visible_records("badge") .. " ON badge.collection = " .. collection_literal(DEFINITION) .. " " ..
-    "AND badge.uri = award.record::jsonb->'badge'->>'uri' " ..
-    "AND badge.cid = award.record::jsonb->'badge'->>'cid'"
+    "AND badge.uri = award.record::jsonb->'badge'->>'uri'"
 end
 
 -- Joins the page's awards to their badge definition and recipient response.

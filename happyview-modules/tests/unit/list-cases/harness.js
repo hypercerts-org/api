@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -197,28 +197,118 @@ end
 
 /** Runs every case against one bundle source; returns parsed per-case records. */
 export function runCases(source, cases, scriptVariables) {
-  const dir = mkdtempSync(path.join(tmpdir(), "list-golden-"));
+  return withBundle(source, (bundle) => {
+    const run = spawnSync("lua5.4", ["-E", "-"], {
+      input: program(bundle, cases, scriptVariables),
+      encoding: "utf8",
+      maxBuffer: 64 << 20,
+    });
+    if (run.error || run.status !== 0) {
+      throw new Error(`lua5.4 failed for ${bundle}: ${run.error ?? run.stderr}`);
+    }
+    return parseRecords(run.stdout);
+  });
+}
+
+// Reads jobs from stdin, each a byte length line and then a runner program, and
+// answers each with the runner's output and a NUL-marked end line. The runner
+// gives every case a fresh environment, so jobs do not see each other's state.
+const WORKER = String.raw`
+while true do
+  local size = io.read("n")
+  if not size then break end
+  io.read(1)
+  local program = io.read(size)
+  local ok, err = pcall(function() assert(load(program, "=runner", "t"))() end)
+  if not ok then io.write("\0error ", (tostring(err):gsub("\n", " ")), "\n") end
+  io.write("\0done\n")
+  io.flush()
+end
+`;
+
+/**
+ * Long-lived Lua processes that run cases as runCases does. Starting a process per
+ * call is slow from a Node process that holds a large PGlite heap. Call close() when done.
+ */
+export function luaPool(size) {
+  const dir = mkdtempSync(path.join(tmpdir(), "list-cases-"));
+  const bundles = new Map();
+  const idle = [];
+  const waiting = [];
+  const start = () => {
+    const worker = spawn("lua5.4", ["-E", "-e", WORKER], { stdio: ["pipe", "pipe", "inherit"] });
+    let output = "";
+    worker.stdout.setEncoding("utf8");
+    worker.stdout.on("data", (chunk) => {
+      output += chunk;
+      const end = output.indexOf("\0done\n");
+      if (end < 0) return;
+      const answer = output.slice(0, end);
+      output = output.slice(end + "\0done\n".length);
+      worker.answer(answer);
+    });
+    worker.on("exit", (code) => worker.answer?.(`\0error lua5.4 exited with ${code}`));
+    return worker;
+  };
+  const workers = Array.from({ length: size }, start);
+  idle.push(...workers);
+  const release = (worker) => {
+    const next = waiting.shift();
+    if (next) next(worker);
+    else idle.push(worker);
+  };
+  const bundleFor = (source) => {
+    if (!bundles.has(source)) {
+      const bundle = path.join(dir, `${bundles.size}.lua`);
+      writeFileSync(bundle, source);
+      bundles.set(source, bundle);
+    }
+    return bundles.get(source);
+  };
+  return {
+    async run(source, cases, scriptVariables) {
+      const bundle = bundleFor(source);
+      const worker = idle.pop() ?? (await new Promise((resolve) => waiting.push(resolve)));
+      try {
+        const answer = await new Promise((resolve) => {
+          worker.answer = resolve;
+          const job = program(bundle, cases, scriptVariables);
+          worker.stdin.write(`${Buffer.byteLength(job)}\n${job}`);
+        });
+        const failed = answer.indexOf("\0error ");
+        if (failed >= 0)
+          throw new Error(`lua5.4 failed for ${bundle}: ${answer.slice(failed + 7)}`);
+        return parseRecords(answer);
+      } finally {
+        worker.answer = undefined;
+        release(worker);
+      }
+    },
+    close() {
+      for (const worker of workers) worker.stdin.end();
+      rmSync(dir, { recursive: true, force: true });
+    },
+  };
+}
+
+function withBundle(source, run) {
+  const dir = mkdtempSync(path.join(tmpdir(), "list-cases-"));
   const bundle = path.join(dir, "bundle.lua");
   writeFileSync(bundle, source);
   try {
-    return execute(bundle, cases, scriptVariables);
+    return run(bundle);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 }
 
-function execute(bundle, cases, scriptVariables) {
+function program(bundle, cases, scriptVariables) {
   const settings = scriptVariables === undefined ? "nil" : lua(scriptVariables);
-  const program = `BUNDLE=${JSON.stringify(bundle)}\nSCRIPT_VARIABLES=${settings}\nCASES=${lua(cases.map(({ name, params, rows, rowsByCall }) => ({ name, params, rows, rowsByCall })))}\n${RUNNER}`;
-  const run = spawnSync("lua5.4", ["-E", "-"], {
-    input: program,
-    encoding: "utf8",
-    maxBuffer: 64 << 20,
-  });
-  if (run.error || run.status !== 0) {
-    throw new Error(`lua5.4 failed for ${bundle}: ${run.error ?? run.stderr}`);
-  }
-  const records = run.stdout
+  return `BUNDLE=${JSON.stringify(bundle)}\nSCRIPT_VARIABLES=${settings}\nCASES=${lua(cases.map(({ name, params, rows, rowsByCall }) => ({ name, params, rows, rowsByCall })))}\n${RUNNER}`;
+}
+
+function parseRecords(stdout) {
+  const records = stdout
     .trim()
     .split("\n")
     .map((line) => JSON.parse(line));
@@ -231,8 +321,8 @@ export const DB_ERROR = "db.raw query failed: ";
 
 // Handler rejections are `Name: message` (level-0 error, no source location).
 // A located error (`bundle:12: ...`) is kept unstripped so it fails here. Anything else is a
-// Lua runtime error, i.e. the harness or fixture rows are wrong, and a golden
-// that recorded it would pin a crash instead of behavior.
+// Lua runtime error, i.e. the harness or fixture rows are wrong, and a comparison
+// that accepted it would check a crash instead of behavior.
 function assertHandlerOutcome(name, { error }) {
   if (error === undefined || error.startsWith(DB_ERROR)) return;
   if (error.startsWith("stdin:") || !/^[A-Z][A-Za-z]+: /.test(error)) {
