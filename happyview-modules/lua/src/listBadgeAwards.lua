@@ -132,11 +132,11 @@ local function badge_award_view(row)
   return view
 end
 
--- Joins each award (as `award`) to its exact badge definition version as `badge`.
+-- Joins each award (as `award`) to the current indexed version of its badge definition as `badge`,
+-- by AT-URI: editing a definition must not drop its earlier awards (TECH-1066).
 local function badge_definition_join()
   return "LEFT JOIN " .. visible_records("badge") .. " ON badge.collection = " .. collection_literal(DEFINITION) .. " " ..
-    "AND badge.uri = award.record::jsonb->'badge'->>'uri' " ..
-    "AND badge.cid = award.record::jsonb->'badge'->>'cid'"
+    "AND badge.uri = award.record::jsonb->'badge'->>'uri'"
 end
 
 -- Joins the page's awards to their badge definition and recipient response.
@@ -223,12 +223,7 @@ local function list_badge_awards(authors, badge_uris, badge_types, subjects, res
   local rows = query(sql, values)
   local total_count
   if include_total then
-    total_count = rows[1] and tonumber(rows[1].total_count)
-    if not total_count or total_count < 0 or total_count > 9007199254740991 or total_count % 1 ~= 0 then
-      error("BadgeAwardQueryFailed: badge award count unavailable", 0)
-    end
-    -- `total LEFT JOIN page` yields one row with a NULL page when the page is empty.
-    if rows[1].uri == nil then rows = {} end
+    rows, total_count = counted_page_rows(rows, "BadgeAwardQueryFailed: badge award count unavailable")
   end
   local more = #rows > limit
   if more then rows[#rows] = nil end

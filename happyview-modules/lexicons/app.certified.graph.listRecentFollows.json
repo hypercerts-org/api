@@ -4,7 +4,7 @@
   "defs": {
     "main": {
       "type": "query",
-      "description": "Beta query for raw account- and entity-follow records from any publisher. No authentication is required; duplicates are preserved, and before is an exclusive bound on publisher-declared createdAt. Pages are not a snapshot, so late indexing or concurrent changes may cause records to be missed.",
+      "description": "Beta query for raw account- and entity-follow records from any publisher. No authentication is required; duplicates are preserved, and before is an exclusive bound on publisher-declared createdAt. Pages are not a snapshot, so late indexing or concurrent changes may cause records to be missed. Unlike the relationship lists, this is a raw feed: it keeps duplicates, sorts newest first only and returns no total, so it has no sortDirection or includeTotal.",
       "parameters": {
         "type": "params",
         "properties": {
@@ -21,7 +21,7 @@
             "description": "Maximum records per page; defaults to 25."
           },
           "cursor": {
-            "type": "string", "maxLength": 8192,
+            "type": "string",
             "description": "Opaque next-page cursor; keep before unchanged between pages."
           }
         }

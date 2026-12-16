@@ -127,9 +127,23 @@ local function parse_query_flag(values, key)
   return parse_optional_flag(values, key) == true
 end
 
+-- luacheck: push ignore 211
+-- A handler may bundle this file for either helper alone.
 local function parse_include_total(values)
   return parse_query_flag(values, "includeTotal")
 end
+
+-- A counted page carries its total on every row, and a single row with a NULL
+-- uri when the page is empty. Returns the page rows and the total, failing with
+-- message unless the total is an integer from 0 through 2^53 - 1, the largest
+-- a JSON number holds exactly.
+local function counted_page_rows(rows, message)
+  local count = rows[1] and tonumber(rows[1].total_count)
+  if not count or count < 0 or count > 9007199254740991 or count % 1 ~= 0 then error(message, 0) end
+  if rows[1].uri == nil then return {}, count end
+  return rows, count
+end
+-- luacheck: pop
 
 local function valid_did(value)
   if type(value) ~= "string" or #value > 2048 then return false end
@@ -287,6 +301,29 @@ local function keyset_cursor_encode(direction, row, ranked, signature)
   return cursor_encode({
     v = 2, s = "relevance", d = direction, r = tonumber(row.search_rank), t = row.sort_timestamp, u = row.uri,
   })
+end
+
+-- The keyset condition that continues a page after cursor {t, u}: later rows for
+-- asc, earlier ones for desc, comparing the query's sort_at and uri columns.
+-- Binds t and u to values; nil without a cursor.
+local function keyset_after_sql(values, cursor, direction)
+  if not cursor then return nil end
+  values[#values + 1] = cursor.t
+  local timestamp = "$" .. #values .. "::timestamptz"
+  values[#values + 1] = cursor.u
+  local uri = "$" .. #values
+  local operator = direction == "asc" and ">" or "<"
+  return "(sort_at, uri) " .. operator .. " (" .. timestamp .. ", " .. uri .. ")"
+end
+
+-- keyset_cursor_encode for the last row of a plain page. Fails as
+-- "<failure>: next-page cursor fields unavailable" when the row lacks its
+-- sort_timestamp or uri.
+local function next_page_cursor(direction, last, failure)
+  if not last or type(last.sort_timestamp) ~= "string" or type(last.uri) ~= "string" then
+    error(failure .. ": next-page cursor fields unavailable", 0)
+  end
+  return keyset_cursor_encode(direction, last)
 end
 
 -- decode_record_cursor, or for ranked pages a version 2 cursor with its rank.
@@ -574,11 +611,11 @@ local function badge_award_view(row)
   return view
 end
 
--- Joins each award (as `award`) to its exact badge definition version as `badge`.
+-- Joins each award (as `award`) to the current indexed version of its badge definition as `badge`,
+-- by AT-URI: editing a definition must not drop its earlier awards (TECH-1066).
 local function badge_definition_join()
   return "LEFT JOIN " .. visible_records("badge") .. " ON badge.collection = " .. collection_literal(DEFINITION) .. " " ..
-    "AND badge.uri = award.record::jsonb->'badge'->>'uri' " ..
-    "AND badge.cid = award.record::jsonb->'badge'->>'cid'"
+    "AND badge.uri = award.record::jsonb->'badge'->>'uri'"
 end
 
 -- Joins the page's awards to their badge definition and recipient response.
@@ -665,12 +702,7 @@ local function list_badge_awards(authors, badge_uris, badge_types, subjects, res
   local rows = query(sql, values)
   local total_count
   if include_total then
-    total_count = rows[1] and tonumber(rows[1].total_count)
-    if not total_count or total_count < 0 or total_count > 9007199254740991 or total_count % 1 ~= 0 then
-      error("BadgeAwardQueryFailed: badge award count unavailable", 0)
-    end
-    -- `total LEFT JOIN page` yields one row with a NULL page when the page is empty.
-    if rows[1].uri == nil then rows = {} end
+    rows, total_count = counted_page_rows(rows, "BadgeAwardQueryFailed: badge award count unavailable")
   end
   local more = #rows > limit
   if more then rows[#rows] = nil end

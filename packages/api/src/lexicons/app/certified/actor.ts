@@ -12,5 +12,6 @@ export * as listOrganizations from "./actor/listOrganizations.js";
 export * as listProfiles from "./actor/listProfiles.js";
 export * as organization from "@hypercerts-org/lexicon/app/certified/actor/organization";
 export * as profile from "@hypercerts-org/lexicon/app/certified/actor/profile";
+export * as searchActors from "./actor/searchActors.js";
 export * as searchOrganizations from "./actor/searchOrganizations.js";
 export * as searchProfiles from "./actor/searchProfiles.js";
