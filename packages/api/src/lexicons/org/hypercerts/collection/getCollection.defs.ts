@@ -24,7 +24,7 @@ export const $output = /*#__PURE__*/ l.payload("application/json", /*#__PURE__*/
 export type $Output<B = l.BinaryData> = l.InferPayload<typeof $output, B>;
 export type $OutputBody<B = l.BinaryData> = l.InferPayloadBody<typeof $output, B>;
 
-/** Looks up one indexed collection by exact AT-URI. Hydrates its author and exact-version location and tag sibling projections; the original collection record remains unchanged. Missing related target versions are null without hiding the collection. Authentication is not required. */
+/** Looks up one indexed collection by exact AT-URI. Hydrates its author and current indexed location and tag sibling projections matched by AT-URI while preserving each reference's pinned CID; the original collection record remains unchanged. Unindexed related targets are null without hiding the collection. Authentication is not required. */
 const main = /*#__PURE__*/ l.query($nsid, $params, $output, ["InvalidRequest","RecordNotFound"]);
 
 export { main };
@@ -73,47 +73,47 @@ const collectionActorView = /*#__PURE__*/ l.typedObject<CollectionActorView>($ns
 
 export { collectionActorView };
 
-/** Raw location record view with metadata and no author hydration, used for exact-version collection reference projections. */
+/** Raw location record view with metadata and no author hydration, matched by AT-URI for collection reference projections. */
 type LocationRecordView = { $type?: "org.hypercerts.collection.getCollection#locationRecordView";"uri":l.AtUriString;"cid":l.CidString;"indexedAt":l.DatetimeString | null;"did":l.DidString;"record":CertifiedLocation.Main };
 
 export type { LocationRecordView };
 
-/** Raw location record view with metadata and no author hydration, used for exact-version collection reference projections. */
+/** Raw location record view with metadata and no author hydration, matched by AT-URI for collection reference projections. */
 const locationRecordView = /*#__PURE__*/ l.typedObject<LocationRecordView>($nsid, "locationRecordView", /*#__PURE__*/ l.object({"uri":/*#__PURE__*/ l.string({"format":"at-uri"}),"cid":/*#__PURE__*/ l.string({"format":"cid"}),"indexedAt":/*#__PURE__*/ l.nullable(/*#__PURE__*/ l.string({"format":"datetime"})),"did":/*#__PURE__*/ l.string({"format":"did"}),"record":/*#__PURE__*/ l.ref<CertifiedLocation.Main>((() => CertifiedLocation.main) as any)}));
 
 export { locationRecordView };
 
-/** Raw vocabulary-tag record view with metadata and no author hydration, used for exact-version collection reference projections. */
+/** Raw vocabulary-tag record view with metadata and no author hydration, matched by AT-URI for collection reference projections. */
 type VocabTagRecordView = { $type?: "org.hypercerts.collection.getCollection#vocabTagRecordView";"uri":l.AtUriString;"cid":l.CidString;"indexedAt":l.DatetimeString | null;"did":l.DidString;"record":VocabTag.Main };
 
 export type { VocabTagRecordView };
 
-/** Raw vocabulary-tag record view with metadata and no author hydration, used for exact-version collection reference projections. */
+/** Raw vocabulary-tag record view with metadata and no author hydration, matched by AT-URI for collection reference projections. */
 const vocabTagRecordView = /*#__PURE__*/ l.typedObject<VocabTagRecordView>($nsid, "vocabTagRecordView", /*#__PURE__*/ l.object({"uri":/*#__PURE__*/ l.string({"format":"at-uri"}),"cid":/*#__PURE__*/ l.string({"format":"cid"}),"indexedAt":/*#__PURE__*/ l.nullable(/*#__PURE__*/ l.string({"format":"datetime"})),"did":/*#__PURE__*/ l.string({"format":"did"}),"record":/*#__PURE__*/ l.ref<VocabTag.Main>((() => VocabTag.main) as any)}));
 
 export { vocabTagRecordView };
 
-/** Original strong-reference URI and CID plus the exact referenced location record view, or null when that version is unavailable. */
+/** Original strong-reference URI and CID plus the current indexed location record view at that URI (record.cid may differ from cid if the location was edited), or null when unindexed. */
 type CollectionLocationView = { $type?: "org.hypercerts.collection.getCollection#collectionLocationView";"uri":l.AtUriString;"cid":l.CidString;"record":LocationRecordView | null };
 
 export type { CollectionLocationView };
 
-/** Original strong-reference URI and CID plus the exact referenced location record view, or null when that version is unavailable. */
+/** Original strong-reference URI and CID plus the current indexed location record view at that URI (record.cid may differ from cid if the location was edited), or null when unindexed. */
 const collectionLocationView = /*#__PURE__*/ l.typedObject<CollectionLocationView>($nsid, "collectionLocationView", /*#__PURE__*/ l.object({"uri":/*#__PURE__*/ l.string({"format":"at-uri"}),"cid":/*#__PURE__*/ l.string({"format":"cid"}),"record":/*#__PURE__*/ l.nullable(/*#__PURE__*/ l.ref<LocationRecordView>((() => locationRecordView) as any))}));
 
 export { collectionLocationView };
 
-/** Original strong-reference URI and CID plus the exact referenced vocabulary-tag record view, or null when that version is unavailable. */
+/** Original strong-reference URI and CID plus the current indexed vocabulary-tag record view at that URI (record.cid may differ from cid if the tag was edited), or null when unindexed. */
 type CollectionTagView = { $type?: "org.hypercerts.collection.getCollection#collectionTagView";"uri":l.AtUriString;"cid":l.CidString;"record":VocabTagRecordView | null };
 
 export type { CollectionTagView };
 
-/** Original strong-reference URI and CID plus the exact referenced vocabulary-tag record view, or null when that version is unavailable. */
+/** Original strong-reference URI and CID plus the current indexed vocabulary-tag record view at that URI (record.cid may differ from cid if the tag was edited), or null when unindexed. */
 const collectionTagView = /*#__PURE__*/ l.typedObject<CollectionTagView>($nsid, "collectionTagView", /*#__PURE__*/ l.object({"uri":/*#__PURE__*/ l.string({"format":"at-uri"}),"cid":/*#__PURE__*/ l.string({"format":"cid"}),"record":/*#__PURE__*/ l.nullable(/*#__PURE__*/ l.ref<VocabTagRecordView>((() => vocabTagRecordView) as any))}));
 
 export { collectionTagView };
 
-/** Collection record with hydrated author and exact-version location and tag projections. Missing author sidecars are null; unavailable referenced versions retain their source URI and CID with a null record. The original record is unchanged. */
+/** Collection record with hydrated author and URI-matched location and tag projections. Missing author sidecars are null; location and tag projections retain their source URI and pinned CID alongside the current indexed record (or null when unindexed). The original record is unchanged. */
 type CollectionView = { $type?: "org.hypercerts.collection.getCollection#collectionView";"uri":l.AtUriString;"cid":l.CidString;"indexedAt":l.DatetimeString | null;"did":l.DidString;"author":CollectionActorView;"record":HypercertsCollection.Main;"location"?:CollectionLocationView;
 
   /**
@@ -123,7 +123,7 @@ type CollectionView = { $type?: "org.hypercerts.collection.getCollection#collect
 
 export type { CollectionView };
 
-/** Collection record with hydrated author and exact-version location and tag projections. Missing author sidecars are null; unavailable referenced versions retain their source URI and CID with a null record. The original record is unchanged. */
+/** Collection record with hydrated author and URI-matched location and tag projections. Missing author sidecars are null; location and tag projections retain their source URI and pinned CID alongside the current indexed record (or null when unindexed). The original record is unchanged. */
 const collectionView = /*#__PURE__*/ l.typedObject<CollectionView>($nsid, "collectionView", /*#__PURE__*/ l.object({"uri":/*#__PURE__*/ l.string({"format":"at-uri"}),"cid":/*#__PURE__*/ l.string({"format":"cid"}),"indexedAt":/*#__PURE__*/ l.nullable(/*#__PURE__*/ l.string({"format":"datetime"})),"did":/*#__PURE__*/ l.string({"format":"did"}),"author":/*#__PURE__*/ l.ref<CollectionActorView>((() => collectionActorView) as any),"record":/*#__PURE__*/ l.ref<HypercertsCollection.Main>((() => HypercertsCollection.main) as any),"location":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.ref<CollectionLocationView>((() => collectionLocationView) as any)),"tags":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.array(/*#__PURE__*/ l.ref<CollectionTagView>((() => collectionTagView) as any), {"maxLength":20}))}));
 
 export { collectionView };

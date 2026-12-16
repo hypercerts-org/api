@@ -131,13 +131,27 @@ test("organization endpoints return the same view per DID as getActors", async (
 test("actor query invalid parameters are reported as InvalidRequest", async () => {
   const did = actorFixtureDids.alpine;
   for (const [endpoint, params] of [
-    ["getActor", { actor: "example.com" }],
+    ["getActor", { actor: "bad..example" }],
+    ["getOrganization", { actor: "bad..example" }],
+    ["getOrganization", { actor: "did:web:example%" }],
+    ["getActors", { actors: [did, "example.com"] }],
     ["getActor", { actor: [did, did] }],
     ["getActors", { actors: [did, "did:web:example%"] }],
     ["getActors", { actors: Array(101).fill(did) }],
   ]) {
     const response = await fetch(contractUrl(baseUrl, `app.certified.actor.${endpoint}`, params));
     await assertDomainError(response, "InvalidRequest");
+  }
+});
+
+// A reserved .invalid handle never resolves, whether or not the resolver is
+// reachable, so the account getters that take a handle report the lookup.
+test("account getters report an unresolvable handle as HandleResolutionFailed", async () => {
+  for (const endpoint of ["getActor", "getProfile", "getOrganization"]) {
+    const response = await fetch(
+      contractUrl(baseUrl, `app.certified.actor.${endpoint}`, { actor: "nobody.invalid" }),
+    );
+    await assertDomainError(response, "HandleResolutionFailed");
   }
 });
 
@@ -251,8 +265,10 @@ test("listOrganizations combines exact type and visibility filters and leaves om
   const communityUnlisted = await get("app.certified.actor.listOrganizations", {
     organizationTypes: ["community"],
     visibility: "unlisted",
+    includeTotal: true,
     limit: 100,
   });
+  assert.equal(communityUnlisted.totalCount, 1);
   assert.deepEqual(
     communityUnlisted.actors.map(({ did }) => did),
     [actorFixtureDids.forest],
@@ -275,6 +291,38 @@ test("listOrganizations combines exact type and visibility filters and leaves om
   );
   assert.ok(
     unlistedOnly.actors.every(({ organization }) => organization.record.visibility === "unlisted"),
+  );
+});
+
+test("listOrganizations counts matching records once and returns totals on empty pages", async () => {
+  const nsid = "app.certified.actor.listOrganizations";
+  const filters = { organizationTypes: ["nonprofit", "cooperative"], visibility: "public" };
+  const all = await get(nsid, { ...filters, limit: 100 });
+  assert.equal(all.cursor, undefined);
+  assert.equal(all.totalCount, undefined);
+  // Alpine has both types and must count only once.
+  assert.equal(all.actors.filter(({ did }) => did === publicOrganization.did).length, 1);
+  const page = await get(nsid, { ...filters, limit: 1, includeTotal: true });
+  assert.equal(page.totalCount, all.actors.length);
+  assert.deepEqual(page.actors, all.actors.slice(0, 1));
+  const cursor = Buffer.from(
+    JSON.stringify({
+      v: 1,
+      d: "desc",
+      t: "1900-01-01T00:00:00Z",
+      u: publicOrganization.uri,
+    }),
+  ).toString("hex");
+  assert.deepEqual(await get(nsid, { ...filters, includeTotal: true, cursor }), {
+    actors: [],
+    totalCount: all.actors.length,
+  });
+  assert.deepEqual(
+    await get(nsid, { organizationTypes: ["no-such-fixture"], includeTotal: true }),
+    {
+      actors: [],
+      totalCount: 0,
+    },
   );
 });
 
@@ -322,18 +370,22 @@ test("listOrganizations paginates stably in both directions without skipping equ
   const itemsByDirection = {};
   for (const direction of ["asc", "desc"]) {
     const items = [];
+    const totals = new Set();
     let cursor;
     do {
       const page = await get("app.certified.actor.listOrganizations", {
         sortDirection: direction,
         limit: 1,
+        includeTotal: true,
         cursor,
       });
+      totals.add(page.totalCount);
       assert.equal(page.actors.length, 1);
       items.push(page.actors[0].organization.uri);
       cursor = page.cursor;
     } while (cursor);
 
+    assert.deepEqual([...totals], [items.length]);
     assert.equal(new Set(items).size, items.length);
     for (const organization of organizationRecords) assert.ok(items.includes(organization.uri));
     itemsByDirection[direction] = items;

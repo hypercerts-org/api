@@ -11,7 +11,7 @@ type $nsid = typeof $nsid;
 
 export { $nsid };
 
-export const $params = /*#__PURE__*/ l.params({"badgeAward":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"format":"at-uri"})),"sortDirection":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.withDefault(/*#__PURE__*/ l.enum(["asc","desc"]), "desc")),"limit":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.withDefault(/*#__PURE__*/ l.integer({"minimum":1,"maximum":100}), 25)),"cursor":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string())});
+export const $params = /*#__PURE__*/ l.params({"badgeAward":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"format":"at-uri"})),"uris":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.array(/*#__PURE__*/ l.string({"format":"at-uri"}), {"maxLength":100})),"includeTotal":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.withDefault(/*#__PURE__*/ l.boolean(), false)),"sortDirection":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.withDefault(/*#__PURE__*/ l.enum(["asc","desc"]), "desc")),"limit":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.withDefault(/*#__PURE__*/ l.integer({"minimum":1,"maximum":100}), 25)),"cursor":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"maxLength":8192}))});
 
 export type $Params = l.InferOutput<typeof $params>;
 
@@ -34,12 +34,17 @@ export { $lxm };
 type Output = { $type?: "app.certified.badge.listBadgeResponses#output";"badgeResponses":(BadgeGetBadgeResponse.BadgeResponseView)[];
 
   /**
+   * Exact number of visible records matching all filters before pagination. Present only when includeTotal is true, even on an empty page.
+   */
+  "totalCount"?:number;
+
+  /**
    * Opaque cursor for the next page; omitted when pagination is complete.
    */
   "cursor"?:string };
 
 export type { Output };
 
-const output = /*#__PURE__*/ l.typedObject<Output>($nsid, "output", /*#__PURE__*/ l.object({"badgeResponses":/*#__PURE__*/ l.array(/*#__PURE__*/ l.ref<BadgeGetBadgeResponse.BadgeResponseView>((() => BadgeGetBadgeResponse.badgeResponseView) as any), ),"cursor":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string())}));
+const output = /*#__PURE__*/ l.typedObject<Output>($nsid, "output", /*#__PURE__*/ l.object({"badgeResponses":/*#__PURE__*/ l.array(/*#__PURE__*/ l.ref<BadgeGetBadgeResponse.BadgeResponseView>((() => BadgeGetBadgeResponse.badgeResponseView) as any), ),"totalCount":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.integer({"minimum":0})),"cursor":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string())}));
 
 export { output };

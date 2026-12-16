@@ -364,12 +364,72 @@ test("actor reaction queries keyset-page URI ties in descending order without hy
   }
 });
 
+test("actor reaction totals are opt-in and agree with a full cursor walk", async () => {
+  for (const { endpoint, outputKey } of [
+    { endpoint: actorLikesEndpoint, outputKey: "likes" },
+    { endpoint: actorRepostsEndpoint, outputKey: "reposts" },
+  ]) {
+    const unflagged = await request(endpoint, { actor: reactionDids.actorA });
+    assert.equal(unflagged.response.status, 200, JSON.stringify(unflagged.body));
+    assert.equal(Object.hasOwn(unflagged.body, "totalCount"), false);
+    const disabled = await request(endpoint, { actor: reactionDids.actorA, includeTotal: false });
+    assert.deepEqual(
+      disabled.body,
+      unflagged.body,
+      `${endpoint}: false keeps the page-only response`,
+    );
+
+    for (const sortDirection of ["asc", "desc"]) {
+      const walked = [];
+      let cursor;
+      do {
+        const { response, body } = await request(endpoint, {
+          actor: reactionDids.actorA,
+          includeTotal: true,
+          limit: 1,
+          sortDirection,
+          cursor,
+        });
+        assert.equal(response.status, 200, `${endpoint}: ${JSON.stringify(body)}`);
+        assert.equal(body.totalCount, unflagged.body[outputKey].length);
+        walked.push(...body[outputKey].map(({ uri }) => uri));
+        cursor = body.cursor;
+      } while (cursor);
+      assert.equal(walked.length, unflagged.body[outputKey].length, `${endpoint} ${sortDirection}`);
+      assert.equal(new Set(walked).size, walked.length);
+    }
+
+    const empty = await request(endpoint, { actor: reactionDids.target, includeTotal: true });
+    assert.equal(empty.response.status, 200, JSON.stringify(empty.body));
+    assert.deepEqual(empty.body, { [outputKey]: [], totalCount: 0 });
+  }
+});
+
+test("subject reaction lists always count, accept includeTotal and match getReactionCounts", async () => {
+  const counts = await request(reactionCountsEndpoint, { subjects: [reactionUris.subject] });
+  assert.equal(counts.response.status, 200, JSON.stringify(counts.body));
+  for (const { endpoint, countKey } of [
+    { endpoint: likesEndpoint, countKey: "likeCount" },
+    { endpoint: repostsEndpoint, countKey: "repostCount" },
+  ]) {
+    const unflagged = await request(endpoint, { subject: reactionUris.subject });
+    assert.equal(unflagged.response.status, 200, JSON.stringify(unflagged.body));
+    assert.equal(unflagged.body[countKey], counts.body.counts[0][countKey]);
+    for (const includeTotal of [true, false]) {
+      const flagged = await request(endpoint, { subject: reactionUris.subject, includeTotal });
+      assert.deepEqual(flagged.body, unflagged.body, `${endpoint}: includeTotal=${includeTotal}`);
+    }
+  }
+});
+
 test("reaction endpoints expose named request errors for invalid pagination and identifiers", async () => {
   const tooManySubjects = Array(101).fill(reactionUris.subject);
   const cases = [
     { endpoint: likesEndpoint, params: { subject: "alice.example" } },
     { endpoint: repostsEndpoint, params: { subject: reactionUris.subject, limit: 101 } },
     { endpoint: actorLikesEndpoint, params: { actor: "alice.example" } },
+    { endpoint: actorLikesEndpoint, params: { actor: reactionDids.actorA, includeTotal: "yes" } },
+    { endpoint: likesEndpoint, params: { subject: reactionUris.subject, includeTotal: "yes" } },
     {
       endpoint: actorRepostsEndpoint,
       params: { actor: reactionDids.actorA, sortDirection: "sideways" },

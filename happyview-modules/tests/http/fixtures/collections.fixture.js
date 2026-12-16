@@ -108,6 +108,10 @@ const overviewCollection = await seedRow(COLLECTION, authorA, "3jzfcijpj2z2b", {
   type: "project",
   title: "Mangrove restoration overview",
   shortDescription: "A summary of restoration work.",
+  description: {
+    $type: "org.hypercerts.defs#descriptionString",
+    value: "Planting trees across Western Kenya.",
+  },
   createdAt,
   tags: [strongRef(mangroveTag)],
   items: [],
@@ -117,6 +121,10 @@ const watershedProject = await seedRow(COLLECTION, authorA, "3jzfcijpj2z2c", {
   type: "project",
   title: "Watershed restoration project",
   shortDescription: "Restoration planning for local watersheds.",
+  description: {
+    $type: "pub.leaflet.pages.linearDocument",
+    blocks: [{ block: { $type: "pub.leaflet.blocks.text", plaintext: "Western Kenya" } }],
+  },
   createdAt,
   tags: [strongRef(restorationTag)],
   items: [],

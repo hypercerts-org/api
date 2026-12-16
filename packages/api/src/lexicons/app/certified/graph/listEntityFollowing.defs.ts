@@ -14,7 +14,7 @@ type $nsid = typeof $nsid;
 
 export { $nsid };
 
-export const $params = /*#__PURE__*/ l.params({"actor":/*#__PURE__*/ l.string({"format":"did"}),"sortDirection":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.withDefault(/*#__PURE__*/ l.enum(["asc","desc"]), "desc")),"limit":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.withDefault(/*#__PURE__*/ l.integer({"minimum":1,"maximum":100}), 25)),"cursor":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string())});
+export const $params = /*#__PURE__*/ l.params({"actor":/*#__PURE__*/ l.string({"format":"did"}),"collectionTypes":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.array(/*#__PURE__*/ l.string({"minLength":1,"maxLength":64}), {"maxLength":100})),"includeTotal":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.withDefault(/*#__PURE__*/ l.boolean(), false)),"sortDirection":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.withDefault(/*#__PURE__*/ l.enum(["asc","desc"]), "desc")),"limit":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.withDefault(/*#__PURE__*/ l.integer({"minimum":1,"maximum":100}), 25)),"cursor":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"maxLength":8192}))});
 
 export type $Params = l.InferOutput<typeof $params>;
 
@@ -57,12 +57,17 @@ export { entityFollowingItem };
 type Output = { $type?: "app.certified.graph.listEntityFollowing#output";"entities":(EntityFollowingItem)[];
 
   /**
+   * Distinct valid subject URIs among visible matching follows, even on an empty page. Includes unresolved targets unless collectionTypes is supplied. Only returned with includeTotal=true.
+   */
+  "totalCount"?:number;
+
+  /**
    * Next-page cursor; omitted when no more results are available.
    */
   "cursor"?:string };
 
 export type { Output };
 
-const output = /*#__PURE__*/ l.typedObject<Output>($nsid, "output", /*#__PURE__*/ l.object({"entities":/*#__PURE__*/ l.array(/*#__PURE__*/ l.ref<EntityFollowingItem>((() => entityFollowingItem) as any), ),"cursor":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string())}));
+const output = /*#__PURE__*/ l.typedObject<Output>($nsid, "output", /*#__PURE__*/ l.object({"entities":/*#__PURE__*/ l.array(/*#__PURE__*/ l.ref<EntityFollowingItem>((() => entityFollowingItem) as any), ),"totalCount":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.integer({"minimum":0})),"cursor":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string())}));
 
 export { output };

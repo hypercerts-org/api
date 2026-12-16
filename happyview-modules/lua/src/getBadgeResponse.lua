@@ -17,8 +17,8 @@ end
 local function get_badge_response(uri)
   local rows = query(
     "SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record " ..
-      "FROM " .. visible_records() .. " WHERE collection = $1 AND uri = $2 LIMIT 1",
-    { RESPONSE, uri })
+      "FROM " .. visible_records() .. " WHERE collection = " .. collection_literal(RESPONSE) .. " AND uri = $1 LIMIT 1",
+    { uri })
   if #rows == 0 then error("RecordNotFound: badge response is not indexed", 0) end
   local view = record_view(rows[1])
   view.indexedAt = rows[1].indexed_at or NULL

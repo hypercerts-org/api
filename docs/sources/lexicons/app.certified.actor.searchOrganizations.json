@@ -4,7 +4,7 @@
   "defs": {
     "main": {
       "type": "query",
-      "description": "Searches organizations by legal name, profile text and optional filters. Filters combine with AND, and values within each array filter are ORed. Authentication is not required.",
+      "description": "Searches organizations by legalName or by their account profile's displayName or description. Search and other filters combine with AND; values within each array filter combine with OR, and duplicate values are ignored. Authentication is not required.",
       "parameters": {
         "type": "params",
         "required": [
@@ -13,12 +13,12 @@
         "properties": {
           "search": {
             "type": "string",
-            "description": "Trimmed text is matched literally and case-insensitively as a substring in the organization's legalName or in the associated profile's displayName or description. Organizations without a profile match on legalName alone. Blank text is unrestricted."
+            "description": "Literal, case-insensitive substring of the organization's legalName or of its account profile's displayName or description; organizations without a profile match on legalName alone. Surrounding whitespace is trimmed, blank input applies no text filter, and a multi-word term matches as one phrase."
           },
           "actors": {
             "type": "array",
             "maxLength": 100,
-            "description": "Actor DIDs to include; values are ORed and handles are not resolved.",
+            "description": "Account DIDs to include, up to 100; an account matches any of them, and handles are not resolved. An account has at most one organization record, so this filter replaces the authors and uris filters of record searches.",
             "items": {
               "type": "string",
               "format": "did"
@@ -44,18 +44,38 @@
               "asc",
               "desc"
             ],
-            "description": "Sort by a valid zoned createdAt, otherwise indexedAt, falling back to row creation time; URI breaks ties. Default desc."
+            "description": "Order of createdAt, then URI, and with sortBy=relevance of ties within a rank; defaults to desc. createdAt is the record's valid zoned createdAt, otherwise indexedAt, falling back to row creation time."
           },
           "limit": {
             "type": "integer",
             "default": 25,
             "minimum": 1,
             "maximum": 100,
-            "description": "Page size; default 25."
+            "description": "Maximum organizations per page; defaults to 25."
+          },
+          "includeTotal": {
+            "type": "boolean",
+            "default": false,
+            "description": "When true, include totalCount: the exact number of visible records matching the search and all filters, before cursor and limit, also on an empty page. Omit or set to false to skip counting. A total reads every match, so a broad term, or one without three consecutive letters or digits, costs more. Organizations without a profile count too."
+          },
+          "excludeUnlisted": {
+            "type": "boolean",
+            "default": false,
+            "description": "When true, leave out organizations whose visibility is unlisted. Organizations with another or no visibility stay. Cannot be combined with visibility=unlisted."
+          },
+          "sortBy": {
+            "type": "string",
+            "enum": [
+              "createdAt",
+              "relevance"
+            ],
+            "default": "createdAt",
+            "description": "createdAt orders by creation time, then AT-URI, following sortDirection. relevance puts the best matches first: name equal to the search term, then name starting with it, then a word in the name starting with it, then the name containing it, then a match elsewhere (such as the description). Ties keep the createdAt order, so a blank search term returns the createdAt order. Cursors are bound to sortBy."
           },
           "cursor": {
             "type": "string",
-            "description": "Opaque cursor bound to sortDirection; keep other parameters unchanged between pages."
+            "maxLength": 8192,
+            "description": "Opaque next-page cursor bound to sortBy and sortDirection; keep all other query parameters unchanged between pages."
           }
         }
       },
@@ -92,7 +112,12 @@
         },
         "cursor": {
           "type": "string",
-          "description": "Opaque cursor for the next page; omitted when there is no next page."
+          "description": "Next-page cursor; omitted when pagination is complete."
+        },
+        "totalCount": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Exact number of visible records matching the search and all filters before pagination. Present only when includeTotal is true, even on an empty page."
         }
       }
     }
