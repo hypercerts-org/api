@@ -21,6 +21,31 @@ local function visible_records(alias, joiner)
   return "(SELECT r.* FROM happyview_records AS r WHERE NOT EXISTS (SELECT 1 FROM hc_validation.invalid_records AS i WHERE i.uri = r.uri AND i.cid = r.cid AND i.collection = r.collection)) AS " .. name
 end
 
+-- HappyView stores records as text, so every record::jsonb is a separate parse.
+-- This wraps `source` rows matching `filters` in a subquery that parses each
+-- record once: `record` is the jsonb document, `raw_record` the stored text for
+-- responses (jsonb::text would reformat it). OFFSET 0 keeps PostgreSQL from
+-- inlining the cast into every expression that reads `record`. Keep the filters
+-- inside, on the stored row, so index conditions still apply; read sort keys,
+-- ranks and later conditions from `alias.record`.
+local function parsed_records(source, filters, alias)
+  return "(SELECT uri, did, cid, collection, indexed_at, created_at, record AS raw_record, record::jsonb AS record FROM " ..
+    source .. " WHERE " .. filters .. " OFFSET 0) AS " .. alias
+end
+
+-- A handler's fixed collection name as an SQL string literal. PostgreSQL can
+-- only use a partial index (`WHERE collection = '...'`) when the query shows
+-- the name: behind a bound parameter, a reused generic plan cannot prove the
+-- index applies and silently skips it. Pass only constants from handler code,
+-- never request input, which stays bound. The name may contain only NSID
+-- characters, so it can never end the quoted literal.
+local function collection_literal(collection)
+  if type(collection) ~= "string" or not collection:match("^%a[%w%.%-]*$") then
+    error("collection_literal: not a fixed collection name", 0)
+  end
+  return "'" .. collection .. "'"
+end
+
 local function invalid(message)
   error("InvalidRequest: " .. message, 0)
 end
@@ -41,15 +66,6 @@ local function scalar(params, key)
   end
   return tostring(value)
 end
-
--- luacheck: push ignore 211
--- Like scalar(), but a boolean comes back as "true" or "false": HappyView can hand
--- boolean-typed query parameters to Lua as booleans rather than strings.
-local function scalar_or_boolean(values, key)
-  if type(values[key]) == "boolean" then return tostring(values[key]) end
-  return scalar(values, key)
-end
--- luacheck: pop
 
 -- Reads a repeated query parameter (?key=a&key=b) as a list of strings, or nil when absent.
 -- A single value counts as a list of one. Rejects non-string entries, keyed or sparse
@@ -94,15 +110,40 @@ local function unique_query_values(values, check)
   return unique
 end
 
-local function parse_include_total(values)
-  local value = values.includeTotal
-  if value == nil then return false end
+-- An optional true/false query flag: nil when omitted. HappyView can hand
+-- boolean-typed query parameters to Lua as booleans rather than strings.
+local function parse_optional_flag(values, key)
+  local value = values[key]
+  if value == nil then return nil end
   if type(value) == "boolean" then return value end
-  value = scalar(values, "includeTotal")
+  value = scalar(values, key)
   if value == "true" then return true end
   if value == "false" then return false end
-  invalid("includeTotal must be true or false")
+  invalid(key .. " must be true or false")
 end
+
+-- An optional true/false query flag where omitted means false.
+local function parse_query_flag(values, key)
+  return parse_optional_flag(values, key) == true
+end
+
+-- luacheck: push ignore 211
+-- A handler may bundle this file for either helper alone.
+local function parse_include_total(values)
+  return parse_query_flag(values, "includeTotal")
+end
+
+-- A counted page carries its total on every row, and a single row with a NULL
+-- uri when the page is empty. Returns the page rows and the total, failing with
+-- message unless the total is an integer from 0 through 2^53 - 1, the largest
+-- a JSON number holds exactly.
+local function counted_page_rows(rows, message)
+  local count = rows[1] and tonumber(rows[1].total_count)
+  if not count or count < 0 or count > 9007199254740991 or count % 1 ~= 0 then error(message, 0) end
+  if rows[1].uri == nil then return {}, count end
+  return rows, count
+end
+-- luacheck: pop
 
 local function valid_did(value)
   if type(value) ~= "string" or #value > 2048 then return false end
@@ -131,6 +172,37 @@ local function valid_bounded_record_uri(value)
   return valid_record_uri(value)
 end
 -- luacheck: pop
+
+-- Match the listed record itself, independently of any referenced records.
+local function record_uri_values(params, collection)
+  local supplied = query_string_values(params, "uris")
+  if not supplied then return nil end
+  return unique_query_values(supplied, function(uri)
+    local valid, nsid = valid_bounded_record_uri(uri)
+    if not valid or nsid ~= collection then
+      invalid("each uris value must be a full " .. collection .. " AT-URI with a DID authority")
+    end
+  end)
+end
+
+-- Appends each item to binds and returns its "$n" placeholders, in order.
+local function bind_values(binds, items)
+  local placeholders = {}
+  for _, item in ipairs(items) do
+    binds[#binds + 1] = item
+    placeholders[#placeholders + 1] = "$" .. #binds
+  end
+  return placeholders
+end
+
+-- Adds `column IN ($n, ...)` to where, binding items; an empty list matches nothing.
+local function add_in(where, binds, column, items)
+  if #items == 0 then
+    where[#where + 1] = "FALSE"
+    return
+  end
+  where[#where + 1] = column .. " IN (" .. table.concat(bind_values(binds, items), ", ") .. ")"
+end
 
 local BADGE_DEFINITION_COLLECTION = "app.certified.badge.definition"
 
@@ -219,6 +291,66 @@ local function decode_record_cursor(token, direction, record_uri, valid_t)
     return valid and collection == record_uri
   end)
 end
+
+-- The next-page cursor after `row`. Pages ranked by relevance (see
+-- rankedKeyset.lua) use version 2, which also carries the row's rank.
+local function keyset_cursor_encode(direction, row, ranked, signature)
+  if not ranked then
+    return cursor_encode({ v = 1, d = direction, t = row.sort_timestamp, u = row.uri, f = signature })
+  end
+  return cursor_encode({
+    v = 2, s = "relevance", d = direction, r = tonumber(row.search_rank), t = row.sort_timestamp, u = row.uri,
+  })
+end
+
+-- The keyset condition that continues a page after cursor {t, u}: later rows for
+-- asc, earlier ones for desc, comparing the query's sort_at and uri columns.
+-- Binds t and u to values; nil without a cursor.
+local function keyset_after_sql(values, cursor, direction)
+  if not cursor then return nil end
+  values[#values + 1] = cursor.t
+  local timestamp = "$" .. #values .. "::timestamptz"
+  values[#values + 1] = cursor.u
+  local uri = "$" .. #values
+  local operator = direction == "asc" and ">" or "<"
+  return "(sort_at, uri) " .. operator .. " (" .. timestamp .. ", " .. uri .. ")"
+end
+
+-- keyset_cursor_encode for the last row of a plain page. Fails as
+-- "<failure>: next-page cursor fields unavailable" when the row lacks its
+-- sort_timestamp or uri.
+local function next_page_cursor(direction, last, failure)
+  if not last or type(last.sort_timestamp) ~= "string" or type(last.uri) ~= "string" then
+    error(failure .. ": next-page cursor fields unavailable", 0)
+  end
+  return keyset_cursor_encode(direction, last)
+end
+
+-- decode_record_cursor, or for ranked pages a version 2 cursor with its rank.
+-- A cursor from the other kind of page is rejected.
+local function decode_keyset_cursor(token, direction, ranked, record_uri)
+  if not ranked then return decode_record_cursor(token, direction, record_uri) end
+  if token == nil then return nil end
+  local ok, value = pcall(json.decode, decode_hex_cursor_token(token))
+  if not ok or type(value) ~= "table" or value.v ~= 2 or value.s ~= "relevance" or value.d ~= direction
+    or type(value.r) ~= "number" or value.r % 1 ~= 0 or value.r < 0 or value.r > 5
+    or type(value.t) ~= "string" or type(value.u) ~= "string" then
+    invalid("cursor is malformed or belongs to another sortBy or sortDirection")
+  end
+  local keys = { v = true, s = true, d = true, r = true, t = true, u = true }
+  for key in pairs(value) do
+    if not keys[key] then invalid("cursor is malformed") end
+  end
+  local valid_uri
+  if type(record_uri) == "function" then
+    valid_uri = record_uri(value.u)
+  else
+    local valid, collection = valid_record_uri(value.u)
+    valid_uri = valid and collection == record_uri
+  end
+  if not valid_datetime(value.t) or not valid_uri then invalid("cursor is malformed") end
+  return value
+end
 -- luacheck: pop
 
 local function parse_sort_direction(params)
@@ -284,12 +416,12 @@ local function hydrate_actor_views(actors, run_query, view)
   end
   local profiles, organizations = {}, {}
   local function load(collection, target)
-    local params, marks = { collection }, {}
+    local params, marks = {}, {}
     for _, did in ipairs(dids) do
       params[#params + 1] = did
       marks[#marks + 1] = "$" .. #params
     end
-    local rows = run_query("SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record FROM " .. visible_records() .. " WHERE collection = $1 AND rkey = 'self' AND did IN (" .. table.concat(marks, ",") .. ")", params)
+    local rows = run_query("SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record FROM " .. visible_records() .. " WHERE collection = " .. collection_literal(collection) .. " AND rkey = 'self' AND did IN (" .. table.concat(marks, ",") .. ")", params)
     for _, row in ipairs(rows) do target[row.did] = row end
   end
   load(PROFILE, profiles)
@@ -317,9 +449,36 @@ local function valid_nsid(value)
   return #name <= 63 and name:match("^[A-Za-z][A-Za-z0-9]*$") ~= nil
 end
 
+local BADGE_AWARD_RESPONSE = "app.certified.badge.response"
+
+-- The DID an award was given to: a DID subject (plain or typed), or the
+-- authority of a record subject. Reads the award as `award`.
+local function badge_award_recipient_did()
+  local subject = "award.record::jsonb->'subject'"
+  return "CASE WHEN jsonb_typeof(" .. subject .. ") = 'string' THEN award.record::jsonb->>'subject' " ..
+    "WHEN jsonb_typeof(" .. subject .. ") = 'object' AND " .. subject .. "->>'$type' = 'app.certified.defs#did' " ..
+    "AND jsonb_typeof(" .. subject .. "->'did') = 'string' THEN " .. subject .. "->>'did' " ..
+    "ELSE split_part(" .. subject .. "->>'uri', '/', 3) END"
+end
+
+-- Joins the recipient's latest accepted or rejected response to this exact
+-- award version as `recipient_response`, or NULL when they have not answered.
+-- The award URI condition stays on the stored row for hc_response_award_uri;
+-- the other conditions read the response parsed once.
+local function badge_award_recipient_response_join()
+  local responses = parsed_records(visible_records("response"),
+    "response.collection = " .. collection_literal(BADGE_AWARD_RESPONSE) .. " " ..
+    "AND response.did = " .. badge_award_recipient_did() .. " " ..
+    "AND response.record::jsonb->'badgeAward'->>'uri' = award.uri", "response")
+  return "LEFT JOIN LATERAL (SELECT response.uri, response.cid, response.indexed_at, response.did, " ..
+    "response.raw_record AS record FROM " .. responses .. " " ..
+    "WHERE response.record->'badgeAward'->>'cid' = award.cid " ..
+    "AND response.record->>'response' IN ('accepted', 'rejected') " ..
+    "ORDER BY response.indexed_at DESC NULLS LAST, response.uri DESC LIMIT 1) AS recipient_response ON TRUE"
+end
+
 local AWARD = "app.certified.badge.award"
 local DEFINITION = "app.certified.badge.definition"
-local RESPONSE = "app.certified.badge.response"
 local RESPONSE_STATUSES = { accepted = true, rejected = true, unanswered = true }
 
 local function valid_badge_award_uri(value)
@@ -420,14 +579,6 @@ local function add_subject_filter(where, values, subjects)
   else where[#where + 1] = "(" .. table.concat(clauses, " OR ") .. ")" end
 end
 
-local function recipient_did_expression()
-  local subject = "award.record::jsonb->'subject'"
-  return "CASE WHEN jsonb_typeof(" .. subject .. ") = 'string' THEN award.record::jsonb->>'subject' " ..
-    "WHEN jsonb_typeof(" .. subject .. ") = 'object' AND " .. subject .. "->>'$type' = 'app.certified.defs#did' " ..
-    "AND jsonb_typeof(" .. subject .. "->'did') = 'string' THEN " .. subject .. "->>'did' " ..
-    "ELSE split_part(" .. subject .. "->>'uri', '/', 3) END"
-end
-
 local function badge_award_view(row)
   local view = record_view(row)
   view.indexedAt = row.indexed_at or NULL
@@ -460,94 +611,98 @@ local function badge_award_view(row)
   return view
 end
 
+-- Joins each award (as `award`) to the current indexed version of its badge definition as `badge`,
+-- by AT-URI: editing a definition must not drop its earlier awards (TECH-1066).
+local function badge_definition_join()
+  return "LEFT JOIN " .. visible_records("badge") .. " ON badge.collection = " .. collection_literal(DEFINITION) .. " " ..
+    "AND badge.uri = award.record::jsonb->'badge'->>'uri'"
+end
+
+-- Joins the page's awards to their badge definition and recipient response.
+local function badge_award_page_joins()
+  return badge_definition_join() .. " " .. badge_award_recipient_response_join()
+end
+
 local function list_badge_awards(authors, badge_uris, badge_types, subjects, responses, limit, cursor, direction,
   include_total)
-  local where, values = { "award.collection = $1" }, { AWARD }
+  local where, values = { "award.collection = " .. collection_literal(AWARD) }, {}
+  local uris = record_uri_values(params, AWARD)
+  if uris then add_in(where, values, "award.uri", uris) end
   add_filter(where, values, "award.did", authors)
   if badge_uris then
     local uri_expression = "award.record::jsonb->'badge'->>'uri'"
     add_filter(where, values, uri_expression, badge_uris)
   end
   add_subject_filter(where, values, subjects)
-  if badge_types then add_filter(where, values, "badge.record::jsonb->>'badgeType'", badge_types) end
+  -- Filters on the badge or response join run after the award is parsed, and
+  -- each adds only the join it reads.
+  local joins, joined_where = {}, {}
+  if badge_types then
+    joins[#joins + 1] = badge_definition_join()
+    add_filter(joined_where, values, "badge.record::jsonb->>'badgeType'", badge_types)
+  end
   if responses then
-    if #responses == 0 then where[#where + 1] = "FALSE"
+    joins[#joins + 1] = badge_award_recipient_response_join()
+    if #responses == 0 then joined_where[#joined_where + 1] = "FALSE"
     else
       local placeholders = {}
       for _, status in ipairs(responses) do
         values[#values + 1] = status
         placeholders[#placeholders + 1] = "$" .. #values
       end
-      where[#where + 1] = "COALESCE(recipient_response.record::jsonb->>'response', 'unanswered') IN (" ..
+      joined_where[#joined_where + 1] = "COALESCE(recipient_response.record::jsonb->>'response', 'unanswered') IN (" ..
         table.concat(placeholders, ",") .. ")"
     end
   end
-  -- The cursor is kept out of `where` so that, when a total is requested, the
-  -- count and the page share one `matched` set and differ only by cursor/limit.
-  local cursor_timestamp, cursor_uri
+  -- The cursor applies to the page only, so a total counts every match.
+  local page_filter = ""
   if cursor then
     values[#values + 1] = cursor.t
-    cursor_timestamp = "($" .. #values .. ")::timestamptz"
+    local cursor_timestamp = "($" .. #values .. ")::timestamptz"
     values[#values + 1] = cursor.u
-    cursor_uri = "$" .. #values
+    local operator = direction == "asc" and ">" or "<"
+    page_filter = " WHERE (sort_at, uri) " .. operator .. " (" .. cursor_timestamp .. ", $" .. #values .. ")"
   end
-  local operator = direction == "asc" and ">" or "<"
   values[#values + 1] = limit + 1
   local ordering = direction == "asc" and "ASC" or "DESC"
-  local page_columns = "page.uri, page.did, page.cid, page.indexed_at, page.record, page.sort_timestamp, " ..
-    "page.badge_uri, page.badge_cid, page.badge_indexed_at, page.badge_did, page.badge_record, " ..
-    "page.recipient_response_uri, page.recipient_response_cid, page.recipient_response_indexed_at, " ..
-    "page.recipient_response_did, page.recipient_response_record"
-  local select_from = "SELECT award.uri, award.did, award.cid, award.indexed_at::text AS indexed_at, " ..
-    "award.record::text AS record, to_char(sorted.sort_at AT TIME ZONE 'UTC', " ..
+  -- Parse each matching award once for its sort key and filters, and join the
+  -- badge and response to the page only.
+  local matches = parsed_records(visible_records("award"), table.concat(where, " AND "), "award") ..
+    " CROSS JOIN LATERAL (SELECT " .. created_at_sort("award") .. " AS sort_at) sorted" ..
+    (#joined_where > 0 and " " .. table.concat(joins, " ") .. " WHERE " .. table.concat(joined_where, " AND ") or "")
+  local page_order = " ORDER BY sort_at " .. ordering .. ", uri " .. ordering .. " LIMIT $" .. #values
+  -- `page` names the page's (uri, sort_at) keys: `sorted` when counted, else the award.
+  local page = include_total and "sorted" or "award"
+  local columns = "SELECT award.uri, award.did, award.cid, award.indexed_at::text AS indexed_at, " ..
+    "award.raw_record AS record, to_char(" .. page .. ".sort_at AT TIME ZONE 'UTC', " ..
     "'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS sort_timestamp, " ..
     "badge.uri AS badge_uri, badge.cid AS badge_cid, badge.indexed_at::text AS badge_indexed_at, " ..
     "badge.did AS badge_did, badge.record::text AS badge_record, " ..
     "recipient_response.uri AS recipient_response_uri, recipient_response.cid AS recipient_response_cid, " ..
     "recipient_response.indexed_at::text AS recipient_response_indexed_at, " ..
-    "recipient_response.did AS recipient_response_did, recipient_response.record::text AS recipient_response_record " ..
-    "FROM " .. visible_records("award") .. " CROSS JOIN LATERAL (SELECT " .. created_at_sort("award") .. " AS sort_at) sorted " ..
-    "LEFT JOIN " .. visible_records("badge") .. " ON badge.collection = '" .. DEFINITION .. "' " ..
-    "AND badge.uri = award.record::jsonb->'badge'->>'uri' " ..
-    "LEFT JOIN LATERAL (SELECT response.uri, response.cid, response.indexed_at, response.did, response.record " ..
-    "FROM " .. visible_records("response") .. " WHERE response.collection = '" .. RESPONSE .. "' " ..
-    "AND response.did = " .. recipient_did_expression() .. " " ..
-    "AND response.record::jsonb->'badgeAward'->>'uri' = award.uri " ..
-    "AND response.record::jsonb->'badgeAward'->>'cid' = award.cid " ..
-    "AND response.record::jsonb->>'response' IN ('accepted', 'rejected') " ..
-    "ORDER BY response.indexed_at DESC NULLS LAST, response.uri DESC LIMIT 1) AS recipient_response ON TRUE " ..
-    "WHERE " .. table.concat(where, " AND ")
+    "recipient_response.did AS recipient_response_did, recipient_response.record::text AS recipient_response_record"
+  local order = " ORDER BY " .. page .. ".sort_at " .. ordering .. ", " .. page .. ".uri " .. ordering
   local sql
   if include_total then
-    local page_filter = ""
-    if cursor then
-      page_filter = " WHERE (sort_at, uri) " .. operator .. " (" .. cursor_timestamp .. ", " .. cursor_uri .. ")"
-    end
-    -- sort_at stays inside the CTEs: HappyView cannot decode raw timestamptz output columns.
-    local matched = select_from:gsub("^SELECT ", "SELECT sorted.sort_at, ", 1)
-    sql = "WITH matched AS (" .. matched .. "), " ..
-      "total AS (SELECT COUNT(*) AS total_count FROM matched), " ..
-      "page AS (SELECT * FROM matched" .. page_filter .. " ORDER BY sort_at " .. ordering ..
-      ", uri " .. ordering .. " LIMIT $" .. #values .. ") " ..
-      "SELECT " .. page_columns .. ", total.total_count FROM total LEFT JOIN page ON TRUE " ..
-      "ORDER BY page.sort_at " .. ordering .. ", page.uri " .. ordering
+    -- Share only keys between count and page, fetching awards after LIMIT.
+    -- Bound each URI lookup even when a generic plan overestimates the page.
+    -- The left join keeps the count on an empty page.
+    sql = "WITH matching AS (SELECT award.uri, sorted.sort_at FROM " .. matches .. "), " ..
+      "total AS (SELECT COUNT(*) AS total_count FROM matching), " ..
+      "page AS (SELECT * FROM matching" .. page_filter .. page_order .. ") " ..
+      columns .. ", total.total_count FROM total LEFT JOIN (page AS sorted CROSS JOIN LATERAL " ..
+      "(SELECT uri, did, cid, indexed_at, record AS raw_record, record FROM " .. visible_records() ..
+      " WHERE uri = sorted.uri LIMIT 1) AS award " .. badge_award_page_joins() .. ") ON TRUE" .. order
   else
-    local cursor_filter = ""
-    if cursor then
-      cursor_filter = " AND (sorted.sort_at, award.uri) " .. operator .. " (" .. cursor_timestamp .. ", " .. cursor_uri .. ")"
-    end
-    sql = select_from .. cursor_filter .. " ORDER BY sorted.sort_at " .. ordering ..
-      ", award.uri " .. ordering .. " LIMIT $" .. #values
+    -- A top-N sort keeps only the page's awards, so carry them along.
+    sql = "WITH matching AS (SELECT award.*, sorted.sort_at FROM " .. matches .. ") " ..
+      columns .. " FROM (SELECT * FROM matching" .. page_filter .. page_order .. ") AS award " ..
+      badge_award_page_joins() .. order
   end
   local rows = query(sql, values)
   local total_count
   if include_total then
-    total_count = rows[1] and tonumber(rows[1].total_count)
-    if not total_count or total_count < 0 or total_count % 1 ~= 0 then
-      error("BadgeAwardQueryFailed: badge award count unavailable", 0)
-    end
-    -- `total LEFT JOIN page` yields one row with a NULL page when the page is empty.
-    if rows[1].uri == nil then rows = {} end
+    rows, total_count = counted_page_rows(rows, "BadgeAwardQueryFailed: badge award count unavailable")
   end
   local more = #rows > limit
   if more then rows[#rows] = nil end
@@ -576,6 +731,7 @@ end
 
 local function handle_list_badge_awards()
   keys_only(params, {
+    uris = true,
     authors = true, badgeUris = true, badgeTypes = true, subjects = true, responses = true,
     sortDirection = true, limit = true, cursor = true, includeTotal = true,
   })

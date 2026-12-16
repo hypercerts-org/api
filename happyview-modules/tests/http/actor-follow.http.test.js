@@ -226,6 +226,24 @@ test("actor follower and following lists apply descending URI tie-breaks through
   }
 });
 
+test("actor follow lists always count and accept includeTotal without changing the response", async () => {
+  for (const [nsid, actor] of [
+    ["app.certified.graph.listActorFollowers", graphDids.primarySubject],
+    ["app.certified.graph.listActorFollowing", graphDids.publisher],
+  ]) {
+    const unflagged = await request(nsid, { actor, limit: 2 });
+    assert.equal(unflagged.response.status, 200, JSON.stringify(unflagged.body));
+    assert.equal(typeof unflagged.body.totalCount, "number");
+    for (const includeTotal of [true, false]) {
+      const flagged = await request(nsid, { actor, limit: 2, includeTotal });
+      assert.deepEqual(flagged.body, unflagged.body, `${nsid}: includeTotal=${includeTotal}`);
+    }
+    const invalid = await request(nsid, { actor, includeTotal: "yes" });
+    assert.equal(invalid.response.status, 500, JSON.stringify(invalid.body));
+    assert.match(invalid.body.message, /InvalidRequest: includeTotal must be true or false/);
+  }
+});
+
 test("actor list input failures use the pinned HappyView runtime error response", async () => {
   const cases = [
     {

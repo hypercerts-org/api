@@ -1,10 +1,13 @@
 import { randomUUID } from "node:crypto";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import pg from "pg";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { Config } from "../../src/config.js";
 import { type LexiconSet, loadLexicons } from "../../src/lexicons.js";
 import { silentLogger } from "../../src/log.js";
-import { runMigrations } from "../../src/migrations.js";
+import { NO_TRANSACTION_MARKER, runMigrations } from "../../src/migrations.js";
 import { NOTIFY_CHANNEL } from "../../src/payload.js";
 import { Processor } from "../../src/processor.js";
 import { Runtime, WORKER_LOCK_KEY } from "../../src/runtime.js";
@@ -157,6 +160,73 @@ describe("record validator", () => {
     expect(await missingTriggers(admin)).toEqual(["hc_validation_notify_update"]);
     await runMigrations(admin, silentLogger, { runtimeRole: RUNTIME_ROLE });
     expect(await missingTriggers(admin)).toEqual([]);
+  });
+
+  it("builds the API query, search, follower, reaction and subject indexes concurrently, all valid", async () => {
+    const { rows } = await admin.query<{ name: string; valid: boolean }>(
+      `SELECT c.relname AS name, i.indisvalid AS valid FROM pg_index i
+         JOIN pg_class c ON c.oid = i.indexrelid
+        WHERE i.indrelid = 'happyview_records'::regclass AND c.relname LIKE 'hc\\_%'`,
+    );
+    expect(rows).toHaveLength(28);
+    expect(rows.map((row) => row.name)).toEqual(
+      expect.arrayContaining([
+        "hc_record_search_trgm",
+        "hc_follow_subject",
+        "hc_entity_follow_subject_uri",
+        "hc_like_subject_uri",
+        "hc_repost_subject_uri",
+        "hc_profile_search_trgm",
+        "hc_organization_search_trgm",
+        "hc_badge_definition_search_trgm",
+        "hc_evaluation_subject_uri",
+        "hc_acknowledgement_subject_uri",
+        "hc_attachment_subjects",
+        "hc_measurement_subjects",
+        "hc_collection_items",
+        "hc_collection_tags",
+        "hc_evaluation_evaluators",
+        "hc_activity_contributors",
+        "hc_contributor_information_identifier",
+      ]),
+    );
+    expect(rows.every((row) => row.valid)).toBe(true);
+  });
+
+  it("retries a failed no-transaction migration and rebuilds the invalid index it left", async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "rv-migrations-"));
+    const name = "900_retry_test.sql";
+    await writeFile(
+      path.join(dir, name),
+      `${NO_TRANSACTION_MARKER}\nCREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS hc_retry_test_x ON hc_retry_test (x);\n`,
+    );
+    const valid = async () =>
+      (
+        await admin.query<{ indisvalid: boolean }>(
+          "SELECT indisvalid FROM pg_index WHERE indexrelid = to_regclass('hc_retry_test_x')",
+        )
+      ).rows[0]?.indisvalid;
+    const tracked = async () =>
+      (await admin.query("SELECT 1 FROM hc_validation.migrations WHERE name = $1", [name]))
+        .rowCount;
+    await admin.query("CREATE TABLE hc_retry_test (x int)");
+    try {
+      await admin.query("INSERT INTO hc_retry_test VALUES (1), (1)");
+      await expect(runMigrations(admin, silentLogger, { dir })).rejects.toThrow(
+        /900_retry_test\.sql failed.*runs it again/,
+      );
+      expect(await valid()).toBe(false);
+      expect(await tracked()).toBe(0);
+
+      await admin.query("DELETE FROM hc_retry_test");
+      await runMigrations(admin, silentLogger, { dir });
+      expect(await valid()).toBe(true);
+      expect(await tracked()).toBe(1);
+    } finally {
+      await admin.query("DROP TABLE hc_retry_test");
+      await admin.query("DELETE FROM hc_validation.migrations WHERE name = $1", [name]);
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 
   it("records a failure for an invalid insert and clears it when an edit (new cid) fixes the record", async () => {

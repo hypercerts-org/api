@@ -9,12 +9,11 @@ end
 -- One statement for both kinds. Each branch counts distinct publishers per subject,
 -- which equals the deduplicated relationship totalCount of listActorFollowers and
 -- listEntityFollowers. Account follows store a bare DID, which happyview_record_refs
--- does not hold, so DIDs scan the follow collection; entity URIs use the refs index.
+-- does not hold, so DIDs use the hc_follow_subject index; entity URIs use the refs index.
 local function follower_count_query(dids, entity_uris)
   local values, branches = {}, {}
   if #dids > 0 then
-    values[#values + 1] = FOLLOW
-    local collection = "$" .. #values
+    local collection = collection_literal(FOLLOW)
     local subject = "record::jsonb->>'subject'"
     branches[#branches + 1] = "SELECT " .. subject .. " AS subject, COUNT(DISTINCT did) AS follower_count " ..
       "FROM " .. visible_records() .. " WHERE collection = " .. collection .. " AND " .. subject ..

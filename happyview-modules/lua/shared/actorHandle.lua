@@ -1,7 +1,9 @@
 local MINI_DOC_PATH = "/xrpc/blue.microcosm.identity.resolveMiniDoc?identifier="
 
--- One lookup for getActor only. A DID can stand alone if resolution fails;
--- a handle needs a matching mini doc before we can query the index.
+-- One lookup that checks a handle both ways: the mini doc must name a valid
+-- DID (the input DID, if given) and claim the same handle. A DID can stand
+-- alone if resolution fails; a handle needs a matching mini doc before we can
+-- query the index.
 local function actor_mini_doc(did, handle)
   local base = resolver_base_url()
   if not base and handle then fail_resolver_config() end

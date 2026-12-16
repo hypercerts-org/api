@@ -121,9 +121,9 @@ assert(recordFields == 6, 'publisher hydration must not add fields to the source
 assert(result.contribution.record.author == nil, 'publisher hydration must stay outside the source record')
 assert(result.contribution.author.profile == NULL and result.contribution.author.organization == NULL)
 assert(#calls == 3)
-assert(calls[1].values[1] == ${lua(CONTRIBUTION)} and calls[1].values[2] == ${lua(contributionUri)})
-assert(calls[2].values[1] == ${lua(PROFILE)} and calls[2].values[2] == ${lua(publisherDid)})
-assert(calls[3].values[1] == ${lua(ORGANIZATION)} and calls[3].values[2] == ${lua(publisherDid)})
+assert(calls[1].sql:find("collection = '" .. ${lua(CONTRIBUTION)} .. "'", 1, true) and calls[1].values[1] == ${lua(contributionUri)})
+assert(calls[2].sql:find("collection = '" .. ${lua(PROFILE)} .. "'", 1, true) and calls[2].values[1] == ${lua(publisherDid)})
+assert(calls[3].sql:find("collection = '" .. ${lua(ORGANIZATION)} .. "'", 1, true) and calls[3].values[1] == ${lua(publisherDid)})
 `,
   });
   assert.equal(result.status, 0, `${result.stderr}${result.stdout}`);
@@ -210,7 +210,7 @@ test("getContribution rejects non-exact URIs before querying and distinguishes m
     queryResults: [[]],
     expectError: "RecordNotFound:",
     assertions: `
-assert(#calls == 1 and calls[1].values[2] == ${lua(broadUri)}, 'opaque percent sequences must reach exact lookup unchanged')
+assert(#calls == 1 and calls[1].values[1] == ${lua(broadUri)}, 'opaque percent sequences must reach exact lookup unchanged')
 `,
   });
   assert.equal(broadLookup.status, 0, `${broadLookup.stderr}${broadLookup.stdout}`);
@@ -285,12 +285,12 @@ assert(result.contributions[1].author.organization.record.organizationType[1] ==
 assert(result.activities == nil, 'listing contributions must not expand referring activities')
 assert(#calls == 3)
 local sql = calls[1].sql
-assert(sql:find('contribution.did IN ($2, $3)', 1, true), 'publisher DIDs must use OR semantics')
+assert(sql:find('contribution.did IN ($1, $2)', 1, true), 'publisher DIDs must use OR semantics')
 assert(sql:find("contribution.record::jsonb->>'createdAt'", 1, true), 'sort by the record createdAt')
 assert(sql:find('ORDER BY sorted.sort_at ASC, contribution.uri ASC', 1, true), 'URI must break createdAt ties in the same direction')
-assert(calls[1].values[1] == ${lua(CONTRIBUTION)})
-assert(calls[1].values[2] == ${lua(publisherDid)} and calls[1].values[3] == ${lua(secondPublisherDid)})
-assert(calls[1].values[4] == 2, 'fetch one lookahead row')
+assert(calls[1].sql:find("contribution.collection = '" .. ${lua(CONTRIBUTION)} .. "'", 1, true))
+assert(calls[1].values[1] == ${lua(publisherDid)} and calls[1].values[2] == ${lua(secondPublisherDid)})
+assert(calls[1].values[3] == 2, 'fetch one lookahead row')
 assert(not table.concat(calls[2].values, '|'):find(${lua(secondPublisherDid)}, 1, true), 'do not hydrate the lookahead publisher profile')
 assert(not table.concat(calls[3].values, '|'):find(${lua(secondPublisherDid)}, 1, true), 'do not hydrate the lookahead publisher organization')
 `,
@@ -337,7 +337,7 @@ local sql = calls[1].sql
 assert(sql:find('pg_input_is_valid', 1, true), 'only valid createdAt values may be cast')
 assert(sql:find("COALESCE(contribution.indexed_at::timestamptz, contribution.created_at::timestamptz, 'epoch'::timestamptz)", 1, true),
   'invalid and absent record timestamps fall back to indexed_at, then stored row creation')
-local filter = sql:match('AS sorted WHERE (.-) ORDER BY')
+local filter = sql:match('AS contribution WHERE (.-) OFFSET 0')
 assert(filter and not filter:find('createdAt', 1, true), 'timestamp validity must not filter records out')
 `,
   });
@@ -368,10 +368,10 @@ assert(result.cursor == nil)
 assert(result.contributions[1].author.profile == NULL and result.contributions[1].author.organization == NULL)
 assert(calls[1].sql:find('(sorted.sort_at, contribution.uri) <', 1, true), 'descending cursor uses the previous tuple')
 assert(calls[1].sql:find('ORDER BY sorted.sort_at DESC, contribution.uri DESC', 1, true))
-assert(calls[1].sql:find('contribution.did IN ($2, $3)', 1, true), 'the author filter remains active on later pages')
-assert(calls[1].values[2] == ${lua(publisherDid)} and calls[1].values[3] == ${lua(secondPublisherDid)})
-assert(calls[1].values[4] == ${lua(cursorValue.t)} and calls[1].values[5] == ${lua(previousUri)})
-assert(calls[1].values[6] == 3)
+assert(calls[1].sql:find('contribution.did IN ($1, $2)', 1, true), 'the author filter remains active on later pages')
+assert(calls[1].values[1] == ${lua(publisherDid)} and calls[1].values[2] == ${lua(secondPublisherDid)})
+assert(calls[1].values[3] == ${lua(cursorValue.t)} and calls[1].values[4] == ${lua(previousUri)})
+assert(calls[1].values[5] == 3)
 `,
   });
   assert.equal(result.status, 0, `${result.stderr}${result.stdout}`);
@@ -384,7 +384,7 @@ test("listContributions defaults to 25 descending results and omits a cursor for
     assertions: `
 assert(type(result.contributions) == 'table' and #result.contributions == 0)
 assert(result.cursor == nil)
-assert(calls[1].values[1] == ${lua(CONTRIBUTION)} and calls[1].values[2] == 26)
+assert(calls[1].sql:find("collection = '" .. ${lua(CONTRIBUTION)} .. "'", 1, true) and calls[1].values[1] == 26)
 assert(calls[1].sql:find('ORDER BY sorted.sort_at DESC, contribution.uri DESC', 1, true))
 assert(#calls == 1, 'empty pages must not hydrate actors')
 `,
@@ -395,7 +395,7 @@ assert(#calls == 1, 'empty pages must not hydrate actors')
     endpoint: "listContributions",
     params: { limit: "100" },
     queryResults: [[]],
-    assertions: "assert(calls[1].values[2] == 101, 'limit 100 must request one lookahead row')",
+    assertions: "assert(calls[1].values[1] == 101, 'limit 100 must request one lookahead row')",
   });
   assert.equal(upperLimit.status, 0, `${upperLimit.stderr}${upperLimit.stdout}`);
 });
@@ -432,7 +432,7 @@ test("listContributions rejects malformed filters and sort-bound cursors before 
     endpoint: "listContributions",
     params: { authors: [broadDid] },
     queryResults: [[]],
-    assertions: `assert(#result.contributions == 0 and calls[1].values[2] == ${lua(broadDid)})`,
+    assertions: `assert(#result.contributions == 0 and calls[1].values[1] == ${lua(broadDid)})`,
   });
   assert.equal(broadFilter.status, 0, `${broadFilter.stderr}${broadFilter.stdout}`);
 });
@@ -446,7 +446,7 @@ test("listContributions accepts opaque percent sequences in cursor DIDs and quer
     params: { cursor: Buffer.from(cursorJson).toString("hex"), sortDirection: "asc" },
     queryResults: [[]],
     cursorFixtures: { [cursorJson]: cursor },
-    assertions: `assert(#result.contributions == 0 and calls[1].values[3] == ${lua(broadUri)})`,
+    assertions: `assert(#result.contributions == 0 and calls[1].values[2] == ${lua(broadUri)})`,
   });
   assert.equal(result.status, 0, `${result.stderr}${result.stdout}`);
 

@@ -138,11 +138,12 @@ db = {
   backend = function() return 'postgres' end,
   raw = function(sql, values)
     calls[#calls + 1] = { sql = sql, values = values }
-    if values[1] == FIXTURE.entityFollow then return FIXTURE.follows end
-    if values[1] == FIXTURE.featureCollection then return { FIXTURE.feature } end
-    if values[1] == FIXTURE.profileCollection then return { FIXTURE.profile } end
-    if values[1] == FIXTURE.organizationCollection then return {} end
-    error('unexpected query collection ' .. tostring(values[1]))
+    local collection = sql:match("collection = '([^']+)'")
+    if collection == FIXTURE.entityFollow then return FIXTURE.follows end
+    if collection == FIXTURE.featureCollection then return { FIXTURE.feature } end
+    if collection == FIXTURE.profileCollection then return { FIXTURE.profile } end
+    if collection == FIXTURE.organizationCollection then return {} end
+    error('unexpected query collection ' .. tostring(collection))
   end,
 }
 dofile('lua/endpoints/listEntityFollowing.lua')
@@ -166,12 +167,12 @@ assert(item.entity.record.tags[1].uri == FIXTURE.feature.feature_record.tags[1].
 assert(item.entity.record.sameAs[1] == FIXTURE.feature.feature_record.sameAs[1])
 assert(item.entity.location == nil and item.entity.tags == nil, 'feature references remain unexpanded')
 assert(#calls == 4, 'only the page target and its two author sidecars should be hydrated')
-assert(calls[1].values[1] == FIXTURE.entityFollow and calls[1].values[2] == FIXTURE.actor, 'query targets the entity-follow collection and actor')
-assert(calls[1].sql:find('did = $2', 1, true), 'actor filter is bound in SQL')
-assert(calls[2].values[1] == FIXTURE.featureCollection and calls[2].values[2] == FIXTURE.entityUri)
-assert(calls[2].values[2] ~= FIXTURE.nextEntityUri, 'lookahead targets must not be hydrated')
-assert(calls[3].values[1] == FIXTURE.profileCollection and calls[3].values[2] == FIXTURE.author)
-assert(calls[4].values[1] == FIXTURE.organizationCollection and calls[4].values[2] == FIXTURE.author)
+assert(calls[1].sql:find("collection = '" .. FIXTURE.entityFollow .. "'", 1, true) and calls[1].values[1] == FIXTURE.actor, 'query targets the entity-follow collection and actor')
+assert(calls[1].sql:find('did = $1', 1, true), 'actor filter is bound in SQL')
+assert(calls[2].sql:find("collection = '" .. FIXTURE.featureCollection .. "'", 1, true) and calls[2].values[1] == FIXTURE.entityUri)
+assert(calls[2].values[1] ~= FIXTURE.nextEntityUri, 'lookahead targets must not be hydrated')
+assert(calls[3].sql:find("collection = '" .. FIXTURE.profileCollection .. "'", 1, true) and calls[3].values[1] == FIXTURE.author)
+assert(calls[4].sql:find("collection = '" .. FIXTURE.organizationCollection .. "'", 1, true) and calls[4].values[1] == FIXTURE.author)
 local token_json = result.cursor:gsub('..', function(pair) return string.char(tonumber(pair, 16)) end)
 local token = decode_cursor(token_json)
 assert(token.v == 1 and token.d == 'desc' and token.t == '2025-01-03T00:00:00.000000Z')
@@ -251,10 +252,11 @@ db = {
   backend = function() return 'postgres' end,
   raw = function(sql, values)
     calls[#calls + 1] = { sql = sql, values = values }
-    if values[1] ~= FIXTURE.entityFollow then error('unexpected query collection ' .. tostring(values[1])) end
+    local collection = sql:match("collection = '([^']+)'")
+    if collection ~= FIXTURE.entityFollow then error('unexpected query collection ' .. tostring(collection)) end
 
-    local cursor_timestamp = #values >= 5 and values[3] or nil
-    local cursor_uri = #values >= 5 and values[4] or nil
+    local cursor_timestamp = #values >= 4 and values[2] or nil
+    local cursor_uri = #values >= 4 and values[3] or nil
     local query_limit = values[#values]
     local rows = {}
     for _, row in ipairs(FIXTURE.follows) do
@@ -394,9 +396,10 @@ db = {
   backend = function() return 'postgres' end,
   raw = function(sql, values)
     calls[#calls + 1] = { sql = sql, values = values }
-    if values[1] == FIXTURE.entityFollow then return FIXTURE.follows end
-    if values[1] == FIXTURE.profileCollection or values[1] == FIXTURE.organizationCollection then return {} end
-    error('unexpected query collection ' .. tostring(values[1]))
+    local collection = sql:match("collection = '([^']+)'")
+    if collection == FIXTURE.entityFollow then return FIXTURE.follows end
+    if collection == FIXTURE.profileCollection or collection == FIXTURE.organizationCollection then return {} end
+    error('unexpected query collection ' .. tostring(collection))
   end,
 }
 dofile('lua/endpoints/listEntityFollowers.lua')
@@ -406,9 +409,9 @@ assert(#result.followers == 1 and result.cursor ~= nil and result.totalCount == 
 assert(result.followers[1].did == '${scenario.rows[0].did}')
 assert(result.followers[1].follow.record.createdAt == '${scenario.rows[0].createdAt}')
 local sql = calls[1].sql
-assert(calls[1].values[1] == FIXTURE.entityFollow and calls[1].values[2] == FIXTURE.followedEntity)
-assert(calls[1].values[3] == '${scenario.cursorAt}' and calls[1].values[4] == '${scenario.cursorUri}' and calls[1].values[5] == 2)
-assert(sql:find("record::jsonb->'subject'->>'uri' = $2", 1, true), 'filter by the bound entity URI')
+assert(sql:find("collection = '" .. FIXTURE.entityFollow .. "'", 1, true) and calls[1].values[1] == FIXTURE.followedEntity)
+assert(calls[1].values[2] == '${scenario.cursorAt}' and calls[1].values[3] == '${scenario.cursorUri}' and calls[1].values[4] == 2)
+assert(sql:find("record::jsonb->'subject'->>'uri' = $1", 1, true), 'filter by the bound entity URI')
 assert(sql:find("PARTITION BY did, record::jsonb->'subject'->>'uri'", 1, true))
 assert(sql:find('ROW_NUMBER() OVER', 1, true))
 assert(sql:find('ORDER BY sorted.sort_at ASC, uri ASC', 1, true), 'choose the earliest duplicate independently of result direction')
@@ -490,6 +493,7 @@ db = {
   backend = function() return 'postgres' end,
   raw = function(sql, values)
     calls[#calls + 1] = { sql = sql, values = values }
+    local collection = sql:match("collection = '([^']+)'")
     if found then return { follow } end
     return {}
   end,
@@ -500,9 +504,9 @@ assert(ok, tostring(result))
 assert(result.follow.uri == follow.uri and result.follow.did == '${actor}')
 assert(result.follow['$type'] == 'app.certified.graph.getEntityFollow#entityFollowRecordView')
 assert(result.follow.indexedAt == NULL_VALUE and result.follow.record.subject.uri == '${entity}')
-assert(#calls == 1 and calls[1].values[1] == '${entityFollow}')
-assert(calls[1].values[2] == '${actor}' and calls[1].values[3] == '${entity}')
-assert(calls[1].sql:find("record::jsonb->'subject'->>'uri' = $3", 1, true))
+assert(#calls == 1 and calls[1].sql:find("collection = '${entityFollow}'", 1, true))
+assert(calls[1].values[1] == '${actor}' and calls[1].values[2] == '${entity}')
+assert(calls[1].sql:find("record::jsonb->'subject'->>'uri' = $2", 1, true))
 assert(calls[1].sql:find('ORDER BY sorted.sort_at ASC, uri ASC LIMIT 1', 1, true))
 found = false
 ok, result = pcall(handle)
@@ -597,10 +601,11 @@ db = {
   backend = function() return 'postgres' end,
   raw = function(sql, values)
     calls[#calls + 1] = { sql = sql, values = values }
-    if values[1] == FIXTURE.entityFollow then return FIXTURE.follows end
-    if values[1] == FIXTURE.profileCollection then return { FIXTURE.profile } end
-    if values[1] == FIXTURE.organizationCollection then return { FIXTURE.organization } end
-    error('unexpected query collection ' .. tostring(values[1]))
+    local collection = sql:match("collection = '([^']+)'")
+    if collection == FIXTURE.entityFollow then return FIXTURE.follows end
+    if collection == FIXTURE.profileCollection then return { FIXTURE.profile } end
+    if collection == FIXTURE.organizationCollection then return { FIXTURE.organization } end
+    error('unexpected query collection ' .. tostring(collection))
   end,
 }
 dofile('lua/endpoints/listEntityFollowers.lua')
@@ -616,10 +621,10 @@ assert(item.profile.did == FIXTURE.follows[1].did and item.profile.record.displa
 assert(item.organization.did == FIXTURE.follows[1].did and item.organization.record.organizationType[1] == 'nonprofit')
 assert(item.profile['$type'] == nil and item.organization['$type'] == nil, 'shared sidecar views are not entity-follow view types')
 assert(#calls == 3)
-assert(calls[1].values[1] == FIXTURE.entityFollow and calls[1].values[2] == FIXTURE.entity)
-assert(calls[1].sql:find("record::jsonb->'subject'->>'uri' = $2", 1, true))
-assert(calls[2].values[1] == FIXTURE.profileCollection and calls[2].values[2] == FIXTURE.follows[1].did and calls[2].values[3] == nil)
-assert(calls[3].values[1] == FIXTURE.organizationCollection and calls[3].values[2] == FIXTURE.follows[1].did and calls[3].values[3] == nil)
+assert(calls[1].sql:find("collection = '" .. FIXTURE.entityFollow .. "'", 1, true) and calls[1].values[1] == FIXTURE.entity)
+assert(calls[1].sql:find("record::jsonb->'subject'->>'uri' = $1", 1, true))
+assert(calls[2].sql:find("collection = '" .. FIXTURE.profileCollection .. "'", 1, true) and calls[2].values[1] == FIXTURE.follows[1].did and calls[2].values[2] == nil)
+assert(calls[3].sql:find("collection = '" .. FIXTURE.organizationCollection .. "'", 1, true) and calls[3].values[1] == FIXTURE.follows[1].did and calls[3].values[2] == nil)
 local token_json = result.cursor:gsub('..', function(pair) return string.char(tonumber(pair, 16)) end)
 local token = decode_cursor(token_json)
 assert(token.u == FIXTURE.follows[1].uri and token.d == 'desc')
@@ -660,7 +665,8 @@ db = {
   backend = function() return 'postgres' end,
   raw = function(sql, values)
     calls[#calls + 1] = { sql = sql, values = values }
-    if values[1] == FIXTURE.entityFollow then
+    local collection = sql:match("collection = '([^']+)'")
+    if collection == FIXTURE.entityFollow then
       if sql:find('LEFT JOIN page', 1, true) then return { { total_count = totalCount } } end
       return {}
     end
@@ -773,11 +779,12 @@ db = {
   backend = function() return 'postgres' end,
   raw = function(sql, values)
     calls[#calls + 1] = { sql = sql, values = values }
-    if values[1] == FIXTURE.entityFollow then return FIXTURE.follows end
-    if values[1] == FIXTURE.activityCollection then return { FIXTURE.activity } end
-    if values[1] == FIXTURE.collectionCollection then return { FIXTURE.collection } end
-    if values[1] == FIXTURE.profileCollection or values[1] == FIXTURE.organizationCollection then return {} end
-    error('unexpected query collection ' .. tostring(values[1]))
+    local collection = sql:match("collection = '([^']+)'")
+    if collection == FIXTURE.entityFollow then return FIXTURE.follows end
+    if collection == FIXTURE.activityCollection then return { FIXTURE.activity } end
+    if collection == FIXTURE.collectionCollection then return { FIXTURE.collection } end
+    if collection == FIXTURE.profileCollection or collection == FIXTURE.organizationCollection then return {} end
+    error('unexpected query collection ' .. tostring(collection))
   end,
 }
 dofile('lua/endpoints/listEntityFollowing.lua')
@@ -802,9 +809,9 @@ assert(collection_item.entity.cid == 'bafy-collection-latest' and collection_ite
 assert(collection_item.entity.record.items[1].itemIdentifier.uri == FIXTURE.activityUri)
 assert(collection_item.entity.items == nil, 'collection hydration does not expand embedded items')
 assert(collection_item.follow.uri == FIXTURE.follows[2].uri)
-assert(calls[2].values[1] == FIXTURE.activityCollection and calls[2].values[2] == FIXTURE.activityUri)
-assert(calls[5].values[1] == FIXTURE.collectionCollection and calls[5].values[2] == FIXTURE.collectionUri)
-assert(calls[2].values[3] == nil and calls[5].values[3] == nil, 'target resolution binds URI, not a pinned CID')
+assert(calls[2].sql:find("collection = '" .. FIXTURE.activityCollection .. "'", 1, true) and calls[2].values[1] == FIXTURE.activityUri)
+assert(calls[5].sql:find("collection = '" .. FIXTURE.collectionCollection .. "'", 1, true) and calls[5].values[1] == FIXTURE.collectionUri)
+assert(calls[2].values[2] == nil and calls[5].values[2] == nil, 'target resolution binds URI, not a pinned CID')
 for _, target_call in ipairs({ calls[2], calls[5] }) do
   assert(target_call.sql:find('SELECT DISTINCT ON (uri)', 1, true), 'choose the latest indexed row per followed URI')
   assert(target_call.sql:find('ORDER BY uri, COALESCE(indexed_at::timestamptz, created_at::timestamptz) DESC', 1, true))
@@ -875,21 +882,22 @@ db = {
   backend = function() return 'postgres' end,
   raw = function(sql, values)
     calls[#calls + 1] = { sql = sql, values = values }
-    if values[1] == FIXTURE.entityFollow then
+    local collection = sql:match("collection = '([^']+)'")
+    if collection == FIXTURE.entityFollow then
       if active_mode == 'primary-failure' then error('injected primary failure') end
       return { active_mode == 'unsupported' and FIXTURE.follows.unsupported or FIXTURE.follows.missing }
     end
-    if values[1] == FIXTURE.featureCollection then
+    if collection == FIXTURE.featureCollection then
       if active_mode == 'target-failure' then error('injected target failure') end
       if active_mode == 'missing' then return {} end
       return { FIXTURE.feature }
     end
-    if values[1] == FIXTURE.profileCollection then
+    if collection == FIXTURE.profileCollection then
       if active_mode == 'hydration-failure' then error('injected profile failure') end
       return {}
     end
-    if values[1] == FIXTURE.organizationCollection then return {} end
-    error('unexpected query collection ' .. tostring(values[1]))
+    if collection == FIXTURE.organizationCollection then return {} end
+    error('unexpected query collection ' .. tostring(collection))
   end,
 }
 dofile('lua/endpoints/listEntityFollowing.lua')
@@ -1064,7 +1072,9 @@ test("entity-follow module owns its view Lexicons and declares their shared depe
   assert.deepEqual(followers.defs.output.required, ["followers", "totalCount"]);
   assert.equal(followers.defs.output.properties.totalCount.type, "integer");
   assert.equal(followers.defs.output.properties.totalCount.minimum, 0);
-  assert.equal(Object.hasOwn(followingDoc.defs.output.properties, "totalCount"), false);
+  assert.equal(followingDoc.defs.main.parameters.properties.includeTotal.default, false);
+  assert.equal(followingDoc.defs.main.parameters.properties.collectionTypes.maxLength, 100);
+  assert.equal(followingDoc.defs.output.properties.totalCount.minimum, 0);
   assert.deepEqual(followingDoc.defs.output.required, ["entities"]);
   assert.equal(followingDoc.defs.main.parameters.properties.limit.minimum, 1);
   assert.equal(followingDoc.defs.main.parameters.properties.limit.maximum, 100);
@@ -1139,6 +1149,7 @@ db = {
   backend = function() return 'postgres' end,
   raw = function(sql, values)
     calls[#calls + 1] = { sql = sql, values = values }
+    local collection = sql:match("collection = '([^']+)'")
     return FIXTURE.rows
   end,
 }
@@ -1154,9 +1165,9 @@ assert(result.results[1].follow['$type'] == 'app.certified.graph.getEntityFollow
 assert(result.results[2].follow.indexedAt == NULL_VALUE)
 assert(result.results[1].follow.record.subject.uri == FIXTURE.entityUri and result.results[1].follow.profile == nil)
 assert(#calls == 1, 'all targets must be resolved with one database query and no hydration')
-assert(calls[1].values[1] == FIXTURE.entityFollow and calls[1].values[2] == FIXTURE.actor)
-assert(#calls[1].values == 5 and calls[1].values[3] == FIXTURE.entityUri and calls[1].values[4] == FIXTURE.nextEntityUri and calls[1].values[5] == FIXTURE.missingEntity)
-assert(calls[1].sql:find('WITH requested(target) AS (VALUES ($3::text), ($4::text), ($5::text))', 1, true))
+assert(calls[1].sql:find("collection = '" .. FIXTURE.entityFollow .. "'", 1, true) and calls[1].values[1] == FIXTURE.actor)
+assert(#calls[1].values == 4 and calls[1].values[2] == FIXTURE.entityUri and calls[1].values[3] == FIXTURE.nextEntityUri and calls[1].values[4] == FIXTURE.missingEntity)
+assert(calls[1].sql:find('WITH requested(target) AS (VALUES ($2::text), ($3::text), ($4::text))', 1, true))
 assert(calls[1].sql:find("record::jsonb->'subject'->>'uri'", 1, true))
 assert(calls[1].sql:find('DISTINCT ON (requested.target)', 1, true))
 assert(calls[1].sql:find('ORDER BY requested.target, sorted.sort_at ASC, uri ASC', 1, true))

@@ -30,7 +30,7 @@
           "description": "the AT-URI parsing pattern"
         }
       ],
-      "homes": ["lua/shared/recordIdentifier.lua"]
+      "homes": ["lua/shared/recordIdentifier.lua", "lua/shared/recordUriSql.lua"]
     },
     {
       "id": "datetime-validation",
@@ -42,7 +42,7 @@
       "id": "handle-resolver",
       "description": "handle syntax check and handle resolution",
       "lookalikes": ["^valid_(handle|ipv4|ipv6|port)", "resolve_handle"],
-      "homes": ["lua/shared/identityResolver.lua", "lua/shared/profileLookup.lua"]
+      "homes": ["lua/shared/identityResolver.lua"]
     },
     {
       "id": "list-cursor",
@@ -64,8 +64,8 @@
     },
     {
       "id": "list-params",
-      "description": "limit, includeTotal and sortDirection parsing",
-      "lookalikes": ["^parse_[a-z_]*(limit|include_total|sort_direction)"],
+      "description": "limit, true/false flags (includeTotal and others) and sortDirection parsing",
+      "lookalikes": ["^parse_[a-z_]*(limit|include_total|sort_direction|query_flag)"],
       "inline": [
         {
           "id": "limit-message",
@@ -73,9 +73,9 @@
           "description": "limit parsing"
         },
         {
-          "id": "include-total-message",
-          "pattern": "includeTotal must be true or false",
-          "description": "includeTotal parsing"
+          "id": "flag-message",
+          "pattern": "must be true or false",
+          "description": "true/false flag parsing"
         },
         {
           "id": "sort-direction-message",
@@ -85,6 +85,7 @@
       ],
       "homes": [
         "lua/shared/listValidation.lua",
+        "lua/shared/queryFlag.lua",
         "lua/shared/includeTotal.lua",
         "lua/shared/listQuery.lua"
       ]
@@ -128,6 +129,23 @@
       "homes": ["lua/shared/actorView.lua"]
     },
     {
+      "id": "collection-literal",
+      "description": "fixed collection names written into SQL",
+      "inline": [
+        {
+          "id": "bound-collection",
+          "pattern": "collection (=|IN \\() ?\\$",
+          "description": "a fixed collection name as a bind parameter"
+        },
+        {
+          "id": "quoted-collection",
+          "pattern": "collection (=|IN \\() ?'(\" \\.\\.|[a-z])",
+          "description": "hand-quoted collection names"
+        }
+      ],
+      "homes": ["lua/shared/collectionLiteral.lua"]
+    },
+    {
       "id": "batch-request-target",
       "description": "batch GET request-target size limit",
       "lookalikes": ["^[a-z_]*request_target[a-z_]*$"],
@@ -140,13 +158,6 @@
       "family": "datetime-validation",
       "symbol": "valid_cursor_timestamp",
       "reason": "Stricter than valid_datetime: requires exactly six fractional digits, because acknowledgement cursors are written from to_char(...US) timestamps. Passed to decode_record_cursor as its timestamp check."
-    },
-    {
-      "file": "lua/shared/activityList.lua",
-      "family": "record-identifier",
-      "symbol": "at-uri-pattern",
-      "reason": "Not Lua parsing: the pattern sits inside a SQL substring(... from '^at://...') that extracts the DID authority in the database. The inline rule cannot tell SQL text from Lua code.",
-      "count": 2
     },
     {
       "file": "lua/shared/activityProjection.lua",

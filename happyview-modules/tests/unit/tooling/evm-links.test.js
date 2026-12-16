@@ -83,7 +83,7 @@ toarray = function(value) return value end
 db = {
   backend = function() return 'postgres' end,
   raw = function(sql, values)
-    if values[1] == 'app.certified.link.evm' then
+    if sql:find("collection = 'app.certified.link.evm'", 1, true) then
       list_calls = list_calls + 1
       list_queries[list_calls] = { sql = sql, values = values }
       return page_rows[list_calls] or {}
@@ -138,7 +138,7 @@ for index, accepted_uri in ipairs(accepted_uris) do
   params = { uri = accepted_uri }
   local ok, err = pcall(handle)
   assert(not ok and tostring(err):find('RecordNotFound:', 1, true), 'shared-valid DIDs must reach exact lookup')
-  assert(lookup_queries[index].values[2] == accepted_uri, 'exact lookup must bind each accepted URI unchanged')
+  assert(lookup_queries[index].values[1] == accepted_uri, 'exact lookup must bind each accepted URI unchanged')
 end
 assert(lookup_count == #accepted_uris, 'each shared-valid DID must issue an exact lookup')
 `;
@@ -196,25 +196,25 @@ local organization_lookup
 db = {
   backend = function() return 'postgres' end,
   raw = function(sql, values)
-    if values[1] == 'app.certified.link.evm' then
+    if sql:find("collection = 'app.certified.link.evm'", 1, true) then
       direct_lookup = { sql = sql, values = values }
       return {{ uri = uri, did = did, cid = 'bafyreiaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', indexed_at = '2024-01-02T03:05:00Z', record = link_raw }}
     end
-    if values[1] == 'app.certified.actor.profile' then
+    if sql:find("collection = 'app.certified.actor.profile'", 1, true) then
       profile_lookup = { sql = sql, values = values }
       return {{ uri = 'at://' .. did .. '/app.certified.actor.profile/self', did = did, cid = 'bafyreiaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', indexed_at = '2024-01-02T03:06:00Z', record = profile_raw }}
     end
-    if values[1] == 'app.certified.actor.organization' then
+    if sql:find("collection = 'app.certified.actor.organization'", 1, true) then
       organization_lookup = { sql = sql, values = values }
       return {}
     end
-    error('unexpected collection: ' .. tostring(values[1]))
+    error('unexpected query: ' .. sql)
   end,
 }
 ${source}
 local result = handle()
-assert(direct_lookup and direct_lookup.values[2] == uri, 'lookup must bind the exact requested AT-URI')
-assert(direct_lookup.sql:find('WHERE collection = $1 AND uri = $2', 1, true), 'lookup must use exact URI equality')
+assert(direct_lookup and direct_lookup.values[1] == uri, 'lookup must bind the exact requested AT-URI')
+assert(direct_lookup.sql:find("WHERE collection = 'app.certified.link.evm' AND uri = $1", 1, true), 'lookup must use exact URI equality')
 assert(result.evmLink.uri == uri and result.evmLink.did == did)
 assert(result.evmLink.record.address == link_record.address)
 assert(result.evmLink.record.proof.signature == link_record.proof.signature)
@@ -254,17 +254,17 @@ json = { decode = function(value) if value == 'null' then return null end return
 params = { uri = uri }
 db = {
   backend = function() return 'postgres' end,
-  raw = function(_, values)
-    if values[1] == 'app.certified.link.evm' then
+  raw = function(sql, values)
+    if sql:find("collection = 'app.certified.link.evm'", 1, true) then
       return {{ uri = uri, did = did, cid = 'cid-link', indexed_at = nil, record = link_raw }}
     end
-    if values[1] == 'app.certified.actor.profile' then
+    if sql:find("collection = 'app.certified.actor.profile'", 1, true) then
       return {{ uri = 'at://' .. did .. '/app.certified.actor.profile/self', did = did, cid = 'cid-profile', indexed_at = nil, record = profile_raw }}
     end
-    if values[1] == 'app.certified.actor.organization' then
+    if sql:find("collection = 'app.certified.actor.organization'", 1, true) then
       return {{ uri = 'at://' .. did .. '/app.certified.actor.organization/self', did = did, cid = 'cid-org', indexed_at = nil, record = organization_raw }}
     end
-    error('unexpected collection: ' .. tostring(values[1]))
+    error('unexpected query: ' .. sql)
   end,
 }
 ${source}
@@ -378,22 +378,22 @@ assert(type(first_page.cursor) == 'string' and #first_page.cursor > 0)
 assert(encoded_cursor_value.v == 1 and encoded_cursor_value.d == 'asc')
 assert(encoded_cursor_value.t == '${cursorTime}' and encoded_cursor_value.u == uri)
 local first_query = list_queries[1]
-assert(first_query.values[1] == 'app.certified.link.evm')
-assert(first_query.values[2] == '${did}' and first_query.values[3] == '${did2}')
-assert(first_query.values[4] == '${address.toLowerCase()}' and first_query.values[5] == '${address2.toLowerCase()}')
-assert(first_query.values[6] == 2)
-assert(first_query.sql:find('link.did IN ($2,$3)', 1, true), 'actor values must use OR within their filter')
-assert(first_query.sql:find("lower(link.record::jsonb->>'address') IN ($4,$5)", 1, true), 'address values must use OR within their filter')
-assert(first_query.sql:find("link.did IN ($2,$3) AND lower(link.record::jsonb->>'address') IN ($4,$5)", 1, true), 'distinct filters must combine with AND')
+assert(first_query.sql:find("link.collection = 'app.certified.link.evm'", 1, true))
+assert(first_query.values[1] == '${did}' and first_query.values[2] == '${did2}')
+assert(first_query.values[3] == '${address.toLowerCase()}' and first_query.values[4] == '${address2.toLowerCase()}')
+assert(first_query.values[5] == 2)
+assert(first_query.sql:find('link.did IN ($1,$2)', 1, true), 'actor values must use OR within their filter')
+assert(first_query.sql:find("lower(link.record::jsonb->>'address') IN ($3,$4)", 1, true), 'address values must use OR within their filter')
+assert(first_query.sql:find("link.did IN ($1,$2) AND lower(link.record::jsonb->>'address') IN ($3,$4)", 1, true), 'distinct filters must combine with AND')
 assert(first_query.sql:find('ORDER BY sorted.sort_at ASC, link.uri ASC', 1, true))
-assert(first_query.sql:find('LIMIT $6', 1, true))
+assert(first_query.sql:find('LIMIT $5', 1, true))
 params = ${luaLiteral(resumeRequest)}
 local second_page = handle()
 assert(#second_page.evmLinks == 0 and second_page.cursor == nil)
 local second_query = list_queries[2]
-assert(second_query.values[6] == '${cursorTime}' and second_query.values[7] == '${firstUri}')
-assert(second_query.values[8] == 2)
-assert(second_query.sql:find(') > (($6)::timestamptz, $7)', 1, true), 'cursor must resume strictly after the last key')
+assert(second_query.values[5] == '${cursorTime}' and second_query.values[6] == '${firstUri}')
+assert(second_query.values[7] == 2)
+assert(second_query.sql:find(') > (($5)::timestamptz, $6)', 1, true), 'cursor must resume strictly after the last key')
 `,
   });
 });
@@ -444,18 +444,18 @@ for index, broad_did in ipairs(broad_dids) do
   params = { actors = { broad_did } }
   local result = handle()
   assert(#result.evmLinks == 0)
-  assert(list_calls == index and list_queries[index].values[2] == broad_did,
+  assert(list_calls == index and list_queries[index].values[1] == broad_did,
     'broad DID actor filters must reach the query unchanged')
 end
 params = { actors = { '${escapedDid}' } }
 local valid_result = handle()
 assert(#valid_result.evmLinks == 0)
-assert(list_calls == #broad_dids + 1 and list_queries[list_calls].values[2] == '${escapedDid}',
+assert(list_calls == #broad_dids + 1 and list_queries[list_calls].values[1] == '${escapedDid}',
   'percent-encoded DIDs must reach the query')
 params = { sortDirection = 'asc', cursor = '${Buffer.from(broadCursorJSON).toString("hex")}' }
 local cursor_result = handle()
 assert(#cursor_result.evmLinks == 0)
-assert(list_calls == #broad_dids + 2 and list_queries[list_calls].values[3] == '${broadCursorUri}',
+assert(list_calls == #broad_dids + 2 and list_queries[list_calls].values[2] == '${broadCursorUri}',
   'broad DID cursor URI must reach the query unchanged')
 `,
   });

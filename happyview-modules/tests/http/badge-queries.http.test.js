@@ -13,6 +13,8 @@ const endpoints = {
   listBadgeAwards: "app.certified.badge.listBadgeAwards",
   getBadgeResponse: "app.certified.badge.getBadgeResponse",
   listBadgeResponses: "app.certified.badge.listBadgeResponses",
+  getBadgeDefinition: "app.certified.badge.getBadgeDefinition",
+  listBadgeDefinitions: "app.certified.badge.listBadgeDefinitions",
 };
 const definitionUri = canonicalRecords.definitionA.uri;
 const partnerDefinitionUri = canonicalRecords.definitionPartner.uri;
@@ -71,6 +73,11 @@ test("searchBadgeDefinitions returns the matching record with its CBOR CID and p
     search: "  cEdAr qUeRy bAdGe a  ",
     authors: [badgeQueryDids.publisher],
     badgeTypes: ["certification"],
+    uris: [
+      canonicalRecords.definitionA.uri,
+      partnerDefinitionUri,
+      canonicalRecords.definitionA.uri,
+    ],
   });
 
   assert.equal(response.status, 200, JSON.stringify(body));
@@ -296,6 +303,29 @@ test("listBadgeAwards resolves edited badge definitions and keeps exact-version 
   assert.equal(partnerAward.recipientResponse.uri, canonicalRecords.responseBareStringDid.uri);
 });
 
+test("award URIs select the same views as getBadgeAward and intersect with definition and status filters", async () => {
+  const { body: single } = await requestBadgeEndpoint(endpoints.getBadgeAward, { uri: awardUri });
+  const { response, body } = await requestBadgeEndpoint(endpoints.listBadgeAwards, {
+    uris: [awardUri, canonicalRecords.awardB.uri, awardUri],
+    badgeUris: [definitionUri],
+    responses: ["accepted"],
+    includeTotal: true,
+  });
+  assert.equal(response.status, 200);
+  assert.deepEqual(body, { badgeAwards: [single.badgeAward], totalCount: 1 });
+  const other = await requestBadgeEndpoint(endpoints.listBadgeAwards, {
+    uris: awardUri,
+    badgeUris: [partnerDefinitionUri],
+  });
+  assert.deepEqual(other.body, { badgeAwards: [] });
+  await assertRuntimeError(
+    endpoints.listBadgeAwards,
+    { uris: [awardUri, definitionUri] },
+    "InvalidRequest",
+  );
+  await assertRuntimeError(endpoints.listBadgeResponses, { uris: awardUri }, "InvalidRequest");
+});
+
 test("listBadgeAwards combines discriminating filters and traverses ties in both directions", async () => {
   const filters = { authors: [badgeQueryDids.publisher], badgeUris: [definitionUri] };
   const awards = ["awardA", "awardB", "awardC", "awardD"].map((name) => canonicalRecords[name].uri);
@@ -490,6 +520,54 @@ test("listBadgeAwards totalCount counts filtered awards before cursor and limit 
     assert.equal(body.badgeAwards.length, 4);
     assert.equal(Object.hasOwn(body, "totalCount"), false);
   }
+});
+
+test("awardCount matches the listBadgeAwards total a client would request, and only when asked", async () => {
+  const definitions = Object.values(canonicalRecords).filter(
+    ({ uri }) => uri.split("/")[3] === "app.certified.badge.definition",
+  );
+  const expected = {};
+  for (const { uri, record } of definitions) {
+    // Certified's rule: allowed issuers are the entries' DIDs; none means anyone.
+    const list = Array.isArray(record.allowedIssuers) ? record.allowedIssuers : [];
+    const authors = list.flatMap((issuer) => (typeof issuer?.did === "string" ? [issuer.did] : []));
+    const { response, body } = await requestBadgeEndpoint(endpoints.listBadgeAwards, {
+      badgeUris: [uri],
+      ...(authors.length > 0 && { authors }),
+      responses: ["accepted", "unanswered"],
+      limit: 1,
+      includeTotal: true,
+    });
+    assert.equal(response.status, 200, JSON.stringify(body));
+    expected[uri] = body.totalCount;
+  }
+  assert.ok(
+    Object.values(expected).some((count) => count > 0),
+    "fixtures must award a badge",
+  );
+
+  const uris = Object.keys(expected);
+  const listed = await requestBadgeEndpoint(endpoints.listBadgeDefinitions, {
+    uris,
+    limit: 100,
+    includeAwardCount: true,
+  });
+  assert.equal(listed.response.status, 200, JSON.stringify(listed.body));
+  assert.deepEqual(
+    Object.fromEntries(listed.body.badgeDefinitions.map((view) => [view.uri, view.awardCount])),
+    expected,
+  );
+
+  const single = await requestBadgeEndpoint(endpoints.getBadgeDefinition, {
+    uri: definitionUri,
+    includeAwardCount: true,
+  });
+  assert.equal(single.response.status, 200, JSON.stringify(single.body));
+  assert.equal(single.body.badgeDefinition.awardCount, expected[definitionUri]);
+
+  const plain = await requestBadgeEndpoint(endpoints.listBadgeDefinitions, { uris, limit: 100 });
+  assert.equal(plain.response.status, 200, JSON.stringify(plain.body));
+  assert.ok(plain.body.badgeDefinitions.every((view) => !Object.hasOwn(view, "awardCount")));
 });
 
 test("listBadgeAwards returns InvalidRequest through the pinned runtime error response", async () => {

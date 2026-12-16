@@ -21,6 +21,19 @@ local function visible_records(alias, joiner)
   return "(SELECT r.* FROM happyview_records AS r WHERE NOT EXISTS (SELECT 1 FROM hc_validation.invalid_records AS i WHERE i.uri = r.uri AND i.cid = r.cid AND i.collection = r.collection)) AS " .. name
 end
 
+-- A handler's fixed collection name as an SQL string literal. PostgreSQL can
+-- only use a partial index (`WHERE collection = '...'`) when the query shows
+-- the name: behind a bound parameter, a reused generic plan cannot prove the
+-- index applies and silently skips it. Pass only constants from handler code,
+-- never request input, which stays bound. The name may contain only NSID
+-- characters, so it can never end the quoted literal.
+local function collection_literal(collection)
+  if type(collection) ~= "string" or not collection:match("^%a[%w%.%-]*$") then
+    error("collection_literal: not a fixed collection name", 0)
+  end
+  return "'" .. collection .. "'"
+end
+
 local function valid_did(value)
   if type(value) ~= "string" or #value > 2048 then return false end
   local method, specific = value:match("^did:([a-z]+):(.+)$")
@@ -49,15 +62,6 @@ local function scalar(params, key)
   end
   return tostring(value)
 end
-
--- luacheck: push ignore 211
--- Like scalar(), but a boolean comes back as "true" or "false": HappyView can hand
--- boolean-typed query parameters to Lua as booleans rather than strings.
-local function scalar_or_boolean(values, key)
-  if type(values[key]) == "boolean" then return tostring(values[key]) end
-  return scalar(values, key)
-end
--- luacheck: pop
 
 local function valid_record_key(value)
   return #value >= 1 and #value <= 512 and value ~= "." and value ~= ".."
@@ -121,12 +125,12 @@ local function hydrate_actor_views(actors, run_query, view)
   end
   local profiles, organizations = {}, {}
   local function load(collection, target)
-    local params, marks = { collection }, {}
+    local params, marks = {}, {}
     for _, did in ipairs(dids) do
       params[#params + 1] = did
       marks[#marks + 1] = "$" .. #params
     end
-    local rows = run_query("SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record FROM " .. visible_records() .. " WHERE collection = $1 AND rkey = 'self' AND did IN (" .. table.concat(marks, ",") .. ")", params)
+    local rows = run_query("SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record FROM " .. visible_records() .. " WHERE collection = " .. collection_literal(collection) .. " AND rkey = 'self' AND did IN (" .. table.concat(marks, ",") .. ")", params)
     for _, row in ipairs(rows) do target[row.did] = row end
   end
   load(PROFILE, profiles)
@@ -160,14 +164,14 @@ local function hydrate_actor_locations(actors, run_query)
   end
   if #uris == 0 then return end
 
-  local values, marks = { LOCATION }, {}
+  local values, marks = {}, {}
   for _, uri in ipairs(uris) do
     values[#values + 1] = uri
     marks[#marks + 1] = "$" .. #values
   end
   local rows = run_query(
     "SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record " ..
-      "FROM " .. visible_records() .. " WHERE collection = $1 AND uri IN (" .. table.concat(marks, ", ") .. ")",
+      "FROM " .. visible_records() .. " WHERE collection = " .. collection_literal(LOCATION) .. " AND uri IN (" .. table.concat(marks, ", ") .. ")",
     values)
   local locations = {}
   for _, row in ipairs(rows) do locations[row.uri] = row end
@@ -190,8 +194,9 @@ local function valid_handle(value)
   return labels >= 2
 end
 
--- Parses the actor parameter as a DID or a lower-cased handle. getActor and
--- getProfile share this input but resolve handles with different resolver methods.
+-- Parses the actor parameter as a DID or a lower-cased handle. getActor,
+-- getProfile and getOrganization share this input and resolve a handle with
+-- actor_mini_doc (actorHandle.lua), which checks it both ways.
 local function actor_identifier()
   keys_only(params, { actor = true })
   local actor = scalar(params, "actor")
@@ -252,8 +257,10 @@ end
 
 local MINI_DOC_PATH = "/xrpc/blue.microcosm.identity.resolveMiniDoc?identifier="
 
--- One lookup for getActor only. A DID can stand alone if resolution fails;
--- a handle needs a matching mini doc before we can query the index.
+-- One lookup that checks a handle both ways: the mini doc must name a valid
+-- DID (the input DID, if given) and claim the same handle. A DID can stand
+-- alone if resolution fails; a handle needs a matching mini doc before we can
+-- query the index.
 local function actor_mini_doc(did, handle)
   local base = resolver_base_url()
   if not base and handle then fail_resolver_config() end

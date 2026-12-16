@@ -64,9 +64,10 @@ test("getFollowerCounts counts mixed DIDs and entity URIs in one statement, in r
     assertions: `
 assert(#calls == 1, 'one statement must serve every subject')
 local values = calls[1].values
-assert(values[1] == '${follow}' and values[2] == '${account}' and values[3] == '${otherAccount}')
-assert(values[4] == '${entityFollow}' and values[5] == '${entity}' and values[6] == '${missingEntity}')
-assert(#values == 6, 'duplicate subjects are queried once')
+assert(calls[1].sql:find("collection = '${follow}'", 1, true) and calls[1].sql:find("ref.collection = '${entityFollow}'", 1, true))
+assert(values[1] == '${account}' and values[2] == '${otherAccount}')
+assert(values[3] == '${entity}' and values[4] == '${missingEntity}')
+assert(#values == 4, 'duplicate subjects are queried once')
 assert(#result.counts == 5)
 local expected = {
   { '${account}', 3 }, { '${entity}', 2 }, { '${missingEntity}', 0 }, { '${account}', 3 }, { '${otherAccount}', 0 },
@@ -98,7 +99,7 @@ test("getFollowerCounts queries only the collection a single-kind batch needs", 
     params: { subjects: [account] },
     assertions: `
 assert(#calls == 1 and not calls[1].sql:find('UNION', 1, true))
-assert(calls[1].values[1] == '${follow}' and #calls[1].values == 2)
+assert(calls[1].sql:find("collection = '${follow}'", 1, true) and #calls[1].values == 1)
 assert(result.counts[1].followerCount == 0)
 `,
   });
@@ -106,7 +107,7 @@ assert(result.counts[1].followerCount == 0)
     params: { subjects: entity },
     assertions: `
 assert(#calls == 1 and not calls[1].sql:find('UNION', 1, true))
-assert(calls[1].values[1] == '${entityFollow}' and calls[1].values[2] == '${entity}')
+assert(calls[1].sql:find("ref.collection = '${entityFollow}'", 1, true) and calls[1].values[1] == '${entity}')
 `,
   });
 });

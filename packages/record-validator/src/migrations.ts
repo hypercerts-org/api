@@ -10,6 +10,12 @@ export const TRIGGERS_SQL = path.join(import.meta.dirname, "..", "sql", "trigger
 /** Serialises concurrent migrators (two deploys, a developer and CI). */
 const MIGRATION_LOCK_KEY = 7_345_001;
 
+/**
+ * First line of a migration that must run outside a transaction, such as
+ * `CREATE INDEX CONCURRENTLY`, which builds an index without blocking writes.
+ */
+export const NO_TRANSACTION_MARKER = "-- migrate:no-transaction";
+
 export interface MigrationResult {
   applied: string[];
   skipped: string[];
@@ -18,8 +24,10 @@ export interface MigrationResult {
 /**
  * Applies migrations/*.sql in filename order. Each file runs in its own
  * transaction together with its tracking row, so a failed migration leaves
- * nothing behind. An applied file whose contents changed is an error: write a
- * new migration instead of editing an old one.
+ * nothing behind. A file that starts with NO_TRANSACTION_MARKER runs one
+ * statement at a time instead and is tracked only once every statement has
+ * succeeded; see applyWithoutTransaction. An applied file whose contents
+ * changed is an error: write a new migration instead of editing an old one.
  */
 export async function runMigrations(
   pool: Pool,
@@ -62,7 +70,9 @@ export async function runMigrations(
         continue;
       }
       // Strictly sequential: filename order, on the one client that holds the advisory lock.
-      await applyMigration(client, name, sql, checksum); // NOSONAR
+      if (isNoTransaction(sql))
+        await applyWithoutTransaction(client, name, sql, checksum); // NOSONAR
+      else await applyMigration(client, name, sql, checksum); // NOSONAR
       log.info("migration applied", { name });
       result.applied.push(name);
     }
@@ -96,6 +106,79 @@ async function applyMigration(
       cause: err,
     });
   }
+}
+
+/** True when the migration's first line is NO_TRANSACTION_MARKER. */
+export function isNoTransaction(sql: string): boolean {
+  return sql.split("\n", 1)[0]?.trim() === NO_TRANSACTION_MARKER;
+}
+
+/**
+ * Splits a no-transaction migration into statements. A statement ends with a
+ * semicolon at the end of a line; full-line `--` comments are dropped. Such a
+ * migration must not contain a semicolon anywhere else.
+ */
+export function splitStatements(sql: string): string[] {
+  const code = sql
+    .split("\n")
+    .filter((line) => !line.trimStart().startsWith("--"))
+    .join("\n");
+  const statements = code
+    .split(/;[ \t]*(?:\r?\n|$)/)
+    .map((statement) => statement.trim())
+    .filter((statement) => statement !== "");
+  if (statements.some((statement) => statement.includes(";"))) {
+    throw new Error("A no-transaction migration may only use a semicolon to end a line.");
+  }
+  return statements;
+}
+
+/** The index a `CREATE INDEX CONCURRENTLY IF NOT EXISTS` statement builds, if it is one. */
+export function concurrentIndexName(statement: string): string | undefined {
+  return /^CREATE\s+(?:UNIQUE\s+)?INDEX\s+CONCURRENTLY\s+IF\s+NOT\s+EXISTS\s+([\w.]+)/i.exec(
+    statement,
+  )?.[1];
+}
+
+/**
+ * Runs a no-transaction migration statement by statement, then records it.
+ * Its statements must be safe to repeat (IF NOT EXISTS), because a failure
+ * leaves the earlier ones applied and the next migrate runs the file again.
+ * A failed concurrent build leaves an invalid index that IF NOT EXISTS would
+ * skip, so such an index is dropped before its statement runs.
+ */
+async function applyWithoutTransaction(
+  client: PoolClient,
+  name: string,
+  sql: string,
+  checksum: string,
+): Promise<void> {
+  try {
+    // Strictly sequential: each statement on the one client that holds the advisory lock.
+    for (const statement of splitStatements(sql)) {
+      const index = concurrentIndexName(statement);
+      if (index) await dropInvalidIndex(client, index); // NOSONAR
+      await client.query(statement); // NOSONAR
+    }
+    await client.query("INSERT INTO hc_validation.migrations (name, checksum) VALUES ($1, $2)", [
+      name,
+      checksum,
+    ]);
+  } catch (err) {
+    throw new Error(
+      `Migration ${name} failed. It runs outside a transaction, so statements before the failure stay applied; the next migrate runs it again: ${(err as Error).message}`,
+      { cause: err },
+    );
+  }
+}
+
+/** Drops the named index if an interrupted concurrent build left it invalid. */
+async function dropInvalidIndex(client: PoolClient, index: string): Promise<void> {
+  const { rowCount } = await client.query(
+    "SELECT 1 FROM pg_index WHERE indexrelid = to_regclass($1) AND NOT indisvalid",
+    [index],
+  );
+  if (rowCount) await client.query(`DROP INDEX CONCURRENTLY IF EXISTS ${index}`);
 }
 
 /** Installs the NOTIFY function and the two triggers on happyview_records (idempotent). */

@@ -33,7 +33,7 @@ ESM only. `@atproto/lex` and `@hypercerts-org/lexicon` are peer dependencies; in
 
 ## Actor views
 
-Use `app.certified.actor.getActor` with a DID or handle, or `getActors` with DIDs. Pass a handle directly (`api.call(app.certified.actor.getActor, { actor: "alice.example" })`); no preliminary profile request is needed. An unresolved handle raises `HandleResolutionFailed`. The shared `org.hypercerts.api.defs.ActorView` replaces `app.certified.actor.getOrganization.OrganizationActorView`; move imports of that type and `LocationRecordView` to `org.hypercerts.api.defs`. Narrow `actor.organization` before accessing its record. The shared type allows null even where the existing organization endpoints still return a populated sidecar.
+Use `app.certified.actor.getActor` with a DID or handle, or `getActors` with DIDs. Pass a handle directly (`api.call(app.certified.actor.getActor, { actor: "alice.example" })`); no preliminary profile request is needed. An unresolved handle raises `HandleResolutionFailed`. `getProfile` and `getOrganization` take a DID or handle too, and accept and reject the same handles. The shared `org.hypercerts.api.defs.ActorView` replaces `app.certified.actor.getOrganization.OrganizationActorView`; move imports of that type and `LocationRecordView` to `org.hypercerts.api.defs`. Narrow `actor.organization` before accessing its record. The shared type allows null even where the existing organization endpoints still return a populated sidecar.
 
 ## Response validation
 

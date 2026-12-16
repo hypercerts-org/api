@@ -14,7 +14,7 @@ type $nsid = typeof $nsid;
 
 export { $nsid };
 
-export const $params = /*#__PURE__*/ l.params({"collection":/*#__PURE__*/ l.string({"format":"at-uri"}),"limit":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.withDefault(/*#__PURE__*/ l.integer({"minimum":1,"maximum":100}), 25)),"cursor":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string())});
+export const $params = /*#__PURE__*/ l.params({"collection":/*#__PURE__*/ l.string({"format":"at-uri"}),"limit":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.withDefault(/*#__PURE__*/ l.integer({"minimum":1,"maximum":100}), 25)),"cursor":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"maxLength":8192}))});
 
 export type $Params = l.InferOutput<typeof $params>;
 
@@ -23,7 +23,7 @@ export const $output = /*#__PURE__*/ l.payload("application/json", /*#__PURE__*/
 export type $Output<B = l.BinaryData> = l.InferPayload<typeof $output, B>;
 export type $OutputBody<B = l.BinaryData> = l.InferPayloadBody<typeof $output, B>;
 
-/** Resolves one collection's embedded items in source order, one level only. Each target must match the item's exact strong-reference URI+CID; nested collections are summaries, and unavailable versions or unsupported kinds return record null. Pagination follows the latest indexed collection at the same URI across pages, even after collection changes; no version-change error or restart is required. Item additions, removals, or reordering may cause skipped or repeated results. There is no sortDirection parameter. Authentication is not required. */
+/** Resolves one collection's embedded items in source order, one level only. Each item matches the current indexed record at itemIdentifier.uri while preserving the original itemIdentifier.cid so callers can detect version changes; nested collections are summaries, and unindexed or unsupported targets return record null. Pagination follows the latest indexed collection at the same URI across pages, even after collection changes; no version-change error or restart is required. Item additions, removals, or reordering may cause skipped or repeated results. Results follow the publisher's array order with a position cursor and are not deduplicated, so there is no sortDirection, includeTotal or totalCount. Authentication is not required. */
 const main = /*#__PURE__*/ l.query($nsid, $params, $output, ["InvalidRequest","RecordNotFound"]);
 
 export { main };
@@ -67,17 +67,17 @@ const featureView = /*#__PURE__*/ l.typedObject<FeatureView>($nsid, "featureView
 
 export { featureView };
 
-/** One embedded collection item in source order, retaining its original strong reference and optional weight. Resolve only an exact URI+CID target one level deep; nested collections use a summary, and unavailable versions or unsupported kinds produce record null. */
+/** One embedded collection item in source order, retaining its original strong reference and optional weight. Resolves the current indexed record at itemIdentifier.uri one level deep, so record.cid may differ from itemIdentifier.cid when the target was edited; nested collections use a summary, and unindexed or unsupported kinds produce record null. */
 type CollectionItemView = { $type?: "org.hypercerts.collection.listCollectionItems#collectionItemView";"itemIdentifier":RepoStrongRef.Main;"itemWeight"?:string;
 
   /**
-   * Resolved ActivityView, CollectionSummaryView, or FeatureView using the item strong reference's exact URI+CID; otherwise null.
+   * Resolved ActivityView, CollectionSummaryView, or FeatureView matched by itemIdentifier.uri (its cid may differ from itemIdentifier.cid if the target was edited); otherwise null.
    */
   "record":l.$Typed<ClaimGetActivity.ActivityView> | l.$Typed<CollectionSummaryView> | l.$Typed<FeatureView> | l.Unknown$TypedObject | null };
 
 export type { CollectionItemView };
 
-/** One embedded collection item in source order, retaining its original strong reference and optional weight. Resolve only an exact URI+CID target one level deep; nested collections use a summary, and unavailable versions or unsupported kinds produce record null. */
+/** One embedded collection item in source order, retaining its original strong reference and optional weight. Resolves the current indexed record at itemIdentifier.uri one level deep, so record.cid may differ from itemIdentifier.cid when the target was edited; nested collections use a summary, and unindexed or unsupported kinds produce record null. */
 const collectionItemView = /*#__PURE__*/ l.typedObject<CollectionItemView>($nsid, "collectionItemView", /*#__PURE__*/ l.object({"itemIdentifier":/*#__PURE__*/ l.ref<RepoStrongRef.Main>((() => RepoStrongRef.main) as any),"itemWeight":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"maxLength":100})),"record":/*#__PURE__*/ l.nullable(/*#__PURE__*/ l.typedUnion([/*#__PURE__*/ l.typedRef<ClaimGetActivity.ActivityView>((() => ClaimGetActivity.activityView) as any),/*#__PURE__*/ l.typedRef<CollectionSummaryView>((() => collectionSummaryView) as any),/*#__PURE__*/ l.typedRef<FeatureView>((() => featureView) as any)], false))}));
 
 export { collectionItemView };
