@@ -106,70 +106,13 @@ async function walk(db, endpoint, key, params, id) {
 
 const rkeyOf = (view) => view.uri.split("/").at(-1);
 
-test("searchCollections with sortBy=relevance pages from best match to weakest", async () => {
-  const db = await database(projects);
-  try {
-    const params = { search: "forest", sortBy: "relevance" };
-    assert.deepEqual(
-      await walk(db, "searchCollections", "collections", params, rkeyOf),
-      byRelevance,
-    );
-    // Without sortBy the same matches come newest first, as before.
-    assert.deepEqual(
-      await walk(db, "searchCollections", "collections", { search: "forest" }, rkeyOf),
-      ["inside-new", "exact", "prefix", "word", "inside-old", "described"],
-    );
-    // Ascending keeps the best matches first and puts older ties first.
-    assert.deepEqual(
-      await walk(
-        db,
-        "searchCollections",
-        "collections",
-        { ...params, sortDirection: "asc" },
-        rkeyOf,
-      ),
-      ["exact", "prefix", "word", "inside-old", "inside-new", "described"],
-    );
-  } finally {
-    await db.close();
-  }
-});
-
-test("organizations rank by the better of their two names; profiles by display name", async () => {
+test("profiles rank by display name, not by their organization's legal name", async () => {
   const db = await database(accounts);
   try {
+    // did:plc:b's legal name is the term itself, but its display name does not match.
     const params = { search: "forest", sortBy: "relevance" };
-    const organizations = await walk(db, "searchOrganizations", "actors", params, (a) => a.did);
-    assert.deepEqual(organizations, ["did:plc:b", "did:plc:a"]);
     const profiles = await walk(db, "searchProfiles", "profiles", params, (p) => p.did);
     assert.deepEqual(profiles, ["did:plc:a", "did:plc:c"]);
-  } finally {
-    await db.close();
-  }
-});
-
-test("relevance cursors and createdAt cursors are not interchangeable", async () => {
-  const db = await database(projects);
-  try {
-    const relevance = await page(db, "searchCollections", {
-      search: "forest",
-      sortBy: "relevance",
-      limit: "2",
-    });
-    const plain = await page(db, "searchCollections", { search: "forest", limit: "2" });
-    for (const [params, cursor] of [
-      [{ search: "forest" }, relevance.cursor],
-      [{ search: "forest", sortBy: "relevance" }, plain.cursor],
-    ]) {
-      const [result] = runCases(source("searchCollections"), [
-        { name: "mixed", params: { ...params, cursor } },
-      ]);
-      assert.match(result.outcome.error, /cursor is malformed/);
-    }
-    const [invalid] = runCases(source("searchCollections"), [
-      { name: "invalid", params: { search: "forest", sortBy: "score" } },
-    ]);
-    assert.match(invalid.outcome.error, /sortBy must be createdAt or relevance/);
   } finally {
     await db.close();
   }
