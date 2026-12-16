@@ -92,7 +92,7 @@ local function list_vocab_tags(authors, uris, limit, cursor, direction, include_
     error("VocabTagQueryFailed: vocabulary tag API requires PostgreSQL", 0)
   end
 
-  local where, values = { "collection = $1" }, { COLLECTION }
+  local where, values = { "collection = " .. collection_literal(COLLECTION) }, {}
   if uris then add_in(where, values, "uri", uris) end
   add_authors_filter(where, values, authors)
   local rows, next_cursor, total_count = query_record_page({

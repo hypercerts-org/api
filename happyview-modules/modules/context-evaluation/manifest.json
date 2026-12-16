@@ -17,6 +17,7 @@
       "sourcePath": "../../lua/src/getEvaluation.lua",
       "sharedSourcePaths": [
         "../../lua/shared/recordVisibility.lua",
+        "../../lua/shared/collectionLiteral.lua",
         "../../lua/shared/didValidation.lua",
         "../../lua/shared/query.lua",
         "../../lua/shared/recordIdentifier.lua",
@@ -47,6 +48,8 @@
       "sourcePath": "../../lua/src/listEvaluations.lua",
       "sharedSourcePaths": [
         "../../lua/shared/recordVisibility.lua",
+        "../../lua/shared/parsedRecords.lua",
+        "../../lua/shared/collectionLiteral.lua",
         "../../lua/shared/didValidation.lua",
         "../../lua/shared/query.lua",
         "../../lua/shared/queryArray.lua",
@@ -61,6 +64,7 @@
         "../../lua/shared/evaluation.lua",
         "../../lua/shared/nsidValidation.lua",
         "../../lua/shared/listWhere.lua",
+        "../../lua/shared/arrayContains.lua",
         "../../lua/shared/createdAtSort.lua",
         "../../lua/shared/queryFlag.lua",
         "../../lua/shared/includeTotal.lua",

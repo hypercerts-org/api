@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { PGlite } from "@electric-sql/pglite";
-import { runCases } from "../list-golden/harness.js";
+import { runCases } from "../list-cases/harness.js";
 
 const PROFILE = "app.certified.actor.profile";
 const ORGANIZATION = "app.certified.actor.organization";

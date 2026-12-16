@@ -21,6 +21,19 @@ local function visible_records(alias, joiner)
   return "(SELECT r.* FROM happyview_records AS r WHERE NOT EXISTS (SELECT 1 FROM hc_validation.invalid_records AS i WHERE i.uri = r.uri AND i.cid = r.cid AND i.collection = r.collection)) AS " .. name
 end
 
+-- A handler's fixed collection name as an SQL string literal. PostgreSQL can
+-- only use a partial index (`WHERE collection = '...'`) when the query shows
+-- the name: behind a bound parameter, a reused generic plan cannot prove the
+-- index applies and silently skips it. Pass only constants from handler code,
+-- never request input, which stays bound. The name may contain only NSID
+-- characters, so it can never end the quoted literal.
+local function collection_literal(collection)
+  if type(collection) ~= "string" or not collection:match("^%a[%w%.%-]*$") then
+    error("collection_literal: not a fixed collection name", 0)
+  end
+  return "'" .. collection .. "'"
+end
+
 local function invalid(message)
   error("InvalidRequest: " .. message, 0)
 end
@@ -106,7 +119,7 @@ end
 local function activity_projection_load_contributor_information(uris)
   local rows_by_uri = {}
   for first = 1, #uris, 500 do
-    local values, placeholders = { ACTIVITY_PROJECTION_CONTRIBUTOR_INFORMATION }, {}
+    local values, placeholders = {}, {}
     local last = math.min(first + 499, #uris)
     for index = first, last do
       values[#values + 1] = uris[index]
@@ -114,7 +127,7 @@ local function activity_projection_load_contributor_information(uris)
     end
     local rows = activity_projection_query(
       "SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record " ..
-        "FROM " .. visible_records() .. " WHERE collection = $1 AND uri IN (" .. table.concat(placeholders, ", ") .. ")",
+        "FROM " .. visible_records() .. " WHERE collection = " .. collection_literal(ACTIVITY_PROJECTION_CONTRIBUTOR_INFORMATION) .. " AND uri IN (" .. table.concat(placeholders, ", ") .. ")",
       values)
     for _, row in ipairs(rows) do
       rows_by_uri[row.uri] = row
@@ -126,7 +139,7 @@ end
 local function activity_projection_load_actor_records(collection, dids)
   local by_did = {}
   for first = 1, #dids, 500 do
-    local values, placeholders = { collection }, {}
+    local values, placeholders = {}, {}
     local last = math.min(first + 499, #dids)
     for index = first, last do
       values[#values + 1] = dids[index]
@@ -134,7 +147,7 @@ local function activity_projection_load_actor_records(collection, dids)
     end
     local rows = activity_projection_query(
       "SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record " ..
-        "FROM " .. visible_records() .. " WHERE collection = $1 AND rkey = 'self' AND did IN (" .. table.concat(placeholders, ", ") .. ")",
+        "FROM " .. visible_records() .. " WHERE collection = " .. collection_literal(collection) .. " AND rkey = 'self' AND did IN (" .. table.concat(placeholders, ", ") .. ")",
       values)
     for _, row in ipairs(rows) do by_did[row.did] = row end
   end
@@ -281,14 +294,14 @@ end
 
 local function feature_projection_load_actor_records(collection, dids)
   if #dids == 0 then return {} end
-  local values, placeholders = { collection }, {}
+  local values, placeholders = {}, {}
   for _, did in ipairs(dids) do
     values[#values + 1] = did
     placeholders[#placeholders + 1] = "$" .. #values
   end
   local rows = feature_projection_query(
     "SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record " ..
-      "FROM " .. visible_records() .. " WHERE collection = $1 AND rkey = 'self' AND did IN (" .. table.concat(placeholders, ", ") .. ")",
+      "FROM " .. visible_records() .. " WHERE collection = " .. collection_literal(collection) .. " AND rkey = 'self' AND did IN (" .. table.concat(placeholders, ", ") .. ")",
     values)
   local by_did = {}
   for _, row in ipairs(rows) do by_did[row.did] = row end
@@ -416,6 +429,29 @@ local function keyset_cursor_encode(direction, row, ranked, signature)
   })
 end
 
+-- The keyset condition that continues a page after cursor {t, u}: later rows for
+-- asc, earlier ones for desc, comparing the query's sort_at and uri columns.
+-- Binds t and u to values; nil without a cursor.
+local function keyset_after_sql(values, cursor, direction)
+  if not cursor then return nil end
+  values[#values + 1] = cursor.t
+  local timestamp = "$" .. #values .. "::timestamptz"
+  values[#values + 1] = cursor.u
+  local uri = "$" .. #values
+  local operator = direction == "asc" and ">" or "<"
+  return "(sort_at, uri) " .. operator .. " (" .. timestamp .. ", " .. uri .. ")"
+end
+
+-- keyset_cursor_encode for the last row of a plain page. Fails as
+-- "<failure>: next-page cursor fields unavailable" when the row lacks its
+-- sort_timestamp or uri.
+local function next_page_cursor(direction, last, failure)
+  if not last or type(last.sort_timestamp) ~= "string" or type(last.uri) ~= "string" then
+    error(failure .. ": next-page cursor fields unavailable", 0)
+  end
+  return keyset_cursor_encode(direction, last)
+end
+
 -- decode_record_cursor, or for ranked pages a version 2 cursor with its rank.
 -- A cursor from the other kind of page is rejected.
 local function decode_keyset_cursor(token, direction, ranked, record_uri)
@@ -478,7 +514,7 @@ end
 local function collection_items_load_by_uri(collection, uris)
   local rows_by_uri = {}
   for first = 1, #uris, 300 do
-    local values, placeholders = { collection }, {}
+    local values, placeholders = {}, {}
     local last = math.min(first + 299, #uris)
     for index = first, last do
       values[#values + 1] = uris[index]
@@ -486,7 +522,7 @@ local function collection_items_load_by_uri(collection, uris)
     end
     local rows = collection_items_query(
       "SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record " ..
-        "FROM " .. visible_records() .. " WHERE collection = $1 AND uri IN (" .. table.concat(placeholders, ", ") .. ")",
+        "FROM " .. visible_records() .. " WHERE collection = " .. collection_literal(collection) .. " AND uri IN (" .. table.concat(placeholders, ", ") .. ")",
       values)
     for _, row in ipairs(rows) do
       rows_by_uri[row.uri] = row
@@ -578,8 +614,8 @@ local function collection_items_response()
 
   local collection_rows = collection_items_query(
     "SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record " ..
-      "FROM " .. visible_records() .. " WHERE collection = $1 AND uri = $2 LIMIT 1",
-    { ITEM_COLLECTION, collection_uri })
+      "FROM " .. visible_records() .. " WHERE collection = " .. collection_literal(ITEM_COLLECTION) .. " AND uri = $1 LIMIT 1",
+    { collection_uri })
   if #collection_rows == 0 then error("RecordNotFound: collection record is not indexed", 0) end
 
   local record = json.decode(collection_rows[1].record)

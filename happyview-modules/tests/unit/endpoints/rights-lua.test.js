@@ -10,6 +10,7 @@ const read = (relative) => readFile(path.resolve(root, relative), "utf8");
 test("getRights returns the full indexed record and a nullable hydrated publisher", async () => {
   const [
     recordVisibility,
+    collectionLiteral,
     didValidation,
     query,
     recordIdentifier,
@@ -18,6 +19,7 @@ test("getRights returns the full indexed record and a nullable hydrated publishe
     getRights,
   ] = await Promise.all([
     read("lua/shared/recordVisibility.lua"),
+    read("lua/shared/collectionLiteral.lua"),
     read("lua/shared/didValidation.lua"),
     read("lua/shared/query.lua"),
     read("lua/shared/recordIdentifier.lua"),
@@ -48,8 +50,8 @@ test("getRights returns the full indexed record and a nullable hydrated publishe
     `db = {
       backend = function() return "postgres" end,
       raw = function(sql, values)
-        if values[1] == "org.hypercerts.claim.rights" then
-          assert(values[2] == params.uri, "lookup must use the exact supplied AT-URI")
+        if sql:find("collection = 'org.hypercerts.claim.rights'", 1, true) then
+          assert(values[1] == params.uri, "lookup must use the exact supplied AT-URI")
           return {{
             uri = params.uri,
             did = "did:plc:publisher",
@@ -58,16 +60,17 @@ test("getRights returns the full indexed record and a nullable hydrated publishe
             record = "rights-record"
           }}
         end
-        if values[1] == "app.certified.actor.profile" then
+        if sql:find("collection = 'app.certified.actor.profile'", 1, true) then
           return {{ uri = "at://did:plc:publisher/app.certified.actor.profile/self", did = "did:plc:publisher", cid = "profile-cid", indexed_at = nil, record = "profile-record" }}
         end
-        if values[1] == "app.certified.actor.organization" then
+        if sql:find("collection = 'app.certified.actor.organization'", 1, true) then
           return {{ uri = "at://did:plc:publisher/app.certified.actor.organization/self", did = "did:plc:publisher", cid = "organization-cid", indexed_at = nil, record = "organization-record" }}
         end
         error("unexpected rights hydration query")
       end
     }`,
     recordVisibility,
+    collectionLiteral,
     didValidation,
     query,
     recordIdentifier,
@@ -94,6 +97,7 @@ test("getRights returns the full indexed record and a nullable hydrated publishe
 async function listRightsSources() {
   return Promise.all([
     read("lua/shared/recordVisibility.lua"),
+    read("lua/shared/collectionLiteral.lua"),
     read("lua/shared/didValidation.lua"),
     read("lua/shared/query.lua"),
     read("lua/shared/queryArray.lua"),
@@ -109,6 +113,7 @@ async function listRightsSources() {
     read("lua/shared/queryFlag.lua"),
     read("lua/shared/includeTotal.lua"),
     read("lua/shared/rankedKeyset.lua"),
+    read("lua/shared/parsedRecords.lua"),
     read("lua/shared/recordListPage.lua"),
     read("lua/shared/recordUriFilter.lua"),
     read("lua/src/listRights.lua"),
@@ -139,24 +144,24 @@ test("listRights treats repeated authors as an OR filter", async () => {
     `db = {
       backend = function() return "postgres" end,
       raw = function(sql, values)
-        if values[1] == "app.certified.actor.profile" then
+        if sql:find("collection = 'app.certified.actor.profile'", 1, true) then
           return {
             { uri = "at://did:plc:alice/app.certified.actor.profile/self", did = "did:plc:alice", cid = "profile-a", indexed_at = nil, record = "profile" },
             { uri = "at://did:plc:bob/app.certified.actor.profile/self", did = "did:plc:bob", cid = "profile-b", indexed_at = nil, record = "profile" }
           }
         end
-        if values[1] == "app.certified.actor.organization" then
+        if sql:find("collection = 'app.certified.actor.organization'", 1, true) then
           return {
             { uri = "at://did:plc:alice/app.certified.actor.organization/self", did = "did:plc:alice", cid = "organization-a", indexed_at = nil, record = "organization" },
             { uri = "at://did:plc:bob/app.certified.actor.organization/self", did = "did:plc:bob", cid = "organization-b", indexed_at = nil, record = "organization" }
           }
         end
-        assert(values[1] == "org.hypercerts.claim.rights")
+        assert(sql:find("collection = 'org.hypercerts.claim.rights'", 1, true))
         assert(sql:find("rights.did IN", 1, true), "query must apply the author filter")
-        assert(values[2] == "did:plc:alice" and values[3] == "did:plc:bob", "both authors must be bound")
+        assert(values[1] == "did:plc:alice" and values[2] == "did:plc:bob", "both authors must be bound")
         local result = {}
         for _, row in ipairs(rows) do
-          if row.did == values[2] or row.did == values[3] then result[#result + 1] = row end
+          if row.did == values[1] or row.did == values[2] then result[#result + 1] = row end
         end
         return result
       end
@@ -210,8 +215,8 @@ test("listRights paginates in both directions and rejects a cursor used with ano
     db = {
       backend = function() return "postgres" end,
       raw = function(sql, values)
-        if values[1] == "app.certified.actor.profile" or values[1] == "app.certified.actor.organization" then return {} end
-        assert(values[1] == "org.hypercerts.claim.rights")
+        if sql:find("collection = 'app.certified.actor.profile'", 1, true) or sql:find("collection = 'app.certified.actor.organization'", 1, true) then return {} end
+        assert(sql:find("collection = 'org.hypercerts.claim.rights'", 1, true))
         query_count = query_count + 1
         local ascending = sql:find("ORDER BY sorted.sort_at ASC", 1, true) ~= nil
         local direction = ascending and "asc" or "desc"

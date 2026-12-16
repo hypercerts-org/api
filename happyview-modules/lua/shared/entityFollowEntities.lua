@@ -4,13 +4,13 @@ local ENTITY_FOLLOW_FEATURE = "org.hypercerts.entity.feature"
 
 local function entity_follow_target_rows(collection, uris)
   if #uris == 0 then return {} end
-  local values, placeholders = { collection }, {}
+  local values, placeholders = {}, {}
   for _, uri in ipairs(uris) do
     values[#values + 1] = uri
     placeholders[#placeholders + 1] = "$" .. #values
   end
   return entity_follow_query(
-    "SELECT DISTINCT ON (uri) uri, did, cid, indexed_at::text AS indexed_at, record::text AS record FROM " .. visible_records() .. " WHERE collection = $1 AND uri IN (" .. table.concat(placeholders, ", ") .. ") ORDER BY uri, COALESCE(indexed_at::timestamptz, created_at::timestamptz) DESC, cid DESC",
+    "SELECT DISTINCT ON (uri) uri, did, cid, indexed_at::text AS indexed_at, record::text AS record FROM " .. visible_records() .. " WHERE collection = " .. collection_literal(collection) .. " AND uri IN (" .. table.concat(placeholders, ", ") .. ") ORDER BY uri, COALESCE(indexed_at::timestamptz, created_at::timestamptz) DESC, cid DESC",
     values)
 end
 
