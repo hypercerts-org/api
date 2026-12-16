@@ -16,6 +16,11 @@
             "format": "did",
             "description": "DID whose incoming follows are listed."
           },
+          "includeTotal": {
+            "type": "boolean",
+            "default": false,
+            "description": "Accepted so clients can send the same parameters to every list; this list always returns totalCount, also when false. totalCount is the exact number of relationships after duplicates are collapsed, before cursor and limit, also on an empty page."
+          },
           "sortDirection": {
             "type": "string",
             "default": "desc",

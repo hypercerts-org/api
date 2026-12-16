@@ -4,3 +4,7 @@ node_modules/
 .lua/
 .luarocks/
 .install-lua-*/
+
+# Snapshots of real data and their comparison reports (pnpm snapshot:*)
+snapshots/
+snapshot-report/

@@ -42,7 +42,7 @@
             "description": "Page size from 1 to 100; default 25."
           },
           "cursor": {
-            "type": "string", "maxLength": 8192,
+            "type": "string",
             "description": "Opaque cursor; keep direction and filters unchanged between pages."
           }
         }

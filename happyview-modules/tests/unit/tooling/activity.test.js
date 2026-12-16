@@ -177,8 +177,11 @@ test("activity API manifests and Lexicons declare the implemented endpoint contr
   assert.equal(Object.hasOwn(listSchema.defs.main.parameters.properties, "types"), false);
   assert.equal(listSchema.defs.output.properties.totalCount.type, "integer");
   assert.equal(listSchema.defs.output.properties.totalCount.minimum, 0);
-  assert.equal(Object.hasOwn(searchSchema.defs.main.parameters.properties, "includeTotal"), false);
-  assert.equal(Object.hasOwn(searchSchema.defs.output.properties, "totalCount"), false);
+  for (const schema of [listSchema, searchSchema]) {
+    assert.equal(schema.defs.main.parameters.properties.includeTotal.type, "boolean");
+    assert.equal(schema.defs.main.parameters.properties.includeTotal.default, false);
+    assert.equal(schema.defs.output.properties.totalCount.minimum, 0);
+  }
   assert.deepEqual(searchSchema.defs.main.parameters.required, ["search"]);
   assert.equal(searchSchema.defs.main.parameters.properties.contributors.maxLength, 100);
   for (const schema of [listSchema, searchSchema]) {
@@ -793,10 +796,11 @@ assert(sql:find("NOT EXISTS (SELECT 1 FROM " .. visible_records("organization"),
 assert(sql:find("organization.collection = 'app.certified.actor.organization'", 1, true))
 assert(sql:find("organization.rkey = 'self'", 1, true) and sql:find('organization.did = activity.did', 1, true))
 assert(not sql:find("app.certified.actor.profile", 1, true), 'organization-record filtering must not depend on a profile')
-assert(sql:find('jsonb_array_elements', 1, true), 'contributor matching must inspect each contributor entry')
-assert(sql:find('ci.uri', 1, true) and not sql:find('ci.cid', 1, true), 'contributor references must join by URI without pinning CID')
+assert(sql:find("hc_gin_keys(hc_activity_contributor_keys(activity.record::jsonb->'contributors')) && hc_gin_keys(ARRAY[$2::text] || ARRAY(SELECT ci.uri", 1, true), 'contributor matching must overlap the indexed contributor keys')
+assert(sql:find("hc_identity_account(ci.record::jsonb->>'identifier') IN ($2)", 1, true), 'linked contributor information must be found by its identifier')
+assert(sql:find('ci.uri', 1, true) and not sql:find('ci.cid', 1, true), 'contributor references must match by URI without pinning CID')
 assert(sql:find('ORDER BY sorted.sort_at ASC, activity.uri ASC', 1, true))
-assert(sql:find(' OR EXISTS (SELECT', 1, true), 'involvedActors must match authors or contributors')
+assert(sql:find('(activity.did IN ($3) OR hc_gin_keys(hc_activity_contributor_keys(', 1, true), 'involvedActors must match authors or contributors')
 local hydrationValues = table.concat(calls[2].values, '|')
 assert(hydrationValues:find('${exactInfoUri}', 1, true) and not hydrationValues:find('${exactInfoCid}', 1, true))
 assert(not hydrationValues:find('${lookaheadInfoUri}', 1, true), 'lookahead contributor information must not be hydrated')

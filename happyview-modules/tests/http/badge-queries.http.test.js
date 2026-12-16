@@ -231,13 +231,21 @@ test("getBadgeAward retrieves the exact award version and latest eligible recipi
   assert.equal(unansweredObjectDid.body.badgeAward.responseStatus, "unanswered");
   assert.equal(unansweredObjectDid.body.badgeAward.recipientResponse, null);
 
-  const unavailableVersion = await requestBadgeEndpoint(endpoints.getBadgeAward, {
+  const editedDefinition = await requestBadgeEndpoint(endpoints.getBadgeAward, {
     uri: canonicalRecords.awardD.uri,
   });
-  assert.equal(unavailableVersion.response.status, 200, JSON.stringify(unavailableVersion.body));
-  assert.equal(unavailableVersion.body.badgeAward.badge, null);
-  assert.equal(unavailableVersion.body.badgeAward.responseStatus, "unanswered");
-  assert.equal(unavailableVersion.body.badgeAward.recipientResponse, null);
+  assert.equal(editedDefinition.response.status, 200, JSON.stringify(editedDefinition.body));
+  assert.equal(editedDefinition.body.badgeAward.badge.uri, definitionUri);
+  assert.equal(
+    editedDefinition.body.badgeAward.badge.cid,
+    "bafyreiatp3bngjbyu5skyqanyt3nr7riaxsmyok73bsuzn2sz52i2oft5a",
+  );
+  assert.deepEqual(
+    editedDefinition.body.badgeAward.badge.record,
+    canonicalRecords.definitionA.record,
+  );
+  assert.equal(editedDefinition.body.badgeAward.responseStatus, "unanswered");
+  assert.equal(editedDefinition.body.badgeAward.recipientResponse, null);
 });
 
 test("getBadgeAward returns RecordNotFound through the pinned runtime error response", async () => {
@@ -250,7 +258,7 @@ test("getBadgeAward returns RecordNotFound through the pinned runtime error resp
   );
 });
 
-test("listBadgeAwards returns the full feed with exact-version and actor-sidecar nulls", async () => {
+test("listBadgeAwards resolves edited badge definitions and keeps exact-version recipient responses", async () => {
   const { response, body } = await requestBadgeEndpoint(endpoints.listBadgeAwards, {
     sortDirection: "asc",
     limit: 100,
@@ -284,7 +292,8 @@ test("listBadgeAwards returns the full feed with exact-version and actor-sidecar
   assert.equal(awardB.responseStatus, "rejected");
   assert.equal(awardB.recipientResponse.uri, canonicalRecords.responseRecordRecipient.uri);
   const awardD = body.badgeAwards.find(({ uri }) => uri === canonicalRecords.awardD.uri);
-  assert.equal(awardD.badge, null);
+  assert.equal(awardD.badge.uri, definitionUri);
+  assert.equal(awardD.badge.record.title, "Cedar Query Badge A");
   const partnerAward = body.badgeAwards.find(
     ({ uri }) => uri === canonicalRecords.awardPartner.uri,
   );
@@ -431,7 +440,7 @@ test("listBadgeAwards combines discriminating filters and traverses ties in both
   assert.equal(exactBadgeType.response.status, 200, JSON.stringify(exactBadgeType.body));
   assert.deepEqual(
     exactBadgeType.body.badgeAwards.map(({ uri }) => uri),
-    [awards[2], awards[1], awards[0]],
+    [awards[3], awards[2], awards[1], awards[0]],
   );
 });
 
@@ -440,8 +449,8 @@ test("listBadgeAwards totalCount counts filtered awards before cursor and limit 
   const counts = [
     [{}, 6],
     [filters, 4],
-    // awardD references an unavailable definition version, so badgeTypes excludes it.
-    [{ ...filters, badgeTypes: ["certification"] }, 3],
+    // awardD references an older definition CID, but badgeTypes resolves the current definition.
+    [{ ...filters, badgeTypes: ["certification"] }, 4],
     [
       {
         ...filters,

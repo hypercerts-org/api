@@ -62,7 +62,7 @@ jobs:
           ENVIRONMENT: ${{ inputs.environment || 'Production' }}
         run: |
           case "$ENVIRONMENT" in
-            Test) url=https://test.api.hypercerts.dev ;;
+            Test) url=https://api.test.hypercerts.dev ;;
             Staging) url=https://api.staging.hypercerts.dev ;;
             Production) url=https://api.hypercerts.dev ;;
             *) echo "::error::Unknown environment '$ENVIRONMENT'; add its URL to smoke.yml." >&2; exit 1 ;;
