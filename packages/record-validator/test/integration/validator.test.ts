@@ -217,7 +217,7 @@ describe("record validator", () => {
     const { rows } = await admin.query<{ n: number }>(
       "SELECT count(*)::int AS n FROM happyview_records WHERE rkey LIKE 'w1-%'",
     );
-    expect(rows[0].n).toBe(4);
+    expect(rows[0]?.n).toBe(4);
   });
 
   it("retries a failed no-transaction migration and rebuilds the invalid index it left", async () => {
