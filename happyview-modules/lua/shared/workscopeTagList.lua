@@ -15,7 +15,7 @@ local function workscope_tag_list()
   local limit = parse_list_limit(params)
   local cursor = decode_record_cursor(scalar(params, "cursor"), direction, WORKSCOPE_TAG)
 
-  local where, values = { "workscope_tag.collection = $1" }, { WORKSCOPE_TAG }
+  local where, values = { "workscope_tag.collection = " .. collection_literal(WORKSCOPE_TAG) }, {}
   local uris = record_uri_values(params, WORKSCOPE_TAG)
   if uris then add_in(where, values, "workscope_tag.uri", uris) end
   if authors then add_in(where, values, "workscope_tag.did", authors) end

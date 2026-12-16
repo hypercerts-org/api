@@ -8,7 +8,7 @@ local function rights_list_run_query(sql, values)
 end
 
 local function rights_list_query(authors, limit, cursor, direction)
-  local where, values = { "rights.collection = $1" }, { RIGHTS }
+  local where, values = { "rights.collection = " .. collection_literal(RIGHTS) }, {}
   local uris = record_uri_values(params, RIGHTS)
   if uris then add_in(where, values, "rights.uri", uris) end
 

@@ -56,6 +56,12 @@ test("presentation preserves endpoint contracts and explains unresolved schema r
     "org.hypercerts.claim.listActivities",
     "org.hypercerts.collection.listCollections",
     "org.hypercerts.funding.listReceipts",
+    "app.certified.actor.searchProfiles",
+    "app.certified.actor.searchOrganizations",
+    "app.certified.actor.searchActors",
+    "app.certified.badge.searchBadgeDefinitions",
+    "org.hypercerts.claim.searchActivities",
+    "org.hypercerts.collection.searchCollections",
   ]) {
     const operation = presentation.paths[`/xrpc/${id}`].get;
     if (!id.startsWith("app.certified.actor.")) {
@@ -79,12 +85,6 @@ test("presentation preserves endpoint contracts and explains unresolved schema r
     assert.equal(output.properties.totalCount.minimum, 0);
     assert.equal(output.required.includes("totalCount"), false);
   }
-  assert.equal(
-    presentation.paths["/xrpc/org.hypercerts.claim.searchActivities"].get.parameters.some(
-      (parameter) => parameter.name === "includeTotal",
-    ),
-    false,
-  );
   assert.match(presentation.info.description, /Explore public Hypercerts XRPC queries/i);
   assert.doesNotMatch(
     presentation.info.description,

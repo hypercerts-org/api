@@ -18,8 +18,8 @@ local function get_vocab_tag()
 
   local rows = query(
     "SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record " ..
-      "FROM " .. visible_records() .. " WHERE collection = $1 AND uri = $2 LIMIT 1",
-    { COLLECTION, uri })
+      "FROM " .. visible_records() .. " WHERE collection = " .. collection_literal(COLLECTION) .. " AND uri = $1 LIMIT 1",
+    { uri })
   if #rows == 0 then error("RecordNotFound: vocabulary tag is not indexed", 0) end
 
   local view = record_view(rows[1])

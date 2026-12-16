@@ -7,8 +7,7 @@ local function following_subject_filter(include_total)
   return function(values)
     local where = { record_uri_predicate("subject_uri") }
     if types then
-      values[#values + 1] = ENTITY_FOLLOW_COLLECTION
-      local collection = "$" .. #values
+      local collection = collection_literal(ENTITY_FOLLOW_COLLECTION)
       where[#where + 1] = "split_part(subject_uri, '/', 4) = " .. collection
       -- One current row per URI. Check only its type, not the follow's CID.
       local kind = "(SELECT target.record::jsonb->>'type' FROM " .. visible_records("target") ..
@@ -47,13 +46,7 @@ local function list_entity_following_page(actor, limit, cursor, direction, inclu
   for index = 1, math.min(limit, #candidates) do rows[index] = candidates[index] end
 
   local next_cursor
-  if #candidates > limit then
-    local last = rows[#rows]
-    if not last or type(last.sort_timestamp) ~= "string" or type(last.uri) ~= "string" then
-      error("EntityFollowQueryFailed: next-page cursor fields unavailable", 0)
-    end
-    next_cursor = cursor_encode({ v = 1, d = direction, t = last.sort_timestamp, u = last.uri })
-  end
+  if #candidates > limit then next_cursor = next_page_cursor(direction, rows[#rows], "EntityFollowQueryFailed") end
   return rows, next_cursor, subjects_by_row, total_count
 end
 
