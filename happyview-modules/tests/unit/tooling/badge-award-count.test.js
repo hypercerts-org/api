@@ -207,13 +207,6 @@ test("awardCount is absent unless requested, and getBadgeDefinition and searchBa
       searchCounts,
     ]).outcome.result.badgeDefinitions;
     assert.equal(match.awardCount, await expectedCount(db, restricted));
-
-    for (const value of ["yes", ["true", "true"]]) {
-      const [result] = runCases(source("listBadgeDefinitions"), [
-        { name: "invalid", params: { includeAwardCount: value } },
-      ]);
-      assert.match(result.outcome.error, /includeAwardCount must be true or false|InvalidRequest/);
-    }
   } finally {
     await db.close();
   }

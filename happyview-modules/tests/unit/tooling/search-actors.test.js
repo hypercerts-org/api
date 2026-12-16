@@ -2,29 +2,17 @@
 // names only, one actorView per account, the earlier record's createdAt, the
 // better name's rank, account filters, totals and cursor walks.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import test, { after } from "node:test";
 import { createDatabase, hideRecords, runHandler, seedRecords } from "../../pglite/happyview.js";
+import { handlerSource } from "../helpers/endpoints.js";
+import { recordRow, stamp } from "../helpers/records.js";
 
 const PROFILE = "app.certified.actor.profile";
 const ORGANIZATION = "app.certified.actor.organization";
-const source = readFileSync(
-  new URL("../../../lua/endpoints/searchActors.lua", import.meta.url),
-  "utf8",
-);
+const source = handlerSource("searchActors");
 
-const stamp = (minute) => new Date(Date.UTC(2026, 0, 1, 0, minute)).toISOString();
-function row(did, collection, minute, value, rkey = "self") {
-  return {
-    uri: `at://${did}/${collection}/${rkey}`,
-    did,
-    collection,
-    rkey,
-    cid: `cid-${did}-${collection}-${rkey}`,
-    indexedAt: stamp(minute),
-    record: { $type: collection, createdAt: stamp(minute), ...value },
-  };
-}
+const row = (did, collection, minute, value, rkey = "self") =>
+  recordRow(did, collection, rkey, value, { at: stamp(minute) });
 
 const account = (name) => `did:plc:${name}`;
 // Each account's earlier record decides its createdAt (minute in brackets).
@@ -104,10 +92,7 @@ test("finds people and organizations by name, newest account first", async () =>
 });
 
 test("returns actor views as getActors does, without handles", async () => {
-  const getActors = readFileSync(
-    new URL("../../../lua/endpoints/getActors.lua", import.meta.url),
-    "utf8",
-  );
+  const getActors = handlerSource("getActors");
   const body = await ok({ search: "forest" });
   const dids = body.actors.map((actor) => actor.did);
   const [{ outcome }] = await runHandler(db, getActors, [

@@ -1,1 +1,10 @@
-[]
+[
+  {
+    "endpoint": "app.certified.badge.getBadgeAward",
+    "reason": "TECH-1066 (#159, merged from main): an award resolves its badge definition by AT-URI to the current version, so awards of an edited definition return the badge instead of null"
+  },
+  {
+    "endpoint": "app.certified.badge.listBadgeAwards",
+    "reason": "TECH-1066 (#159, merged from main): an award resolves its badge definition by AT-URI to the current version, so awards of an edited definition return the badge and match badgeTypes"
+  }
+]

@@ -86,6 +86,18 @@ export function queryParams(search, parameters) {
   return params;
 }
 
+/**
+ * queryParams for a request written as an object: each array value becomes a
+ * repeated key, and every value is sent as a string, as in a query string.
+ */
+export function xrpcParams(params, parameters) {
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    for (const item of [value].flat()) search.append(key, String(item));
+  }
+  return queryParams(search, parameters);
+}
+
 // db.raw keeps text, int4/int8, float8 and boolean columns; anything else,
 // including NULL, jsonb and numeric, reaches Lua as nil.
 const STRING_TYPES = new Set([19, 25, 1042, 1043]);

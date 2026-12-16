@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { seedRows } from "../../http/fixtures/vocab-tags.fixture.js";
+import { createDatabase, runHandler, seedRecords } from "../../pglite/happyview.js";
 import { maximalCursorCase } from "./fixtures.js";
 import { listCursorEndpoints, runCases } from "./harness.js";
 
-// Every list endpoint shares one 8192-character cursor cap on decode. This proves
+// Lists using the shared decoder have an 8192-character cursor cap. This proves
 // the cap cannot reject a cursor the API itself issued: it builds the largest page
 // cursor each endpoint can emit (longest DID and record key the handlers accept),
 // checks it against the cap with the longest possible collection NSID instead of the
@@ -11,7 +13,7 @@ import { listCursorEndpoints, runCases } from "./harness.js";
 const CURSOR_CAP = 8192;
 const MAX_NSID_LENGTH = 317;
 
-test("the largest cursor each list endpoint issues is below the decode cap and is accepted on replay", async () => {
+test("the largest cursor each bounded list issues is below the decode cap and is accepted on replay", async () => {
   const endpoints = await listCursorEndpoints();
   let checked = 0;
   for (const endpoint of endpoints) {
@@ -45,4 +47,33 @@ test("the largest cursor each list endpoint issues is below the decode cap and i
     checked += 1;
   }
   assert.ok(checked >= 30, `only ${checked} endpoints checked`);
+});
+
+test("listVocabTags can replay a cursor longer than the shared cap with 100 publishers", async (t) => {
+  const { source, properties } = (await listCursorEndpoints()).find(
+    (endpoint) => endpoint.id === "org.hypercerts.vocab.listVocabTags",
+  );
+  const db = await createDatabase();
+  t.after(() => db.close());
+  await seedRecords(db, seedRows);
+  const authors = [
+    "did:web:vocab-author-a.example",
+    ...Array.from({ length: 99 }, (_, i) => `did:web:research-project-${i}.example.com`),
+  ];
+  const filters = { authors, limit: 1, includeTotal: true };
+  const page = async (params) => {
+    const [{ outcome }] = await runHandler(db, source, [{ name: "listVocabTags", params }]);
+    assert.ifError(outcome.error);
+    return outcome.result;
+  };
+  const first = await page(filters);
+  assert.ok(first.cursor.length > CURSOR_CAP);
+  assert.equal(properties.cursor.maxLength, undefined);
+  const second = await page({ ...filters, cursor: first.cursor });
+  assert.deepEqual([first.totalCount, second.totalCount], [2, 2]);
+  assert.deepEqual(
+    [first, second].flatMap((p) => p.vocabTags.map((tag) => tag.record.name)),
+    ["Freshwater", "Forest cover"],
+  );
+  assert.equal(second.cursor, undefined);
 });
