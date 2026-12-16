@@ -21,7 +21,7 @@
           "includeTotal": {
             "type": "boolean",
             "default": false,
-            "description": "When true, count all organizations matching the supplied filters before cursor and limit, including organizations without a profile."
+            "description": "When true, include totalCount: the exact number of visible records matching all filters, before cursor and limit, also on an empty page. Omit or set to false to skip counting. Organizations without a profile count too."
           },
           "sortDirection": {
             "type": "string",
@@ -42,7 +42,7 @@
             "description": "When true, leave out organizations whose visibility is unlisted. Organizations with another or no visibility stay. Cannot be combined with visibility=unlisted."
           },
           "cursor": {
-            "type": "string",
+            "type": "string", "maxLength": 8192,
             "description": "Opaque cursor bound to sortDirection; keep other parameters unchanged between pages."
           }
         }

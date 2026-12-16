@@ -11,17 +11,17 @@
         "properties": {
           "search": {
             "type": "string",
-            "description": "Literal, case-insensitive substring of title, shortDescription or description.value (plain text or Markdown); surrounding whitespace is trimmed, and blank input applies no text filter."
+            "description": "Literal, case-insensitive substring of title, shortDescription or description.value (plain text or Markdown); surrounding whitespace is trimmed, blank input applies no text filter, and a multi-word term matches as one phrase."
           },
           "authors": {
             "type": "array",
             "maxLength": 100,
-            "description": "Filter by activity repository-owner DID.",
+            "description": "DIDs of the repositories that published the records, up to 100; a record matches any of them.",
             "items": { "type": "string", "format": "did" }
           },
           "hasOrganizationRecord": {
             "type": "boolean",
-            "description": "Filter by whether the activity author has an app.certified.actor.organization/self record, regardless of profile presence."
+            "description": "Filter by whether the record's publisher has an app.certified.actor.organization/self record. false keeps records whose publisher has none, regardless of profile presence."
           },
           "contributors": {
             "type": "array",
@@ -38,14 +38,14 @@
           "uris": {
             "type": "array",
             "maxLength": 100,
-            "description": "Filter by exact activity AT-URI; results follow the selected sort order, not input order.",
+            "description": "Select these org.hypercerts.claim.activity records by AT-URI with a DID authority, up to 100. Matching uses the URI, not a CID version. Results follow the list's sort order, not input order.",
             "items": { "type": "string", "format": "at-uri" }
           },
           "sortDirection": {
             "type": "string",
             "default": "desc",
             "enum": ["asc", "desc"],
-            "description": "Sort by activity createdAt, then URI; defaults to desc."
+            "description": "Order of createdAt, then URI, and with sortBy=relevance of ties within a rank; defaults to desc. createdAt is the record's valid zoned createdAt, otherwise indexedAt, falling back to row creation time."
           },
           "limit": {
             "type": "integer",
@@ -54,15 +54,20 @@
             "maximum": 100,
             "description": "Maximum activities per page; defaults to 25."
           },
+          "includeTotal": {
+            "type": "boolean",
+            "default": false,
+            "description": "When true, include totalCount: the exact number of visible records matching the search and all filters, before cursor and limit, also on an empty page. Omit or set to false to skip counting. A total reads every match, so a broad term, or one without three consecutive letters or digits, costs more."
+          },
           "sortBy": {
             "type": "string",
             "enum": ["createdAt", "relevance"],
             "default": "createdAt",
-            "description": "createdAt orders by creation time, then AT-URI, following sortDirection. relevance puts the best matches first: name equal to the search term, then name starting with it, then a word in the name starting with it, then the name containing it, then a match elsewhere (such as the description). Ties keep the createdAt order. Cursors are bound to sortBy."
+            "description": "createdAt orders by creation time, then AT-URI, following sortDirection. relevance puts the best matches first: name equal to the search term, then name starting with it, then a word in the name starting with it, then the name containing it, then a match elsewhere (such as the description). Ties keep the createdAt order, so a blank search term returns the createdAt order. Cursors are bound to sortBy."
           },
           "cursor": {
-            "type": "string",
-            "description": "Opaque cursor for the next page, bound to sortDirection. Keep all other query parameters unchanged between pages."
+            "type": "string", "maxLength": 8192,
+            "description": "Opaque next-page cursor bound to sortBy and sortDirection; keep all other query parameters unchanged between pages."
           }
         }
       },
@@ -83,7 +88,12 @@
           "type": "array",
           "items": { "type": "ref", "ref": "org.hypercerts.claim.getActivity#activityView" }
         },
-        "cursor": { "type": "string", "description": "Next-page cursor; absent when pagination is complete." }
+        "cursor": { "type": "string", "description": "Next-page cursor; omitted when pagination is complete." },
+        "totalCount": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Exact number of visible records matching the search and all filters before pagination. Present only when includeTotal is true, even on an empty page."
+        }
       }
     }
   }

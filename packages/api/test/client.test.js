@@ -66,6 +66,16 @@ test("every Lexicon in happyview-modules/manifest.json is at its NSID path", asy
   }
 });
 
+test("only cursors with the shared decode limit reject tokens over 8192 characters", () => {
+  const params = { cursor: "ab".repeat(4097) };
+  assert.ok(api.org.hypercerts.vocab.listVocabTags.main.parameters.safeParse(params).success);
+  assert.ok(api.app.certified.graph.listRecentFollows.main.parameters.safeParse(params).success);
+  assert.equal(
+    api.app.certified.actor.listProfiles.main.parameters.safeParse(params).success,
+    false,
+  );
+});
+
 test("embedded records are validated with the schemas from @hypercerts-org/lexicon", async () => {
   const view = {
     uri: "at://did:plc:abc123/org.hypercerts.claim.activity/3k2abc",

@@ -45,7 +45,7 @@ local function feature_hydrate(views)
 end
 
 local function feature_list_rows(filters, limit, cursor, direction)
-  local where, binds = { "feature.collection = $1" }, { FEATURE_COLLECTION }
+  local where, binds = { "feature.collection = " .. collection_literal(FEATURE_COLLECTION) }, {}
   local uris = record_uri_values(params, FEATURE_COLLECTION)
   if uris then add_in(where, binds, "feature.uri", uris) end
   if filters.authors then add_in(where, binds, "feature.did", filters.authors) end

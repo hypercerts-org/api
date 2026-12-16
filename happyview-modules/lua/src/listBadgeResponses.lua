@@ -21,8 +21,7 @@ local function query(sql, values)
 end
 
 local function list_badge_responses(badge_award, limit, cursor, direction)
-  -- Keep the fixed collection literal so generic plans can use its partial index.
-  local where, values = { "response.collection = '" .. RESPONSE .. "'" }, {}
+  local where, values = { "response.collection = " .. collection_literal(RESPONSE) }, {}
   local uris = record_uri_values(params, RESPONSE)
   if uris then add_in(where, values, "response.uri", uris) end
   if badge_award then

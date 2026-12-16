@@ -42,7 +42,7 @@
       "id": "handle-resolver",
       "description": "handle syntax check and handle resolution",
       "lookalikes": ["^valid_(handle|ipv4|ipv6|port)", "resolve_handle"],
-      "homes": ["lua/shared/identityResolver.lua", "lua/shared/profileLookup.lua"]
+      "homes": ["lua/shared/identityResolver.lua"]
     },
     {
       "id": "list-cursor",
@@ -129,6 +129,23 @@
       "homes": ["lua/shared/actorView.lua"]
     },
     {
+      "id": "collection-literal",
+      "description": "fixed collection names written into SQL",
+      "inline": [
+        {
+          "id": "bound-collection",
+          "pattern": "collection (=|IN \\() ?\\$",
+          "description": "a fixed collection name as a bind parameter"
+        },
+        {
+          "id": "quoted-collection",
+          "pattern": "collection (=|IN \\() ?'(\" \\.\\.|[a-z])",
+          "description": "hand-quoted collection names"
+        }
+      ],
+      "homes": ["lua/shared/collectionLiteral.lua"]
+    },
+    {
       "id": "batch-request-target",
       "description": "batch GET request-target size limit",
       "lookalikes": ["^[a-z_]*request_target[a-z_]*$"],
@@ -141,13 +158,6 @@
       "family": "datetime-validation",
       "symbol": "valid_cursor_timestamp",
       "reason": "Stricter than valid_datetime: requires exactly six fractional digits, because acknowledgement cursors are written from to_char(...US) timestamps. Passed to decode_record_cursor as its timestamp check."
-    },
-    {
-      "file": "lua/shared/activityList.lua",
-      "family": "record-identifier",
-      "symbol": "at-uri-pattern",
-      "reason": "Not Lua parsing: the pattern sits inside a SQL substring(... from '^at://...') that extracts the DID authority in the database. The inline rule cannot tell SQL text from Lua code.",
-      "count": 2
     },
     {
       "file": "lua/shared/activityProjection.lua",

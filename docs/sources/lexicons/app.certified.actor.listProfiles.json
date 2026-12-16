@@ -11,7 +11,7 @@
           "includeTotal": {
             "type": "boolean",
             "default": false,
-            "description": "When true, count all matching profiles before cursor and limit, including accounts that also have an organization record."
+            "description": "When true, include totalCount: the exact number of visible records matching all filters, before cursor and limit, also on an empty page. Omit or set to false to skip counting. Accounts that also have an organization record count too."
           },
           "sortDirection": {
             "type": "string",
@@ -31,7 +31,7 @@
           },
           "hasOrganizationRecord": {
             "type": "boolean",
-            "description": "Filter by whether the account has an app.certified.actor.organization/self record. false keeps accounts without one; it does not prove the account is a person."
+            "description": "Filter by whether the account has an app.certified.actor.organization/self record. false keeps accounts without one, regardless of profile presence; it does not prove the account is a person."
           },
           "excludeUnlisted": {
             "type": "boolean",
@@ -40,6 +40,7 @@
           },
           "cursor": {
             "type": "string",
+            "maxLength": 8192,
             "description": "Opaque cursor bound to sortDirection; keep parameters unchanged between pages. Pages are not a snapshot."
           }
         }

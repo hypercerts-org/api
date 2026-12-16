@@ -177,8 +177,11 @@ test("activity API manifests and Lexicons declare the implemented endpoint contr
   assert.equal(Object.hasOwn(listSchema.defs.main.parameters.properties, "types"), false);
   assert.equal(listSchema.defs.output.properties.totalCount.type, "integer");
   assert.equal(listSchema.defs.output.properties.totalCount.minimum, 0);
-  assert.equal(Object.hasOwn(searchSchema.defs.main.parameters.properties, "includeTotal"), false);
-  assert.equal(Object.hasOwn(searchSchema.defs.output.properties, "totalCount"), false);
+  for (const schema of [listSchema, searchSchema]) {
+    assert.equal(schema.defs.main.parameters.properties.includeTotal.type, "boolean");
+    assert.equal(schema.defs.main.parameters.properties.includeTotal.default, false);
+    assert.equal(schema.defs.output.properties.totalCount.minimum, 0);
+  }
   assert.deepEqual(searchSchema.defs.main.parameters.required, ["search"]);
   assert.equal(searchSchema.defs.main.parameters.properties.contributors.maxLength, 100);
   for (const schema of [listSchema, searchSchema]) {
@@ -292,19 +295,20 @@ db = {
   raw = function(sql, values)
     calls[#calls + 1] = { sql = sql, values = values }
     local results = {}
+    local collection = sql:match("collection = '([^']+)'")
     for _, row in ipairs(ROWS) do
-      if row.collection == values[1] then
+      if row.collection == collection then
         local matches = true
-        if sql:find('uri = $2', 1, true) and row.uri ~= values[2] then matches = false end
+        if sql:find('uri = $1', 1, true) and row.uri ~= values[1] then matches = false end
         if sql:find('uri IN (', 1, true) then
           local found = false
-          for index = 2, #values do if row.uri == values[index] then found = true end end
+          for index = 1, #values do if row.uri == values[index] then found = true end end
           if not found then matches = false end
         end
-        if sql:find('did = $2', 1, true) and row.did ~= values[2] then matches = false end
+        if sql:find('did = $1', 1, true) and row.did ~= values[1] then matches = false end
         if sql:find('did IN (', 1, true) then
           local found = false
-          for index = 2, #values do if row.did == values[index] then found = true end end
+          for index = 1, #values do if row.did == values[index] then found = true end end
           if not found then matches = false end
         end
         if matches then results[#results + 1] = row end
@@ -480,9 +484,9 @@ assert(activity.author.profile.record.displayName == 'Activity author')
 assert(activity.author.organization == NULL)
 local checkedByUri = false
 for _, call in ipairs(calls) do
-  if call.values[1] == '${CONTRIBUTOR_INFORMATION}' then
-    assert(#call.values == 2 and call.values[2] == '${contributorInformationUri}')
-    assert(call.sql:find('uri IN ($2)', 1, true), 'contributor-information lookup must match by URI')
+  if call.sql:find("collection = '${CONTRIBUTOR_INFORMATION}'", 1, true) then
+    assert(#call.values == 1 and call.values[1] == '${contributorInformationUri}')
+    assert(call.sql:find('uri IN ($1)', 1, true), 'contributor-information lookup must match by URI')
     assert(not call.sql:find('AND cid = ', 1, true), 'contributor-information lookup must not filter by pinned CID')
     checkedByUri = true
   end
@@ -786,16 +790,17 @@ assert(result.activities[1].contributors[1].actor.profile.record.displayName == 
 local sql = calls[1].sql
 assert(sql:find("activity.record::jsonb->'createdAt'", 1, true))
 assert(sql:find('COALESCE(activity.indexed_at::timestamptz, activity.created_at::timestamptz)', 1, true))
-assert(sql:find('activity.did IN ($2)', 1, true), 'duplicate author DIDs must be removed before binding')
-assert(sql:find('activity.uri IN ($6, $7)', 1, true), 'duplicate URIs must be removed before binding')
+assert(sql:find('activity.did IN ($1)', 1, true), 'duplicate author DIDs must be removed before binding')
+assert(sql:find('activity.uri IN ($5, $6)', 1, true), 'duplicate URIs must be removed before binding')
 assert(sql:find("NOT EXISTS (SELECT 1 FROM " .. visible_records("organization"), 1, true), 'false must require no organization self record')
 assert(sql:find("organization.collection = 'app.certified.actor.organization'", 1, true))
 assert(sql:find("organization.rkey = 'self'", 1, true) and sql:find('organization.did = activity.did', 1, true))
 assert(not sql:find("app.certified.actor.profile", 1, true), 'organization-record filtering must not depend on a profile')
-assert(sql:find('jsonb_array_elements', 1, true), 'contributor matching must inspect each contributor entry')
-assert(sql:find('ci.uri', 1, true) and not sql:find('ci.cid', 1, true), 'contributor references must join by URI without pinning CID')
+assert(sql:find("hc_gin_keys(hc_activity_contributor_keys(activity.record::jsonb->'contributors')) && hc_gin_keys(ARRAY[$2::text] || ARRAY(SELECT ci.uri", 1, true), 'contributor matching must overlap the indexed contributor keys')
+assert(sql:find("hc_identity_account(ci.record::jsonb->>'identifier') IN ($2)", 1, true), 'linked contributor information must be found by its identifier')
+assert(sql:find('ci.uri', 1, true) and not sql:find('ci.cid', 1, true), 'contributor references must match by URI without pinning CID')
 assert(sql:find('ORDER BY sorted.sort_at ASC, activity.uri ASC', 1, true))
-assert(sql:find(' OR EXISTS (SELECT', 1, true), 'involvedActors must match authors or contributors')
+assert(sql:find('(activity.did IN ($3) OR hc_gin_keys(hc_activity_contributor_keys(', 1, true), 'involvedActors must match authors or contributors')
 local hydrationValues = table.concat(calls[2].values, '|')
 assert(hydrationValues:find('${exactInfoUri}', 1, true) and not hydrationValues:find('${exactInfoCid}', 1, true))
 assert(not hydrationValues:find('${lookaheadInfoUri}', 1, true), 'lookahead contributor information must not be hydrated')
@@ -995,8 +1000,8 @@ assert(#result.activities == 1 and result.activities[1].uri == '${afterUri}')
 assert(result.cursor == nil)
 assert(calls[1].sql:find('(sorted.sort_at, activity.uri) >', 1, true))
 assert(calls[1].sql:find('ORDER BY sorted.sort_at ASC, activity.uri ASC', 1, true))
-assert(calls[1].values[2] == '2025-01-01T00:00:00.000000Z')
-assert(calls[1].values[3] == '${beforeUri}' and calls[1].values[4] == 2)
+assert(calls[1].values[1] == '2025-01-01T00:00:00.000000Z')
+assert(calls[1].values[2] == '${beforeUri}' and calls[1].values[3] == 2)
 `,
   });
   assert.equal(page.status, 0, `${page.stderr}${page.stdout}`);
@@ -1007,7 +1012,7 @@ assert(calls[1].values[3] == '${beforeUri}' and calls[1].values[4] == 2)
     queryResults: [[]],
     assertions: `
 assert(type(result.activities) == 'table' and #result.activities == 0 and result.cursor == nil)
-assert(calls[1].values[1] == '${ACTIVITY}' and calls[1].values[2] == 26)
+assert(calls[1].sql:find("collection = '${ACTIVITY}'", 1, true) and calls[1].values[1] == 26)
 assert(calls[1].sql:find('ORDER BY sorted.sort_at DESC, activity.uri DESC', 1, true))
 assert(#calls == 1, 'an empty page must not trigger hydration')
 `,

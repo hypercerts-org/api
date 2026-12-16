@@ -89,19 +89,19 @@ local function reset_database()
   db.backend = function() return "postgres" end
   db.raw = function(sql, values)
     db.calls[#db.calls + 1] = { sql = sql, values = values }
-    if db.fail_collection == values[1] then error("simulated database outage") end
-    if sql:find(") AS happyview_records WHERE collection = $1 AND uri = $2", 1, true) then
-      assert(values[1] == TAG, "exact lookup must constrain the collection")
-      local found = db.lookup_rows[values[2]]
+    local collection = sql:match("WHERE collection = '([^']+)'")
+    if collection and db.fail_collection == collection then error("simulated database outage") end
+    if sql:find(") AS happyview_records WHERE collection = '" .. TAG .. "' AND uri = $1", 1, true) then
+      local found = db.lookup_rows[values[1]]
       return found and { found } or {}
     end
     if sql:find(" AS workscope_tag CROSS JOIN", 1, true) then
       return db.list_rows
     end
-    if sql:find("WHERE collection = $1 AND rkey = 'self'", 1, true) then
+    if sql:find("' AND rkey = 'self'", 1, true) then
       local matches, wanted = {}, {}
-      for index = 2, #values do wanted[values[index]] = true end
-      for _, actor_row in ipairs(db.actor_rows[values[1]] or {}) do
+      for index = 1, #values do wanted[values[index]] = true end
+      for _, actor_row in ipairs(db.actor_rows[collection] or {}) do
         if wanted[actor_row.did] then matches[#matches + 1] = actor_row end
       end
       return matches
@@ -154,8 +154,8 @@ test("exact lookup preserves the record and hydrates nullable publisher sidecars
   assert_equal(view.author.did, did_b)
   assert_equal(view.author.profile, NULL, "missing profile is JSON null")
   assert_equal(view.author.organization, NULL, "missing organization is JSON null")
-  assert_contains(db.calls[1].sql, "collection = $1 AND uri = $2", "lookup must use the full URI")
-  assert_equal(db.calls[1].values[2], uri_b)
+  assert_contains(db.calls[1].sql, "collection = '" .. TAG .. "' AND uri = $1", "lookup must use the full URI")
+  assert_equal(db.calls[1].values[1], uri_b)
 end)
 
 test("a missing exact URI returns RecordNotFound and malformed or non-tag URIs return InvalidRequest", function()
@@ -192,12 +192,12 @@ test("listing applies publisher OR values and stable descending keyset paginatio
   assert_equal(type(first.cursor), "string", "a next page has an opaque cursor")
 
   local query = db.calls[1]
-  assert_contains(query.sql, "workscope_tag.did IN ($2, $3)", "authors must use OR-compatible IN filtering")
+  assert_contains(query.sql, "workscope_tag.did IN ($1, $2)", "authors must use OR-compatible IN filtering")
   assert_contains(query.sql, "workscope_tag.record::jsonb->>'createdAt'", "the primary sort key is the record timestamp")
   assert_contains(query.sql, "ORDER BY sorted.sort_at DESC, workscope_tag.uri DESC", "descending order uses both stable keys")
-  assert_equal(query.values[2], did_a)
-  assert_equal(query.values[3], did_b)
-  assert_equal(query.values[4], 3, "limit+1 detects another page")
+  assert_equal(query.values[1], did_a)
+  assert_equal(query.values[2], did_b)
+  assert_equal(query.values[3], 3, "limit+1 detects another page")
 
   db.calls = {}
   db.list_rows = { tag_older }
@@ -209,8 +209,8 @@ test("listing applies publisher OR values and stable descending keyset paginatio
   query = db.calls[1]
   assert_contains(query.sql, ") < ((", "descending continuation uses a strict keyset boundary")
   assert_contains(query.sql, "(sorted.sort_at, workscope_tag.uri)", "cursor includes the URI tie-breaker")
-  assert_equal(query.values[4], "2025-01-02T00:00:00.000000Z")
-  assert_equal(query.values[5], uri_a)
+  assert_equal(query.values[3], "2025-01-02T00:00:00.000000Z")
+  assert_equal(query.values[4], uri_a)
 end)
 
 test("listing safely casts only valid zoned createdAt before timestamp fallbacks", function()
@@ -246,8 +246,8 @@ test("ascending order and defaults are honored and cursors are direction-bound",
   local second = list_workscope_tags()
   assert_equal(second.workscopeTags[1].uri, uri_a)
   assert_contains(db.calls[1].sql, ") > ((", "ascending continuation uses a strict keyset boundary")
-  assert_equal(db.calls[1].values[2], "2024-12-31T23:59:59.000000Z")
-  assert_equal(db.calls[1].values[3], uri_older)
+  assert_equal(db.calls[1].values[1], "2024-12-31T23:59:59.000000Z")
+  assert_equal(db.calls[1].values[2], uri_older)
 
   db.calls = {}
   params = { sortDirection = "desc", cursor = first.cursor }
@@ -303,7 +303,7 @@ test("opaque DID percent sequences reach tag queries while DID and cursor bounda
   params = { authors = { broad_did } }
   local listed = list_workscope_tags()
   assert_equal(#listed.workscopeTags, 0)
-  assert_equal(db.calls[1].values[2], broad_did, "author DID must reach the list query unchanged")
+  assert_equal(db.calls[1].values[1], broad_did, "author DID must reach the list query unchanged")
 
   reset_database()
   local broad_uri = "at://" .. broad_did .. "/" .. TAG .. "/tag"
@@ -311,13 +311,13 @@ test("opaque DID percent sequences reach tag queries while DID and cursor bounda
   params = { uri = broad_uri }
   local exact = get_workscope_tag()
   assert_equal(exact.workscopeTag.uri, broad_uri)
-  assert_equal(db.calls[1].values[2], broad_uri, "exact URI must reach the lookup unchanged")
+  assert_equal(db.calls[1].values[1], broad_uri, "exact URI must reach the lookup unchanged")
 
   reset_database()
   local cursor_uri = "at://did:plc:cursor%ZZ/" .. TAG .. "/tag"
   params = { cursor = cursor_token("2025-01-02T00:00:00Z", cursor_uri) }
   list_workscope_tags()
-  assert_equal(db.calls[1].values[3], cursor_uri, "broad DID in cursor URI must reach the list query")
+  assert_equal(db.calls[1].values[2], cursor_uri, "broad DID in cursor URI must reach the list query")
 
   reset_database()
   params = { authors = { "did:plc:publisher%" } }

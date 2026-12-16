@@ -19,12 +19,22 @@
       "dependsOn": ["org.hypercerts.api.defs"]
     },
     {
+      "kind": "lexicon",
+      "id": "app.certified.actor.searchActors",
+      "path": "../../lexicons/app.certified.actor.searchActors.json",
+      "config": {
+        "backfill": false
+      },
+      "dependsOn": ["org.hypercerts.api.defs"]
+    },
+    {
       "kind": "script",
       "id": "xrpc.query:app.certified.actor.getActor",
       "path": "../../lua/endpoints/getActor.lua",
       "sourcePath": "../../lua/src/getActor.lua",
       "sharedSourcePaths": [
         "../../lua/shared/recordVisibility.lua",
+        "../../lua/shared/collectionLiteral.lua",
         "../../lua/shared/didValidation.lua",
         "../../lua/shared/query.lua",
         "../../lua/shared/recordIdentifier.lua",
@@ -48,6 +58,7 @@
       "sourcePath": "../../lua/src/getActors.lua",
       "sharedSourcePaths": [
         "../../lua/shared/recordVisibility.lua",
+        "../../lua/shared/collectionLiteral.lua",
         "../../lua/shared/didValidation.lua",
         "../../lua/shared/query.lua",
         "../../lua/shared/recordIdentifier.lua",
@@ -62,6 +73,43 @@
         "description": "Certified actor batch lookup handler"
       },
       "dependsOn": ["app.certified.actor.getActors"]
+    },
+    {
+      "kind": "script",
+      "id": "xrpc.query:app.certified.actor.searchActors",
+      "path": "../../lua/endpoints/searchActors.lua",
+      "sourcePath": "../../lua/src/searchActors.lua",
+      "sharedSourcePaths": [
+        "../../lua/shared/recordVisibility.lua",
+        "../../lua/shared/parsedRecords.lua",
+        "../../lua/shared/collectionLiteral.lua",
+        "../../lua/shared/didValidation.lua",
+        "../../lua/shared/query.lua",
+        "../../lua/shared/queryArray.lua",
+        "../../lua/shared/recordIdentifier.lua",
+        "../../lua/shared/datetimeValidation.lua",
+        "../../lua/shared/listValidation.lua",
+        "../../lua/shared/listCursor.lua",
+        "../../lua/shared/listQuery.lua",
+        "../../lua/shared/listWhere.lua",
+        "../../lua/shared/recordView.lua",
+        "../../lua/shared/actorView.lua",
+        "../../lua/shared/actorLocation.lua",
+        "../../lua/shared/actorLookup.lua",
+        "../../lua/shared/createdAtSort.lua",
+        "../../lua/shared/queryFlag.lua",
+        "../../lua/shared/includeTotal.lua",
+        "../../lua/shared/rankedKeyset.lua",
+        "../../lua/shared/searchRelevance.lua",
+        "../../lua/shared/textSearch.lua",
+        "../../lua/shared/profileSearch.lua",
+        "../../lua/shared/organizationSearch.lua"
+      ],
+      "config": {
+        "script_type": "lua",
+        "description": "Certified actor search handler"
+      },
+      "dependsOn": ["app.certified.actor.searchActors"]
     }
   ]
 }

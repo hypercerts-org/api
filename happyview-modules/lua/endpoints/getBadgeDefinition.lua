@@ -21,6 +21,31 @@ local function visible_records(alias, joiner)
   return "(SELECT r.* FROM happyview_records AS r WHERE NOT EXISTS (SELECT 1 FROM hc_validation.invalid_records AS i WHERE i.uri = r.uri AND i.cid = r.cid AND i.collection = r.collection)) AS " .. name
 end
 
+-- HappyView stores records as text, so every record::jsonb is a separate parse.
+-- This wraps `source` rows matching `filters` in a subquery that parses each
+-- record once: `record` is the jsonb document, `raw_record` the stored text for
+-- responses (jsonb::text would reformat it). OFFSET 0 keeps PostgreSQL from
+-- inlining the cast into every expression that reads `record`. Keep the filters
+-- inside, on the stored row, so index conditions still apply; read sort keys,
+-- ranks and later conditions from `alias.record`.
+local function parsed_records(source, filters, alias)
+  return "(SELECT uri, did, cid, collection, indexed_at, created_at, record AS raw_record, record::jsonb AS record FROM " ..
+    source .. " WHERE " .. filters .. " OFFSET 0) AS " .. alias
+end
+
+-- A handler's fixed collection name as an SQL string literal. PostgreSQL can
+-- only use a partial index (`WHERE collection = '...'`) when the query shows
+-- the name: behind a bound parameter, a reused generic plan cannot prove the
+-- index applies and silently skips it. Pass only constants from handler code,
+-- never request input, which stays bound. The name may contain only NSID
+-- characters, so it can never end the quoted literal.
+local function collection_literal(collection)
+  if type(collection) ~= "string" or not collection:match("^%a[%w%.%-]*$") then
+    error("collection_literal: not a fixed collection name", 0)
+  end
+  return "'" .. collection .. "'"
+end
+
 local function valid_did(value)
   if type(value) ~= "string" or #value > 2048 then return false end
   local method, specific = value:match("^did:([a-z]+):(.+)$")
@@ -119,12 +144,12 @@ local function hydrate_actor_views(actors, run_query, view)
   end
   local profiles, organizations = {}, {}
   local function load(collection, target)
-    local params, marks = { collection }, {}
+    local params, marks = {}, {}
     for _, did in ipairs(dids) do
       params[#params + 1] = did
       marks[#marks + 1] = "$" .. #params
     end
-    local rows = run_query("SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record FROM " .. visible_records() .. " WHERE collection = $1 AND rkey = 'self' AND did IN (" .. table.concat(marks, ",") .. ")", params)
+    local rows = run_query("SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record FROM " .. visible_records() .. " WHERE collection = " .. collection_literal(collection) .. " AND rkey = 'self' AND did IN (" .. table.concat(marks, ",") .. ")", params)
     for _, row in ipairs(rows) do target[row.did] = row end
   end
   load(PROFILE, profiles)
@@ -152,6 +177,8 @@ local function parse_query_flag(values, key)
   return parse_optional_flag(values, key) == true
 end
 
+local BADGE_AWARD_RESPONSE = "app.certified.badge.response"
+
 -- The DID an award was given to: a DID subject (plain or typed), or the
 -- authority of a record subject. Reads the award as `award`.
 local function badge_award_recipient_did()
@@ -164,15 +191,22 @@ end
 
 -- Joins the recipient's latest accepted or rejected response to this exact
 -- award version as `recipient_response`, or NULL when they have not answered.
+-- The award URI condition stays on the stored row for hc_response_award_uri;
+-- the other conditions read the response parsed once.
 local function badge_award_recipient_response_join()
-  return "LEFT JOIN LATERAL (SELECT response.uri, response.cid, response.indexed_at, response.did, response.record " ..
-    "FROM " .. visible_records("response") .. " WHERE response.collection = 'app.certified.badge.response' " ..
+  local responses = parsed_records(visible_records("response"),
+    "response.collection = " .. collection_literal(BADGE_AWARD_RESPONSE) .. " " ..
     "AND response.did = " .. badge_award_recipient_did() .. " " ..
-    "AND response.record::jsonb->'badgeAward'->>'uri' = award.uri " ..
-    "AND response.record::jsonb->'badgeAward'->>'cid' = award.cid " ..
-    "AND response.record::jsonb->>'response' IN ('accepted', 'rejected') " ..
+    "AND response.record::jsonb->'badgeAward'->>'uri' = award.uri", "response")
+  return "LEFT JOIN LATERAL (SELECT response.uri, response.cid, response.indexed_at, response.did, " ..
+    "response.raw_record AS record FROM " .. responses .. " " ..
+    "WHERE response.record->'badgeAward'->>'cid' = award.cid " ..
+    "AND response.record->>'response' IN ('accepted', 'rejected') " ..
     "ORDER BY response.indexed_at DESC NULLS LAST, response.uri DESC LIMIT 1) AS recipient_response ON TRUE"
 end
+
+local BADGE_AWARD_COUNT_AWARD = "app.certified.badge.award"
+local BADGE_AWARD_COUNT_DEFINITION = "app.certified.badge.definition"
 
 -- Sets `awardCount` on each badge definition view. It counts what
 -- listBadgeAwards returns for the definition's URI with responses accepted and
@@ -193,11 +227,11 @@ local function add_badge_award_counts(views, run_query)
       " CROSS JOIN LATERAL (SELECT array_agg(issuer->>'did') FILTER (WHERE jsonb_typeof(issuer->'did') = 'string') " ..
       "AS dids FROM jsonb_array_elements(CASE WHEN jsonb_typeof(" .. allowed .. ") = 'array' " ..
       "THEN " .. allowed .. " ELSE '[]'::jsonb END) AS issuer) AS allowed_issuers" ..
-      " JOIN " .. visible_records("award") .. " ON award.collection = 'app.certified.badge.award' " ..
+      " JOIN " .. visible_records("award") .. " ON award.collection = " .. collection_literal(BADGE_AWARD_COUNT_AWARD) .. " " ..
       "AND award.record::jsonb->'badge'->>'uri' = definition.uri " ..
       "AND (allowed_issuers.dids IS NULL OR award.did = ANY(allowed_issuers.dids)) " ..
       badge_award_recipient_response_join() ..
-      " WHERE definition.collection = 'app.certified.badge.definition' " ..
+      " WHERE definition.collection = " .. collection_literal(BADGE_AWARD_COUNT_DEFINITION) .. " " ..
       "AND definition.uri IN (" .. table.concat(placeholders, ",") .. ") " ..
       "AND COALESCE(recipient_response.record::jsonb->>'response', 'unanswered') <> 'rejected' " ..
       "GROUP BY definition.uri",
@@ -233,8 +267,8 @@ local function get_badge_definition()
   end
   local rows = query(
     "SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record " ..
-      "FROM " .. visible_records() .. " WHERE collection = $1 AND uri = $2 LIMIT 1",
-    { COLLECTION, uri })
+      "FROM " .. visible_records() .. " WHERE collection = " .. collection_literal(COLLECTION) .. " AND uri = $1 LIMIT 1",
+    { uri })
   if #rows == 0 then error("RecordNotFound: badge definition is not indexed", 0) end
   local view = record_view(rows[1])
   view.author = { did = view.did }

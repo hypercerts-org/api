@@ -1,3 +1,5 @@
+local PROFILE_LIST_ORGANIZATION = "app.certified.actor.organization"
+
 local function valid_profile_uri(value)
   local valid, collection = valid_record_uri(value)
   -- The record key is the last path segment, so this suffix means rkey == "self".
@@ -17,22 +19,20 @@ end
 -- or no visibility, stay.
 local function add_unlisted_organization_filter(where, did_column)
   where[#where + 1] = "NOT EXISTS (SELECT 1 FROM " .. visible_records("organization") .. " " ..
-    "WHERE organization.collection = 'app.certified.actor.organization' AND organization.rkey = 'self' " ..
+    "WHERE organization.collection = " .. collection_literal(PROFILE_LIST_ORGANIZATION) .. " AND organization.rkey = 'self' " ..
     "AND organization.did = " .. did_column .. " AND organization.record::jsonb->>'visibility' = 'unlisted')"
 end
 
 local function query_profiles(filters, limit, cursor, direction, include_total)
-  local where, values = { "collection = $1", "rkey = 'self'" }, { PROFILE }
+  local where, values = { "collection = " .. collection_literal(PROFILE), "rkey = 'self'" }, {}
   if filters.actors then add_in(where, values, "did", filters.actors) end
   -- Without an alias, filters apply to happyview_records on every query path.
   add_organization_record_filter(where, filters.hasOrganizationRecord, "happyview_records.did")
   if filters.excludeUnlisted then add_unlisted_organization_filter(where, "happyview_records.did") end
   local search = filters.search
   if search then
-    values[#values + 1] = search
-    local term = "$" .. #values
-    where[#where + 1] = "(strpos(lower(COALESCE(record::jsonb->>'displayName', '')), lower(" .. term
-      .. ")) > 0 OR strpos(lower(COALESCE(record::jsonb->>'description', '')), lower(" .. term .. ")) > 0)"
+    -- Migration 006's hc_profile_search_trgm covers these fields for profiles.
+    where[#where + 1] = text_search_matcher(values, search)("happyview_records", profile_search_fields)
   end
   local rank_sql = search_rank_for(filters.sortBy, values, search, { "record::jsonb->>'displayName'" })
   local rows, next_cursor, total_count = query_record_page({
@@ -46,27 +46,19 @@ end
 
 local function profiles_response(search_enabled)
   local allowed = {
-    limit = true, cursor = true, sortDirection = true, hasOrganizationRecord = true, excludeUnlisted = true,
+    limit = true, cursor = true, sortDirection = true, hasOrganizationRecord = true, excludeUnlisted = true, includeTotal = true,
   }
   if search_enabled then
     allowed.actors = true
     allowed.search = true
     allowed.sortBy = true
-  else
-    allowed.includeTotal = true
   end
   keys_only(params, allowed)
   local actors
   if search_enabled then actors = profile_filter_values(params, "actors") end
-  local search
-  if search_enabled then
-    search = scalar(params, "search")
-    if search == nil then invalid("search is required") end
-    search = search:match("^%s*(.-)%s*$")
-    if search == "" then search = nil else search = search:lower() end
-  end
+  local search = search_enabled and parse_search_term(params) or nil
 
-  local include_total = not search_enabled and parse_include_total(params)
+  local include_total = parse_include_total(params)
   local limit = parse_list_limit(params)
 
   local direction = parse_sort_direction(params)

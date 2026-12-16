@@ -31,7 +31,7 @@ local function preserve_contributor_author_timestamps(author)
 end
 
 local function query_contributor_information(authors, limit, cursor, direction)
-  local where, values = { "contributor.collection = $1" }, { CONTRIBUTOR_INFORMATION_COLLECTION }
+  local where, values = { "contributor.collection = " .. collection_literal(CONTRIBUTOR_INFORMATION_COLLECTION) }, {}
   local uris = record_uri_values(params, CONTRIBUTOR_INFORMATION_COLLECTION)
   if uris then add_in(where, values, "contributor.uri", uris) end
   if authors then add_in(where, values, "contributor.did", authors) end
