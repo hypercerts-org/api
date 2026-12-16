@@ -64,6 +64,7 @@
         "../../lua/shared/evaluation.lua",
         "../../lua/shared/nsidValidation.lua",
         "../../lua/shared/listWhere.lua",
+        "../../lua/shared/arrayContains.lua",
         "../../lua/shared/createdAtSort.lua",
         "../../lua/shared/queryFlag.lua",
         "../../lua/shared/includeTotal.lua",

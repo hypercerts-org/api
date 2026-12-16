@@ -255,7 +255,19 @@ test("organization Lexicons declare batch lookup results and separate list outpu
   );
   const getParams = getOrganization.defs.main.parameters;
   assert.deepEqual(getParams.required, ["actor"]);
-  assert.equal(getParams.properties.actor.format, "did");
+  assert.equal(getParams.properties.actor.format, "at-identifier");
+  assert.match(getOrganization.defs.main.description, /resolveMiniDoc/);
+  assert.match(getOrganization.defs.main.description, /A DID makes no resolver call/);
+  assert.deepEqual(
+    getOrganization.defs.main.errors.map(({ name }) => name),
+    [
+      "InvalidRequest",
+      "HandleResolverConfigError",
+      "HandleResolutionFailed",
+      "RecordNotFound",
+      "OrganizationQueryFailed",
+    ],
+  );
 
   const batchParameters = getOrganizations.defs.main.parameters;
   assert.deepEqual(batchParameters.required, ["actors"]);
@@ -286,7 +298,7 @@ test("organization Lexicons declare batch lookup results and separate list outpu
   assert.equal(listOrganizations.defs.main.parameters.properties.actors, undefined);
   assert.deepEqual(
     Object.keys(searchOrganizations.defs.main.parameters.properties).sort(),
-    [...expectedListingParams, "actors", "search", "sortBy"].sort(),
+    [...expectedListingParams, "actors", "includeTotal", "search", "sortBy"].sort(),
   );
   assert.deepEqual(searchOrganizations.defs.main.parameters.required, ["search"]);
   assert.equal(searchOrganizations.defs.main.parameters.properties.actors.maxLength, 100);
@@ -296,7 +308,7 @@ test("organization Lexicons declare batch lookup results and separate list outpu
     assert.equal(properties.sortDirection.enum.join(","), "asc,desc");
     assert.equal(properties.limit.minimum, 1);
     assert.equal(properties.limit.maximum, 100);
-    assert.match(properties.limit.description, /default 25/i);
+    assert.match(properties.limit.description, /defaults? (to )?25/i);
   }
 });
 
@@ -524,14 +536,15 @@ test("searchOrganizations binds the complete trimmed literal and also matches le
     },
     assertions: `
 assert(#result.actors == 1 and result.actors[1].did == '${actor}', 'actor result')
-assert(calls[1].sql:find('strpos(lower', 1, true), 'literal substring SQL')
-assert(calls[1].sql:find("organization.record::jsonb->>'legalName'", 1, true), 'legalName predicate')
-assert(calls[1].sql:find(') > 0 OR EXISTS (SELECT 1', 1, true) and calls[1].sql:find('profile.did = organization.did', 1, true), 'profile alternative predicate')
+assert(calls[1].sql:find("lower(named.record::jsonb->>'legalName') LIKE lower($3) ESCAPE '!'", 1, true), 'escaped legalName LIKE')
+assert(calls[1].sql:find("(organization.did IN (SELECT named.did FROM", 1, true), 'accounts whose legal name matches')
+assert(calls[1].sql:find(") OR EXISTS (SELECT 1 FROM", 1, true) and calls[1].sql:find('profile.did = organization.did', 1, true), 'or whose own profile matches')
+assert(calls[1].sql:find("strpos(lower(parsed.doc->>'displayName'), lower($4)) > 0", 1, true), 'profile parsed once')
 assert(not calls[1].sql:find('Forest', 1, true), 'search text must be a bound SQL value')
 assert(calls[1].sql:find('organization.did IN ($1)', 1, true), 'search retains its actors filter')
-assert(calls[1].values[1] == '${actor}' and calls[1].values[2] == 'nonprofit' and calls[1].values[3] == 'Forest %_ Restoration', table.concat(calls[1].values, '|'))
+assert(calls[1].values[1] == '${actor}' and calls[1].values[2] == 'nonprofit' and calls[1].values[3] == '%Forest !%!_ Restoration%' and calls[1].values[4] == 'Forest %_ Restoration', table.concat(calls[1].values, '|'))
 assert(calls[1].sql:find("WHERE profile.collection = '${profileCollection}'", 1, true), calls[1].sql)
-assert(#calls[1].values == 4, table.concat(calls[1].values, '|'))
+assert(#calls[1].values == 5, table.concat(calls[1].values, '|'))
 assert(result.actors[1].profile.record.displayName == 'Forest %_ Restoration', 'profile hydrated')
 `,
   });
@@ -584,12 +597,20 @@ assert(calls[1].sql:find("collection = '${organizationCollection}'", 1, true) an
 });
 
 test("organization queries reject invalid and repeated scalar input before database access", () => {
-  runLua({
-    endpoint: "getOrganization",
-    params: { actor: "alice.example" },
-    expectError: "InvalidRequest:",
-    expectedCalls: 0,
-  });
+  for (const params of [
+    {},
+    { actor: "bad..example" },
+    { actor: "did:web:example%" },
+    { actor, extra: "x" },
+  ]) {
+    runLua({
+      endpoint: "getOrganization",
+      params,
+      resolverOrigin: resolverUrl,
+      expectError: "InvalidRequest:",
+      expectedCalls: 0,
+    });
+  }
   runLua({
     endpoint: "getOrganization",
     params: { actor: [actor, actor] },
@@ -952,7 +973,7 @@ test("actor lookups reject invalid query occurrences before querying the index",
       "getActor",
       [
         {},
-        { actor: "example.com" },
+        { actor: "bad..example" },
         { actor: invalidDid },
         { actor: [actor, actor] },
         { actor, extra: "x" },
@@ -990,6 +1011,148 @@ test("actor lookups propagate sidecar and primary location query failures", () =
       resolverOrigin: resolverUrl,
       failOn,
       expectError: "ActorQueryFailed:",
+    });
+  }
+});
+
+test("getActor resolves a handle once and loads the resolved DID's indexed sidecars", () => {
+  runLua({
+    endpoint: "getActor",
+    params: { actor: "ACTOR.Example" },
+    resolverOrigin: `${resolverUrl}/`,
+    httpReplies: [miniDoc(actor, "Actor.Example")],
+    expectedHttpCalls: 1,
+    tables: {
+      profiles: [profileRow(actor, "profile", { displayName: "Forest Commons" })],
+      organizations: [organizationRow(actor, "org", {})],
+    },
+    assertions: `
+assert(httpCalls[1] == '${resolverUrl}/xrpc/blue.microcosm.identity.resolveMiniDoc?identifier=actor.example')
+assert(result.actor.did == '${actor}' and result.actor.handle == 'actor.example')
+assert(result.actor.profile.record.displayName == 'Forest Commons')
+assert(result.actor.organization.did == '${actor}')
+`,
+  });
+});
+
+test("getActor returns a resolved account even without an indexed profile", () => {
+  runLua({
+    endpoint: "getActor",
+    params: { actor: "actor.example" },
+    httpReplies: [miniDoc(actor, "actor.example")],
+    expectedHttpCalls: 1,
+    assertions: `
+assert(result.actor.did == '${actor}' and result.actor.handle == 'actor.example')
+assert(result.actor.profile == NULL and result.actor.organization == NULL and result.actor.location == NULL)
+`,
+  });
+});
+
+test("getActor rejects unresolved or mismatched handles before querying the index", () => {
+  for (const reply of [
+    { throws: true },
+    { status: 404, body: "{}" },
+    miniDoc("not-a-did", "actor.example"),
+    miniDoc(actor, "another.example"),
+    miniDoc(actor, null),
+  ]) {
+    runLua({
+      endpoint: "getActor",
+      params: { actor: "actor.example" },
+      httpReplies: [reply],
+      expectedHttpCalls: 1,
+      expectError: "HandleResolutionFailed:",
+    });
+  }
+  runLua({
+    endpoint: "getActor",
+    params: { actor: "actor.example" },
+    resolverOrigin: "http://resolver.example",
+    expectError: "HandleResolverConfigError:",
+  });
+});
+
+test("getOrganization resolves a handle once and returns the resolved DID's view without a handle", () => {
+  const tables = {
+    profiles: [profileRow(actor, "profile", { displayName: "Forest Commons" })],
+    organizations: [organizationRow(actor, "org", {})],
+  };
+  runLua({
+    endpoint: "getOrganization",
+    params: { actor: "ACTOR.Example" },
+    resolverOrigin: `${resolverUrl}/`,
+    httpReplies: [miniDoc(actor, "Actor.Example")],
+    expectedHttpCalls: 1,
+    tables,
+    assertions: `
+assert(httpCalls[1] == '${resolverUrl}/xrpc/blue.microcosm.identity.resolveMiniDoc?identifier=actor.example')
+assert(result.actor.did == '${actor}' and result.actor.handle == nil)
+assert(result.actor.profile.record.displayName == 'Forest Commons')
+assert(result.actor.organization.did == '${actor}')
+for _, call in ipairs(calls) do assert(call.values[1] == '${actor}') end
+`,
+  });
+  // A DID makes no resolver call, even with a broken resolver setting.
+  runLua({
+    endpoint: "getOrganization",
+    params: { actor },
+    resolverOrigin: "http://resolver.example",
+    tables,
+    expectedHttpCalls: 0,
+    assertions: `assert(result.actor.did == '${actor}' and result.actor.handle == nil)`,
+  });
+  runLua({
+    endpoint: "getOrganization",
+    params: { actor: "actor.example" },
+    httpReplies: [miniDoc(actor, "actor.example")],
+    expectedHttpCalls: 1,
+    tables: { profiles: tables.profiles },
+    expectError: "RecordNotFound:",
+    expectedCalls: null,
+  });
+});
+
+// TECH-1051: getActor, getProfile and getOrganization accept and reject the
+// same handles, through one actor_mini_doc lookup that checks them both ways.
+test("handle input is accepted and rejected alike by getActor, getProfile and getOrganization", () => {
+  const tables = {
+    profiles: [profileRow(actor, "profile", { displayName: "Forest Commons" })],
+    organizations: [organizationRow(actor, "org", {})],
+  };
+  const endpoints = ["getActor", "getProfile", "getOrganization"];
+  for (const endpoint of endpoints) {
+    runLua({
+      endpoint,
+      params: { actor: "actor.example" },
+      resolverOrigin: resolverUrl,
+      httpReplies: [miniDoc(actor, "Actor.Example")],
+      expectedHttpCalls: 1,
+      tables,
+      assertions: `assert(httpCalls[1] == '${resolverUrl}/xrpc/blue.microcosm.identity.resolveMiniDoc?identifier=actor.example')`,
+    });
+    for (const reply of [
+      { throws: true },
+      { status: 404, body: "{}" },
+      miniDoc("not-a-did", "actor.example"),
+      miniDoc(actor, "another.example"),
+      miniDoc(actor, null),
+      miniDoc(actor, "handle.invalid"),
+    ]) {
+      runLua({
+        endpoint,
+        params: { actor: "actor.example" },
+        resolverOrigin: resolverUrl,
+        httpReplies: [reply],
+        expectedHttpCalls: 1,
+        tables,
+        expectError: "HandleResolutionFailed:",
+      });
+    }
+    runLua({
+      endpoint,
+      params: { actor: "actor.example" },
+      resolverOrigin: "http://resolver.example",
+      expectError: "HandleResolverConfigError:",
     });
   }
 });
