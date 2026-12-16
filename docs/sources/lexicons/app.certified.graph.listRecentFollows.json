@@ -22,7 +22,6 @@
           },
           "cursor": {
             "type": "string",
-            "maxLength": 8192,
             "description": "Opaque next-page cursor; keep before unchanged between pages."
           }
         }

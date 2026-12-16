@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import test, { after } from "node:test";
 import { createDatabase, loadSql, runHandler } from "../../pglite/happyview.js";
 import { assertPlan, createPlanDatabase, nodes, queryPlan } from "../../pglite/plans.js";
-import { hexCursor } from "../list-golden/harness.js";
+import { hexCursor } from "../list-cases/harness.js";
 
 const db = await createPlanDatabase();
 after(() => db.close());
@@ -20,7 +20,7 @@ after(() => db.close());
 const contextDb = await createDatabase();
 await loadSql(
   contextDb,
-  new URL("../../benchmark/records.sql", import.meta.url),
+  new URL("../../pglite/records.sql", import.meta.url),
   new URL("../../pglite/context-subjects.sql", import.meta.url),
   new URL("../../pglite/context-subject-arrays.sql", import.meta.url),
   new URL("../../pglite/collection-items-tags.sql", import.meta.url),
