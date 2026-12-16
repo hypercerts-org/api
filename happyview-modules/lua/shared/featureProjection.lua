@@ -15,14 +15,14 @@ end
 
 local function feature_projection_load_actor_records(collection, dids)
   if #dids == 0 then return {} end
-  local values, placeholders = { collection }, {}
+  local values, placeholders = {}, {}
   for _, did in ipairs(dids) do
     values[#values + 1] = did
     placeholders[#placeholders + 1] = "$" .. #values
   end
   local rows = feature_projection_query(
     "SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record " ..
-      "FROM " .. visible_records() .. " WHERE collection = $1 AND rkey = 'self' AND did IN (" .. table.concat(placeholders, ", ") .. ")",
+      "FROM " .. visible_records() .. " WHERE collection = " .. collection_literal(collection) .. " AND rkey = 'self' AND did IN (" .. table.concat(placeholders, ", ") .. ")",
     values)
   local by_did = {}
   for _, row in ipairs(rows) do by_did[row.did] = row end

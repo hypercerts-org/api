@@ -21,6 +21,19 @@ local function visible_records(alias, joiner)
   return "(SELECT r.* FROM happyview_records AS r WHERE NOT EXISTS (SELECT 1 FROM hc_validation.invalid_records AS i WHERE i.uri = r.uri AND i.cid = r.cid AND i.collection = r.collection)) AS " .. name
 end
 
+-- A handler's fixed collection name as an SQL string literal. PostgreSQL can
+-- only use a partial index (`WHERE collection = '...'`) when the query shows
+-- the name: behind a bound parameter, a reused generic plan cannot prove the
+-- index applies and silently skips it. Pass only constants from handler code,
+-- never request input, which stays bound. The name may contain only NSID
+-- characters, so it can never end the quoted literal.
+local function collection_literal(collection)
+  if type(collection) ~= "string" or not collection:match("^%a[%w%.%-]*$") then
+    error("collection_literal: not a fixed collection name", 0)
+  end
+  return "'" .. collection .. "'"
+end
+
 local function valid_did(value)
   if type(value) ~= "string" or #value > 2048 then return false end
   local method, specific = value:match("^did:([a-z]+):(.+)$")
@@ -186,8 +199,8 @@ end
 
 -- Rows: subject_uri, like_count, repost_count. Distinct publisher DIDs per subject.
 function ref_counts.reaction_sql(values, subjects)
-  local like = ref_count_bind(values, REF_COUNT_LIKE)
-  local repost = ref_count_bind(values, REF_COUNT_REPOST)
+  local like = collection_literal(REF_COUNT_LIKE)
+  local repost = collection_literal(REF_COUNT_REPOST)
   return "SELECT ref.target_uri AS subject_uri, " ..
     "COUNT(DISTINCT source.did) FILTER (WHERE source.collection = " .. like .. ") AS like_count, " ..
     "COUNT(DISTINCT source.did) FILTER (WHERE source.collection = " .. repost .. ") AS repost_count " ..
@@ -202,7 +215,7 @@ end
 -- COUNT(DISTINCT uri) keeps a comment that lists the same subject twice from counting
 -- twice. A non-array subjects value expands to no rows, matching listAttachments.
 function ref_counts.comment_sql(values, subjects)
-  local collection = ref_count_bind(values, REF_COUNT_COMMENT_ATTACHMENT)
+  local collection = collection_literal(REF_COUNT_COMMENT_ATTACHMENT)
   local content_type = ref_count_bind(values, REF_COUNT_COMMENT_CONTENT_TYPE)
   return "SELECT ref.target_uri AS subject, COUNT(DISTINCT source.uri) AS comment_count " ..
     "FROM happyview_record_refs AS ref JOIN " .. visible_records("source") .. " ON source.uri = ref.source_uri " ..
@@ -217,12 +230,16 @@ end
 
 -- Rows: subject, follower_count. Distinct publisher DIDs per entity URI. Account
 -- follows store a bare DID, which is not an `at://` string and has no refs row, so
--- callers keep scanning app.certified.graph.follow for DID subjects.
+-- callers look DID subjects up in app.certified.graph.follow through hc_follow_subject.
+-- A refs row carries its source record's collection, so repeating the literal on the
+-- source changes no result. Without it, a plan for known subject values (a custom plan)
+-- can scan every record for the subject; with it, the plan reads entity follows only,
+-- through hc_entity_follow_subject_uri or the collection index.
 function ref_counts.entity_follower_sql(values, entity_uris)
-  local collection = ref_count_bind(values, REF_COUNT_ENTITY_FOLLOW)
+  local collection = collection_literal(REF_COUNT_ENTITY_FOLLOW)
   return "SELECT ref.target_uri AS subject, COUNT(DISTINCT source.did) AS follower_count " ..
     "FROM happyview_record_refs AS ref JOIN " .. visible_records("source") .. " ON source.uri = ref.source_uri " ..
-    "WHERE ref.collection = " .. collection .. " " ..
+    "WHERE ref.collection = " .. collection .. " AND source.collection = " .. collection .. " " ..
     "AND ref.target_uri IN (" .. ref_counts.in_list(values, entity_uris) .. ") " ..
     "AND source.record::jsonb->'subject'->>'uri' = ref.target_uri " ..
     "GROUP BY ref.target_uri"
@@ -296,12 +313,11 @@ end
 -- One statement for both kinds. Each branch counts distinct publishers per subject,
 -- which equals the deduplicated relationship totalCount of listActorFollowers and
 -- listEntityFollowers. Account follows store a bare DID, which happyview_record_refs
--- does not hold, so DIDs scan the follow collection; entity URIs use the refs index.
+-- does not hold, so DIDs use the hc_follow_subject index; entity URIs use the refs index.
 local function follower_count_query(dids, entity_uris)
   local values, branches = {}, {}
   if #dids > 0 then
-    values[#values + 1] = FOLLOW
-    local collection = "$" .. #values
+    local collection = collection_literal(FOLLOW)
     local subject = "record::jsonb->>'subject'"
     branches[#branches + 1] = "SELECT " .. subject .. " AS subject, COUNT(DISTINCT did) AS follower_count " ..
       "FROM " .. visible_records() .. " WHERE collection = " .. collection .. " AND " .. subject ..

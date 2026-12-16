@@ -11,7 +11,7 @@ type $nsid = typeof $nsid;
 
 export { $nsid };
 
-export const $params = /*#__PURE__*/ l.params({"search":/*#__PURE__*/ l.string(),"sortDirection":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.withDefault(/*#__PURE__*/ l.enum(["asc","desc"]), "desc")),"actors":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.array(/*#__PURE__*/ l.string({"format":"did"}), {"maxLength":100})),"limit":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.withDefault(/*#__PURE__*/ l.integer({"minimum":1,"maximum":100}), 25)),"hasOrganizationRecord":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.boolean()),"excludeUnlisted":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.withDefault(/*#__PURE__*/ l.boolean(), false)),"cursor":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string())});
+export const $params = /*#__PURE__*/ l.params({"search":/*#__PURE__*/ l.string(),"sortDirection":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.withDefault(/*#__PURE__*/ l.enum(["asc","desc"]), "desc")),"actors":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.array(/*#__PURE__*/ l.string({"format":"did"}), {"maxLength":100})),"limit":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.withDefault(/*#__PURE__*/ l.integer({"minimum":1,"maximum":100}), 25)),"includeTotal":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.withDefault(/*#__PURE__*/ l.boolean(), false)),"hasOrganizationRecord":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.boolean()),"excludeUnlisted":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.withDefault(/*#__PURE__*/ l.boolean(), false)),"sortBy":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.withDefault(/*#__PURE__*/ l.enum(["createdAt","relevance"]), "createdAt")),"cursor":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({"maxLength":8192}))});
 
 export type $Params = l.InferOutput<typeof $params>;
 
@@ -20,7 +20,7 @@ export const $output = /*#__PURE__*/ l.payload("application/json", /*#__PURE__*/
 export type $Output<B = l.BinaryData> = l.InferPayload<typeof $output, B>;
 export type $OutputBody<B = l.BinaryData> = l.InferPayloadBody<typeof $output, B>;
 
-/** Searches indexed Certified profiles by text, optionally restricted to actor DIDs. Filters combine with AND; values in the actor array are ORed. Authentication is not required. */
+/** Searches indexed Certified profiles by displayName or description. Search and other filters combine with AND; values within each array filter combine with OR, and duplicate values are ignored. Authentication is not required. */
 const main = /*#__PURE__*/ l.query($nsid, $params, $output, ["InvalidRequest","ProfileQueryFailed"]);
 
 export { main };
@@ -34,12 +34,17 @@ export { $lxm };
 type Output = { $type?: "app.certified.actor.searchProfiles#output";"profiles":(ApiDefs.ProfileView)[];
 
   /**
-   * Opaque cursor for the next page; omitted when pagination is complete.
+   * Next-page cursor; omitted when pagination is complete.
    */
-  "cursor"?:string };
+  "cursor"?:string;
+
+  /**
+   * Exact number of visible records matching the search and all filters before pagination. Present only when includeTotal is true, even on an empty page.
+   */
+  "totalCount"?:number };
 
 export type { Output };
 
-const output = /*#__PURE__*/ l.typedObject<Output>($nsid, "output", /*#__PURE__*/ l.object({"profiles":/*#__PURE__*/ l.array(/*#__PURE__*/ l.ref<ApiDefs.ProfileView>((() => ApiDefs.profileView) as any), ),"cursor":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string())}));
+const output = /*#__PURE__*/ l.typedObject<Output>($nsid, "output", /*#__PURE__*/ l.object({"profiles":/*#__PURE__*/ l.array(/*#__PURE__*/ l.ref<ApiDefs.ProfileView>((() => ApiDefs.profileView) as any), ),"cursor":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.string()),"totalCount":/*#__PURE__*/ l.optional(/*#__PURE__*/ l.integer({"minimum":0}))}));
 
 export { output };

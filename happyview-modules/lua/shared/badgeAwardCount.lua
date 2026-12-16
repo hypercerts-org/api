@@ -1,3 +1,6 @@
+local BADGE_AWARD_COUNT_AWARD = "app.certified.badge.award"
+local BADGE_AWARD_COUNT_DEFINITION = "app.certified.badge.definition"
+
 -- Sets `awardCount` on each badge definition view. It counts what
 -- listBadgeAwards returns for the definition's URI with responses accepted and
 -- unanswered, and with the definition's allowedIssuers as authors when they
@@ -17,11 +20,11 @@ local function add_badge_award_counts(views, run_query)
       " CROSS JOIN LATERAL (SELECT array_agg(issuer->>'did') FILTER (WHERE jsonb_typeof(issuer->'did') = 'string') " ..
       "AS dids FROM jsonb_array_elements(CASE WHEN jsonb_typeof(" .. allowed .. ") = 'array' " ..
       "THEN " .. allowed .. " ELSE '[]'::jsonb END) AS issuer) AS allowed_issuers" ..
-      " JOIN " .. visible_records("award") .. " ON award.collection = 'app.certified.badge.award' " ..
+      " JOIN " .. visible_records("award") .. " ON award.collection = " .. collection_literal(BADGE_AWARD_COUNT_AWARD) .. " " ..
       "AND award.record::jsonb->'badge'->>'uri' = definition.uri " ..
       "AND (allowed_issuers.dids IS NULL OR award.did = ANY(allowed_issuers.dids)) " ..
       badge_award_recipient_response_join() ..
-      " WHERE definition.collection = 'app.certified.badge.definition' " ..
+      " WHERE definition.collection = " .. collection_literal(BADGE_AWARD_COUNT_DEFINITION) .. " " ..
       "AND definition.uri IN (" .. table.concat(placeholders, ",") .. ") " ..
       "AND COALESCE(recipient_response.record::jsonb->>'response', 'unanswered') <> 'rejected' " ..
       "GROUP BY definition.uri",

@@ -4,14 +4,14 @@
   "defs": {
     "main": {
       "type": "query",
-      "description": "Resolves one collection's embedded items in source order, one level only. Each item matches the current indexed record at itemIdentifier.uri while preserving the original itemIdentifier.cid so callers can detect version changes; nested collections are summaries, and unindexed or unsupported targets return record null. Pagination follows the latest indexed collection at the same URI across pages, even after collection changes; no version-change error or restart is required. Item additions, removals, or reordering may cause skipped or repeated results. There is no sortDirection parameter. Authentication is not required.",
+      "description": "Resolves one collection's embedded items in source order, one level only. Each item matches the current indexed record at itemIdentifier.uri while preserving the original itemIdentifier.cid so callers can detect version changes; nested collections are summaries, and unindexed or unsupported targets return record null. Pagination follows the latest indexed collection at the same URI across pages, even after collection changes; no version-change error or restart is required. Item additions, removals, or reordering may cause skipped or repeated results. Results follow the publisher's array order with a position cursor and are not deduplicated, so there is no sortDirection, includeTotal or totalCount. Authentication is not required.",
       "parameters": {
         "type": "params",
         "required": ["collection"],
         "properties": {
           "collection": { "type": "string", "format": "at-uri", "description": "Full collection record AT-URI using a DID authority." },
           "limit": { "type": "integer", "default": 25, "minimum": 1, "maximum": 100, "description": "Maximum embedded items in the page; default 25." },
-          "cursor": { "type": "string", "description": "Opaque item-pagination cursor. Continue with the same collection URI; it is not bound to a collection version." }
+          "cursor": { "type": "string", "maxLength": 8192, "description": "Opaque item-pagination cursor. Continue with the same collection URI; it is not bound to a collection version." }
         }
       },
       "output": { "encoding": "application/json", "schema": { "type": "ref", "ref": "#output" } },

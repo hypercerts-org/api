@@ -21,6 +21,19 @@ local function visible_records(alias, joiner)
   return "(SELECT r.* FROM happyview_records AS r WHERE NOT EXISTS (SELECT 1 FROM hc_validation.invalid_records AS i WHERE i.uri = r.uri AND i.cid = r.cid AND i.collection = r.collection)) AS " .. name
 end
 
+-- A handler's fixed collection name as an SQL string literal. PostgreSQL can
+-- only use a partial index (`WHERE collection = '...'`) when the query shows
+-- the name: behind a bound parameter, a reused generic plan cannot prove the
+-- index applies and silently skips it. Pass only constants from handler code,
+-- never request input, which stays bound. The name may contain only NSID
+-- characters, so it can never end the quoted literal.
+local function collection_literal(collection)
+  if type(collection) ~= "string" or not collection:match("^%a[%w%.%-]*$") then
+    error("collection_literal: not a fixed collection name", 0)
+  end
+  return "'" .. collection .. "'"
+end
+
 local function valid_did(value)
   if type(value) ~= "string" or #value > 2048 then return false end
   local method, specific = value:match("^did:([a-z]+):(.+)$")
@@ -123,14 +136,14 @@ local function hydrate_acknowledgement_authors(views)
 
   local profiles, organizations = {}, {}
   local function load(collection, target)
-    local values, marks = { collection }, {}
+    local values, marks = {}, {}
     for _, did in ipairs(dids) do
       values[#values + 1] = did
       marks[#marks + 1] = "$" .. #values
     end
     local rows = acknowledgement_query(
       "SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record " ..
-        "FROM " .. visible_records() .. " WHERE collection = $1 AND rkey = 'self' AND did IN (" .. table.concat(marks, ",") .. ")",
+        "FROM " .. visible_records() .. " WHERE collection = " .. collection_literal(collection) .. " AND rkey = 'self' AND did IN (" .. table.concat(marks, ",") .. ")",
       values)
     for _, row in ipairs(rows) do target[row.did] = row end
   end
@@ -155,8 +168,8 @@ function handle()
 
   local rows = acknowledgement_query(
     "SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record " ..
-      "FROM " .. visible_records() .. " WHERE collection = $1 AND uri = $2 LIMIT 1",
-    { ACKNOWLEDGEMENT, uri })
+      "FROM " .. visible_records() .. " WHERE collection = " .. collection_literal(ACKNOWLEDGEMENT) .. " AND uri = $1 LIMIT 1",
+    { uri })
   if #rows == 0 then error("RecordNotFound: acknowledgement record is not indexed", 0) end
 
   local acknowledgement = record_view(rows[1])

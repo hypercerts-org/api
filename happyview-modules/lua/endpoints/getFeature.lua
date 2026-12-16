@@ -21,6 +21,19 @@ local function visible_records(alias, joiner)
   return "(SELECT r.* FROM happyview_records AS r WHERE NOT EXISTS (SELECT 1 FROM hc_validation.invalid_records AS i WHERE i.uri = r.uri AND i.cid = r.cid AND i.collection = r.collection)) AS " .. name
 end
 
+-- A handler's fixed collection name as an SQL string literal. PostgreSQL can
+-- only use a partial index (`WHERE collection = '...'`) when the query shows
+-- the name: behind a bound parameter, a reused generic plan cannot prove the
+-- index applies and silently skips it. Pass only constants from handler code,
+-- never request input, which stays bound. The name may contain only NSID
+-- characters, so it can never end the quoted literal.
+local function collection_literal(collection)
+  if type(collection) ~= "string" or not collection:match("^%a[%w%.%-]*$") then
+    error("collection_literal: not a fixed collection name", 0)
+  end
+  return "'" .. collection .. "'"
+end
+
 local function valid_did(value)
   if type(value) ~= "string" or #value > 2048 then return false end
   local method, specific = value:match("^did:([a-z]+):(.+)$")
@@ -122,14 +135,14 @@ end
 
 local function feature_projection_load_actor_records(collection, dids)
   if #dids == 0 then return {} end
-  local values, placeholders = { collection }, {}
+  local values, placeholders = {}, {}
   for _, did in ipairs(dids) do
     values[#values + 1] = did
     placeholders[#placeholders + 1] = "$" .. #values
   end
   local rows = feature_projection_query(
     "SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record " ..
-      "FROM " .. visible_records() .. " WHERE collection = $1 AND rkey = 'self' AND did IN (" .. table.concat(placeholders, ", ") .. ")",
+      "FROM " .. visible_records() .. " WHERE collection = " .. collection_literal(collection) .. " AND rkey = 'self' AND did IN (" .. table.concat(placeholders, ", ") .. ")",
     values)
   local by_did = {}
   for _, row in ipairs(rows) do by_did[row.did] = row end
@@ -173,8 +186,8 @@ local function feature_lookup(uri)
   end
   local ok, rows = pcall(db.raw,
     "SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record " ..
-      "FROM " .. visible_records() .. " WHERE collection = $1 AND uri = $2 LIMIT 1",
-    { FEATURE_COLLECTION, uri })
+      "FROM " .. visible_records() .. " WHERE collection = " .. collection_literal(FEATURE_COLLECTION) .. " AND uri = $1 LIMIT 1",
+    { uri })
   if not ok or type(rows) ~= "table" then
     error("FeatureQueryFailed: feature lookup failed", 0)
   end

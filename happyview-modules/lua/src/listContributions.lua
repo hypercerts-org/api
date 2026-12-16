@@ -15,7 +15,7 @@ local function contribution_sort_key()
 end
 
 local function query_contributions(authors, limit, cursor, direction)
-  local where, values = { "contribution.collection = $1" }, { CONTRIBUTION }
+  local where, values = { "contribution.collection = " .. collection_literal(CONTRIBUTION) }, {}
   local uris = record_uri_values(params, CONTRIBUTION)
   if uris then add_in(where, values, "contribution.uri", uris) end
   if authors then add_in(where, values, "contribution.did", authors) end

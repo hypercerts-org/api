@@ -37,8 +37,27 @@ local function add_organization_types(where, values, organization_types)
     ") AS organization_type(value) WHERE organization_type.value IN (" .. table.concat(placeholders, ", ") .. "))"
 end
 
+-- The organization's legal name or its account's visible profile matches.
+local function organization_search_condition(values, search)
+  local indexed = text_search_indexed(search)
+  local matches = text_search_matcher(values, search)
+  -- Check each candidate's own profile, by account. Through the profile index
+  -- or a hashed subquery, a term would read every personal profile, and those
+  -- far outnumber organizations. OFFSET 0 keeps PostgreSQL from hashing it.
+  local parsed = indexed and text_search_parsed_matcher(values, search) or matches
+  local profile = "EXISTS (SELECT 1 FROM " .. visible_records("profile") .. " WHERE profile.collection = " ..
+    collection_literal(PROFILE) .. " AND profile.did = organization.did AND profile.rkey = 'self' AND " ..
+    parsed("profile", profile_search_fields) .. " OFFSET 0)"
+  if not indexed then return "(" .. matches("organization", organization_search_fields) .. " OR " .. profile .. ")" end
+  -- Legal names come from hc_organization_search_trgm. An account has one
+  -- organization record, with key self, so a matching one is the candidate's own.
+  return "(organization.did IN (SELECT named.did FROM " .. visible_records("named") .. " WHERE named.collection = " ..
+    collection_literal(ORGANIZATION) .. " AND named.rkey = 'self' AND " ..
+    matches("named", organization_search_fields) .. ") OR " .. profile .. ")"
+end
+
 local function query_organizations(filters, limit, cursor, direction, include_total)
-  local where, values = { "organization.collection = $1", "organization.rkey = 'self'" }, { ORGANIZATION }
+  local where, values = { "organization.collection = " .. collection_literal(ORGANIZATION), "organization.rkey = 'self'" }, {}
   if filters.actors then add_in(where, values, "organization.did", filters.actors) end
   add_organization_types(where, values, filters.organizationTypes)
   if filters.visibility ~= nil then
@@ -49,20 +68,18 @@ local function query_organizations(filters, limit, cursor, direction, include_to
     where[#where + 1] = "(organization.record::jsonb->>'visibility') IS DISTINCT FROM 'unlisted'"
   end
   local search = filters.search
-  if search then
-    values[#values + 1] = search
-    local search_parameter = "$" .. #values
-    values[#values + 1] = PROFILE
-    local profile_collection = "$" .. #values
-    where[#where + 1] = "(strpos(lower(COALESCE(organization.record::jsonb->>'legalName', '')), lower(" ..
-      search_parameter .. ")) > 0 OR EXISTS (SELECT 1 FROM " .. visible_records("profile") .. " " ..
-      "WHERE profile.collection = " .. profile_collection .. " AND profile.did = organization.did " ..
-      "AND profile.rkey = 'self' AND (strpos(lower(COALESCE(profile.record::jsonb->>'displayName', '')), lower(" ..
-      search_parameter .. ")) > 0 OR strpos(lower(COALESCE(profile.record::jsonb->>'description', '')), lower(" ..
-      search_parameter .. ")) > 0)))"
-  end
+  local profile_collection = collection_literal(PROFILE)
+  if search then where[#where + 1] = organization_search_condition(values, search) end
+  -- Search matches the legal name or the account's profile, so rank by the better of its two names.
+  local rank_sql = search_rank_for(filters.sortBy, values, search, {
+    "organization.record::jsonb->>'legalName'",
+    "(SELECT profile.record::jsonb->>'displayName' FROM " .. visible_records("profile") ..
+      " WHERE profile.collection = " .. profile_collection .. " AND profile.did = organization.did" ..
+      " AND profile.rkey = 'self' LIMIT 1)",
+  })
   local rows, next_cursor, total_count = query_record_page({
     query = query, failure = "OrganizationQueryFailed", alias = "organization", sort_key = created_at_sort("organization"),
+    rank_sql = rank_sql,
     where = where, values = values, limit = limit, cursor = cursor, direction = direction, include_total = include_total,
   })
   return organization_actors(rows), next_cursor, total_count
@@ -76,12 +93,12 @@ local function organizations_response(search_enabled)
     sortDirection = true,
     limit = true,
     cursor = true,
+    includeTotal = true,
   }
   if search_enabled then
     allowed.actors = true
     allowed.search = true
-  else
-    allowed.includeTotal = true
+    allowed.sortBy = true
   end
   keys_only(params, allowed)
 
@@ -89,19 +106,14 @@ local function organizations_response(search_enabled)
   if search_enabled then actors = organization_filter_values(params, "actors") end
   local organization_types = organization_filter_values(params, "organizationTypes")
   local visibility = scalar(params, "visibility")
-  local search
-  if search_enabled then
-    search = scalar(params, "search")
-    if search == nil then invalid("search is required") end
-    search = search:match("^%s*(.-)%s*$")
-    if search == "" then search = nil end
-  end
+  local search = search_enabled and parse_search_term(params) or nil
 
-  local include_total = not search_enabled and parse_include_total(params)
+  local include_total = parse_include_total(params)
   local limit = parse_list_limit(params)
 
   local direction = parse_sort_direction(params)
-  local cursor = decode_record_cursor(scalar(params, "cursor"), direction, valid_organization_uri)
+  local sort_by = search_enabled and parse_search_sort(params) or "createdAt"
+  local cursor = decode_keyset_cursor(scalar(params, "cursor"), direction, sort_by == "relevance", valid_organization_uri)
   local exclude_unlisted = parse_query_flag(params, "excludeUnlisted")
   if exclude_unlisted and visibility == "unlisted" then
     invalid("excludeUnlisted cannot be combined with visibility=unlisted")
@@ -112,6 +124,7 @@ local function organizations_response(search_enabled)
     visibility = visibility,
     excludeUnlisted = exclude_unlisted,
     search = search,
+    sortBy = sort_by,
   }
   local actors_result, next_cursor, total_count = query_organizations(filters, limit, cursor, direction, include_total)
   local response = { actors = toarray(actors_result), totalCount = total_count }

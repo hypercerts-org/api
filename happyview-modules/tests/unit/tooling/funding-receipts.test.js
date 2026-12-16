@@ -223,9 +223,9 @@ assert(result.receipt.author.did == '${author}' and result.receipt.author.profil
 assert(result.receipt.record.amount == '00012345678901234567890.00000001')
 assert(result.receipt.record.from.did == '${senderDid}' and result.receipt.record.to.value == 'wallet:0xAB')
 assert(result.receipt.record['for'].uri == '${targetUri}' and result.receipt.record.transactionId == '0xAbC')
-assert(#calls == 3 and calls[1].values[1] == '${collection}' and calls[1].values[2] == '${receipt.uri}')
-assert(calls[2].values[1] == 'app.certified.actor.profile' and calls[2].values[2] == '${author}')
-assert(calls[3].values[1] == 'app.certified.actor.organization' and calls[3].values[2] == '${author}')
+assert(#calls == 3 and calls[1].sql:find("collection = '${collection}'", 1, true) and calls[1].values[1] == '${receipt.uri}')
+assert(calls[2].sql:find("collection = 'app.certified.actor.profile'", 1, true) and calls[2].values[1] == '${author}')
+assert(calls[3].sql:find("collection = 'app.certified.actor.organization'", 1, true) and calls[3].values[1] == '${author}')
 `,
   });
 });
@@ -319,8 +319,8 @@ assert(calls[1].values[3] == '${senderDid}' and calls[1].values[4] == '${fromUri
 assert(calls[1].values[5] == '${recipientDid}' and calls[1].values[6] == '${toUri}')
 assert(calls[1].values[7] == '${targetUri}' and calls[1].values[8] == 'Tx-CaseSensitive')
 assert(#calls[1].values == 9 and calls[1].values[9] == 2, 'duplicates must be removed before binding')
-assert(calls[2].values[1] == 'app.certified.actor.profile' and calls[2].values[2] == '${author}')
-assert(calls[3].values[1] == 'app.certified.actor.organization' and calls[3].values[2] == '${author}')
+assert(calls[2].sql:find("collection = 'app.certified.actor.profile'", 1, true) and calls[2].values[1] == '${author}')
+assert(calls[3].sql:find("collection = 'app.certified.actor.organization'", 1, true) and calls[3].values[1] == '${author}')
 assert(#calls == 3, 'the lookahead receipt must not trigger author hydration')
 `,
   });

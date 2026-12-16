@@ -39,6 +39,7 @@
       "sourcePath": "../../lua/src/getAcknowledgement.lua",
       "sharedSourcePaths": [
         "../../lua/shared/recordVisibility.lua",
+        "../../lua/shared/collectionLiteral.lua",
         "../../lua/shared/didValidation.lua",
         "../../lua/shared/query.lua",
         "../../lua/shared/recordIdentifier.lua",
@@ -68,6 +69,8 @@
       "sourcePath": "../../lua/src/listAcknowledgements.lua",
       "sharedSourcePaths": [
         "../../lua/shared/recordVisibility.lua",
+        "../../lua/shared/parsedRecords.lua",
+        "../../lua/shared/collectionLiteral.lua",
         "../../lua/shared/didValidation.lua",
         "../../lua/shared/query.lua",
         "../../lua/shared/queryArray.lua",
@@ -83,6 +86,7 @@
         "../../lua/shared/listWhere.lua",
         "../../lua/shared/queryFlag.lua",
         "../../lua/shared/includeTotal.lua",
+        "../../lua/shared/rankedKeyset.lua",
         "../../lua/shared/recordListPage.lua",
         "../../lua/shared/acknowledgementList.lua"
       ],

@@ -4,7 +4,7 @@
   "defs": {
     "main": {
       "type": "query",
-      "description": "Searches indexed Certified profiles by text, optionally restricted to actor DIDs. Filters combine with AND; values in the actor array are ORed. Authentication is not required.",
+      "description": "Searches indexed Certified profiles by displayName or description. Search and other filters combine with AND; values within each array filter combine with OR, and duplicate values are ignored. Authentication is not required.",
       "parameters": {
         "type": "params",
         "required": [
@@ -13,12 +13,12 @@
         "properties": {
           "search": {
             "type": "string",
-            "description": "Trimmed text is matched literally and case-insensitively as a substring in displayName or description. Blank text is unrestricted."
+            "description": "Literal, case-insensitive substring of displayName or description; surrounding whitespace is trimmed, blank input applies no text filter, and a multi-word term matches as one phrase."
           },
           "sortDirection": {
             "type": "string",
             "default": "desc",
-            "description": "Sort by a valid zoned createdAt, otherwise indexedAt, falling back to row creation time; URI breaks ties. Default desc.",
+            "description": "Order of createdAt, then URI, and with sortBy=relevance of ties within a rank; defaults to desc. createdAt is the record's valid zoned createdAt, otherwise indexedAt, falling back to row creation time.",
             "enum": [
               "asc",
               "desc"
@@ -26,7 +26,7 @@
           },
           "actors": {
             "type": "array",
-            "description": "Actor DIDs to include; values are ORed and handles are not resolved.",
+            "description": "Account DIDs to include, up to 100; an account matches any of them, and handles are not resolved. An account has at most one profile record, so this filter replaces the authors and uris filters of record searches.",
             "maxLength": 100,
             "items": {
               "type": "string",
@@ -36,22 +36,37 @@
           "limit": {
             "type": "integer",
             "default": 25,
-            "description": "Page size; default 25.",
+            "description": "Maximum profiles per page; defaults to 25.",
             "minimum": 1,
             "maximum": 100
           },
+          "includeTotal": {
+            "type": "boolean",
+            "default": false,
+            "description": "When true, include totalCount: the exact number of visible records matching the search and all filters, before cursor and limit, also on an empty page. Omit or set to false to skip counting. A total reads every match, so a broad term, or one without three consecutive letters or digits, costs more."
+          },
           "hasOrganizationRecord": {
             "type": "boolean",
-            "description": "Filter by whether the account has an app.certified.actor.organization/self record. false keeps accounts without one; it does not prove the account is a person."
+            "description": "Filter by whether the account has an app.certified.actor.organization/self record. false keeps accounts without one, regardless of profile presence; it does not prove the account is a person."
           },
           "excludeUnlisted": {
             "type": "boolean",
             "default": false,
             "description": "When true, leave out accounts whose organization record has visibility unlisted. Accounts without an organization record, and organizations with another or no visibility, stay."
           },
+          "sortBy": {
+            "type": "string",
+            "enum": [
+              "createdAt",
+              "relevance"
+            ],
+            "default": "createdAt",
+            "description": "createdAt orders by creation time, then AT-URI, following sortDirection. relevance puts the best matches first: name equal to the search term, then name starting with it, then a word in the name starting with it, then the name containing it, then a match elsewhere (such as the description). Ties keep the createdAt order, so a blank search term returns the createdAt order. Cursors are bound to sortBy."
+          },
           "cursor": {
             "type": "string",
-            "description": "Opaque cursor bound to sortDirection; keep parameters unchanged between pages. Pages are not a snapshot."
+            "maxLength": 8192,
+            "description": "Opaque next-page cursor bound to sortBy and sortDirection; keep all other query parameters unchanged between pages."
           }
         }
       },
@@ -88,7 +103,12 @@
         },
         "cursor": {
           "type": "string",
-          "description": "Opaque cursor for the next page; omitted when pagination is complete."
+          "description": "Next-page cursor; omitted when pagination is complete."
+        },
+        "totalCount": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Exact number of visible records matching the search and all filters before pagination. Present only when includeTotal is true, even on an empty page."
         }
       }
     }
