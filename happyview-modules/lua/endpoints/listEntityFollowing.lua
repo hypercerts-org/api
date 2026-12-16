@@ -21,6 +21,31 @@ local function visible_records(alias, joiner)
   return "(SELECT r.* FROM happyview_records AS r WHERE NOT EXISTS (SELECT 1 FROM hc_validation.invalid_records AS i WHERE i.uri = r.uri AND i.cid = r.cid AND i.collection = r.collection)) AS " .. name
 end
 
+-- HappyView stores records as text, so every record::jsonb is a separate parse.
+-- This wraps `source` rows matching `filters` in a subquery that parses each
+-- record once: `record` is the jsonb document, `raw_record` the stored text for
+-- responses (jsonb::text would reformat it). OFFSET 0 keeps PostgreSQL from
+-- inlining the cast into every expression that reads `record`. Keep the filters
+-- inside, on the stored row, so index conditions still apply; read sort keys,
+-- ranks and later conditions from `alias.record`.
+local function parsed_records(source, filters, alias)
+  return "(SELECT uri, did, cid, collection, indexed_at, created_at, record AS raw_record, record::jsonb AS record FROM " ..
+    source .. " WHERE " .. filters .. " OFFSET 0) AS " .. alias
+end
+
+-- A handler's fixed collection name as an SQL string literal. PostgreSQL can
+-- only use a partial index (`WHERE collection = '...'`) when the query shows
+-- the name: behind a bound parameter, a reused generic plan cannot prove the
+-- index applies and silently skips it. Pass only constants from handler code,
+-- never request input, which stays bound. The name may contain only NSID
+-- characters, so it can never end the quoted literal.
+local function collection_literal(collection)
+  if type(collection) ~= "string" or not collection:match("^%a[%w%.%-]*$") then
+    error("collection_literal: not a fixed collection name", 0)
+  end
+  return "'" .. collection .. "'"
+end
+
 local function valid_did(value)
   if type(value) ~= "string" or #value > 2048 then return false end
   local method, specific = value:match("^did:([a-z]+):(.+)$")
@@ -49,15 +74,6 @@ local function scalar(params, key)
   end
   return tostring(value)
 end
-
--- luacheck: push ignore 211
--- Like scalar(), but a boolean comes back as "true" or "false": HappyView can hand
--- boolean-typed query parameters to Lua as booleans rather than strings.
-local function scalar_or_boolean(values, key)
-  if type(values[key]) == "boolean" then return tostring(values[key]) end
-  return scalar(values, key)
-end
--- luacheck: pop
 
 -- Reads a repeated query parameter (?key=a&key=b) as a list of strings, or nil when absent.
 -- A single value counts as a list of one. Rejects non-string entries, keyed or sparse
@@ -121,15 +137,40 @@ local function add_in(where, binds, column, items)
   where[#where + 1] = column .. " IN (" .. table.concat(bind_values(binds, items), ", ") .. ")"
 end
 
-local function parse_include_total(values)
-  local value = values.includeTotal
-  if value == nil then return false end
+-- An optional true/false query flag: nil when omitted. HappyView can hand
+-- boolean-typed query parameters to Lua as booleans rather than strings.
+local function parse_optional_flag(values, key)
+  local value = values[key]
+  if value == nil then return nil end
   if type(value) == "boolean" then return value end
-  value = scalar(values, "includeTotal")
+  value = scalar(values, key)
   if value == "true" then return true end
   if value == "false" then return false end
-  invalid("includeTotal must be true or false")
+  invalid(key .. " must be true or false")
 end
+
+-- An optional true/false query flag where omitted means false.
+local function parse_query_flag(values, key)
+  return parse_optional_flag(values, key) == true
+end
+
+-- luacheck: push ignore 211
+-- A handler may bundle this file for either helper alone.
+local function parse_include_total(values)
+  return parse_query_flag(values, "includeTotal")
+end
+
+-- A counted page carries its total on every row, and a single row with a NULL
+-- uri when the page is empty. Returns the page rows and the total, failing with
+-- message unless the total is an integer from 0 through 2^53 - 1, the largest
+-- a JSON number holds exactly.
+local function counted_page_rows(rows, message)
+  local count = rows[1] and tonumber(rows[1].total_count)
+  if not count or count < 0 or count > 9007199254740991 or count % 1 ~= 0 then error(message, 0) end
+  if rows[1].uri == nil then return {}, count end
+  return rows, count
+end
+-- luacheck: pop
 
 local function valid_record_key(value)
   return #value >= 1 and #value <= 512 and value ~= "." and value ~= ".."
@@ -241,6 +282,66 @@ local function decode_record_cursor(token, direction, record_uri, valid_t)
     return valid and collection == record_uri
   end)
 end
+
+-- The next-page cursor after `row`. Pages ranked by relevance (see
+-- rankedKeyset.lua) use version 2, which also carries the row's rank.
+local function keyset_cursor_encode(direction, row, ranked, signature)
+  if not ranked then
+    return cursor_encode({ v = 1, d = direction, t = row.sort_timestamp, u = row.uri, f = signature })
+  end
+  return cursor_encode({
+    v = 2, s = "relevance", d = direction, r = tonumber(row.search_rank), t = row.sort_timestamp, u = row.uri,
+  })
+end
+
+-- The keyset condition that continues a page after cursor {t, u}: later rows for
+-- asc, earlier ones for desc, comparing the query's sort_at and uri columns.
+-- Binds t and u to values; nil without a cursor.
+local function keyset_after_sql(values, cursor, direction)
+  if not cursor then return nil end
+  values[#values + 1] = cursor.t
+  local timestamp = "$" .. #values .. "::timestamptz"
+  values[#values + 1] = cursor.u
+  local uri = "$" .. #values
+  local operator = direction == "asc" and ">" or "<"
+  return "(sort_at, uri) " .. operator .. " (" .. timestamp .. ", " .. uri .. ")"
+end
+
+-- keyset_cursor_encode for the last row of a plain page. Fails as
+-- "<failure>: next-page cursor fields unavailable" when the row lacks its
+-- sort_timestamp or uri.
+local function next_page_cursor(direction, last, failure)
+  if not last or type(last.sort_timestamp) ~= "string" or type(last.uri) ~= "string" then
+    error(failure .. ": next-page cursor fields unavailable", 0)
+  end
+  return keyset_cursor_encode(direction, last)
+end
+
+-- decode_record_cursor, or for ranked pages a version 2 cursor with its rank.
+-- A cursor from the other kind of page is rejected.
+local function decode_keyset_cursor(token, direction, ranked, record_uri)
+  if not ranked then return decode_record_cursor(token, direction, record_uri) end
+  if token == nil then return nil end
+  local ok, value = pcall(json.decode, decode_hex_cursor_token(token))
+  if not ok or type(value) ~= "table" or value.v ~= 2 or value.s ~= "relevance" or value.d ~= direction
+    or type(value.r) ~= "number" or value.r % 1 ~= 0 or value.r < 0 or value.r > 5
+    or type(value.t) ~= "string" or type(value.u) ~= "string" then
+    invalid("cursor is malformed or belongs to another sortBy or sortDirection")
+  end
+  local keys = { v = true, s = true, d = true, r = true, t = true, u = true }
+  for key in pairs(value) do
+    if not keys[key] then invalid("cursor is malformed") end
+  end
+  local valid_uri
+  if type(record_uri) == "function" then
+    valid_uri = record_uri(value.u)
+  else
+    local valid, collection = valid_record_uri(value.u)
+    valid_uri = valid and collection == record_uri
+  end
+  if not valid_datetime(value.t) or not valid_uri then invalid("cursor is malformed") end
+  return value
+end
 -- luacheck: pop
 
 local function parse_sort_direction(params)
@@ -280,38 +381,32 @@ local function activity_projection_identity_did(identifier)
   return nil
 end
 
-local function activity_projection_identity_key(uri, cid)
-  return uri .. "\0" .. cid
-end
-
-local function activity_projection_load_contributor_information(references)
-  local rows_by_version = {}
-  for first = 1, #references, 500 do
-    local values, predicates = { ACTIVITY_PROJECTION_CONTRIBUTOR_INFORMATION }, {}
-    local last = math.min(first + 499, #references)
+-- Match contributor-information strong references by AT-URI while preserving
+-- contributorIdentity.cid on each projected contributor.
+local function activity_projection_load_contributor_information(uris)
+  local rows_by_uri = {}
+  for first = 1, #uris, 500 do
+    local values, placeholders = {}, {}
+    local last = math.min(first + 499, #uris)
     for index = first, last do
-      local reference = references[index]
-      values[#values + 1] = reference.uri
-      local uri_parameter = "$" .. #values
-      values[#values + 1] = reference.cid
-      local cid_parameter = "$" .. #values
-      predicates[#predicates + 1] = "(uri = " .. uri_parameter .. " AND cid = " .. cid_parameter .. ")"
+      values[#values + 1] = uris[index]
+      placeholders[#placeholders + 1] = "$" .. #values
     end
     local rows = activity_projection_query(
       "SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record " ..
-        "FROM " .. visible_records() .. " WHERE collection = $1 AND (" .. table.concat(predicates, " OR ") .. ")",
+        "FROM " .. visible_records() .. " WHERE collection = " .. collection_literal(ACTIVITY_PROJECTION_CONTRIBUTOR_INFORMATION) .. " AND uri IN (" .. table.concat(placeholders, ", ") .. ")",
       values)
     for _, row in ipairs(rows) do
-      rows_by_version[activity_projection_identity_key(row.uri, row.cid)] = row
+      rows_by_uri[row.uri] = row
     end
   end
-  return rows_by_version
+  return rows_by_uri
 end
 
 local function activity_projection_load_actor_records(collection, dids)
   local by_did = {}
   for first = 1, #dids, 500 do
-    local values, placeholders = { collection }, {}
+    local values, placeholders = {}, {}
     local last = math.min(first + 499, #dids)
     for index = first, last do
       values[#values + 1] = dids[index]
@@ -319,7 +414,7 @@ local function activity_projection_load_actor_records(collection, dids)
     end
     local rows = activity_projection_query(
       "SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record " ..
-        "FROM " .. visible_records() .. " WHERE collection = $1 AND rkey = 'self' AND did IN (" .. table.concat(placeholders, ", ") .. ")",
+        "FROM " .. visible_records() .. " WHERE collection = " .. collection_literal(collection) .. " AND rkey = 'self' AND did IN (" .. table.concat(placeholders, ", ") .. ")",
       values)
     for _, row in ipairs(rows) do by_did[row.did] = row end
   end
@@ -346,7 +441,7 @@ local function activity_projection_view(row)
 end
 
 local function activity_projection_hydrate_views(views)
-  local references, seen_references = {}, {}
+  local information_uris, seen_information_uris = {}, {}
   local author_dids, seen_authors = {}, {}
   local profile_dids, seen_profiles = {}, {}
   local projected_contributors, contributor_resolutions = {}, {}
@@ -371,12 +466,8 @@ local function activity_projection_hydrate_views(views)
           local identity = source.contributorIdentity
           local resolution = { projection = projection }
           if type(identity) == "table" and type(identity.uri) == "string" and type(identity.cid) == "string" then
-            local key = activity_projection_identity_key(identity.uri, identity.cid)
-            resolution.information_key = key
-            if not seen_references[key] then
-              seen_references[key] = true
-              references[#references + 1] = { uri = identity.uri, cid = identity.cid }
-            end
+            resolution.information_uri = identity.uri
+            activity_projection_add_unique(information_uris, seen_information_uris, identity.uri)
           elseif type(identity) == "table" then
             resolution.identifier = identity.identity
           end
@@ -387,12 +478,12 @@ local function activity_projection_hydrate_views(views)
     end
   end
 
-  local contributor_information = activity_projection_load_contributor_information(references)
+  local contributor_information = activity_projection_load_contributor_information(information_uris)
   for _, resolution in ipairs(contributor_resolutions) do
     local projection = resolution.projection
     local identifier = resolution.identifier
-    if resolution.information_key then
-      local row = contributor_information[resolution.information_key]
+    if resolution.information_uri then
+      local row = contributor_information[resolution.information_uri]
       if row then
         local information = activity_projection_record_view(row, true)
         projection.contributorInformation = information
@@ -470,10 +561,6 @@ local function collection_projection_query(sql, values)
   return result
 end
 
-local function collection_projection_ref_key(uri, cid)
-  return uri .. "\0" .. cid
-end
-
 local function collection_projection_add_unique(values, seen, value)
   if not seen[value] then
     seen[value] = true
@@ -483,42 +570,39 @@ end
 
 local function collection_projection_load_actor_records(collection, dids)
   if #dids == 0 then return {} end
-  local values, placeholders = { collection }, {}
+  local values, placeholders = {}, {}
   for _, did in ipairs(dids) do
     values[#values + 1] = did
     placeholders[#placeholders + 1] = "$" .. #values
   end
   local rows = collection_projection_query(
     "SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record " ..
-      "FROM " .. visible_records() .. " WHERE collection = $1 AND rkey = 'self' AND did IN (" .. table.concat(placeholders, ", ") .. ")",
+      "FROM " .. visible_records() .. " WHERE collection = " .. collection_literal(collection) .. " AND rkey = 'self' AND did IN (" .. table.concat(placeholders, ", ") .. ")",
     values)
   local by_did = {}
   for _, row in ipairs(rows) do by_did[row.did] = row end
   return by_did
 end
 
-local function collection_projection_load_exact_refs(collection, references)
-  local rows_by_version = {}
-  for first = 1, #references, 300 do
-    local values, predicates = { collection }, {}
-    local last = math.min(first + 299, #references)
+-- Match location and tag references by AT-URI while preserving each reference's pinned CID.
+local function collection_projection_load_by_uri(collection, uris)
+  local rows_by_uri = {}
+  for first = 1, #uris, 300 do
+    local values, placeholders = {}, {}
+    local last = math.min(first + 299, #uris)
     for index = first, last do
-      local reference = references[index]
-      values[#values + 1] = reference.uri
-      local uri_parameter = "$" .. #values
-      values[#values + 1] = reference.cid
-      local cid_parameter = "$" .. #values
-      predicates[#predicates + 1] = "(uri = " .. uri_parameter .. " AND cid = " .. cid_parameter .. ")"
+      values[#values + 1] = uris[index]
+      placeholders[#placeholders + 1] = "$" .. #values
     end
     local rows = collection_projection_query(
       "SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record " ..
-        "FROM " .. visible_records() .. " WHERE collection = $1 AND (" .. table.concat(predicates, " OR ") .. ")",
+        "FROM " .. visible_records() .. " WHERE collection = " .. collection_literal(collection) .. " AND uri IN (" .. table.concat(placeholders, ", ") .. ")",
       values)
     for _, row in ipairs(rows) do
-      rows_by_version[collection_projection_ref_key(row.uri, row.cid)] = row
+      rows_by_uri[row.uri] = row
     end
   end
-  return rows_by_version
+  return rows_by_uri
 end
 
 local function collection_projection_reference(value, field, expected_collection, omit_invalid)
@@ -554,18 +638,14 @@ local function collection_projection_hydrate(views, omit_invalid)
   if #views == 0 then return end
 
   local author_dids, seen_authors = {}, {}
-  local location_refs, seen_locations = {}, {}
-  local tag_refs, seen_tags = {}, {}
+  local location_uris, seen_locations = {}, {}
+  local tag_uris, seen_tags = {}, {}
   for _, view in ipairs(views) do
     collection_projection_add_unique(author_dids, seen_authors, view.did)
     if view.record.location ~= nil then
       local reference = collection_projection_reference(view.record.location, "location", COLLECTION_PROJECTION_LOCATION, omit_invalid)
       if reference and reference.matches_collection then
-        local key = collection_projection_ref_key(reference.uri, reference.cid)
-        if not seen_locations[key] then
-          seen_locations[key] = true
-          location_refs[#location_refs + 1] = reference
-        end
+        collection_projection_add_unique(location_uris, seen_locations, reference.uri)
       end
     end
     if view.record.tags ~= nil then
@@ -575,12 +655,7 @@ local function collection_projection_hydrate(views, omit_invalid)
       for _, source in ipairs(view.record.tags) do
         local reference = collection_projection_reference(source, "tag", COLLECTION_PROJECTION_TAG, omit_invalid)
         if reference and reference.matches_collection then
-          local key = collection_projection_ref_key(reference.uri, reference.cid)
-          if not seen_tags[key] then
-            seen_tags[key] = true
-            reference.key = key
-            tag_refs[#tag_refs + 1] = reference
-          end
+          collection_projection_add_unique(tag_uris, seen_tags, reference.uri)
         end
       end
     end
@@ -588,8 +663,8 @@ local function collection_projection_hydrate(views, omit_invalid)
 
   local profiles = collection_projection_load_actor_records(COLLECTION_PROJECTION_PROFILE, author_dids)
   local organizations = collection_projection_load_actor_records(COLLECTION_PROJECTION_ORGANIZATION, author_dids)
-  local locations = collection_projection_load_exact_refs(COLLECTION_PROJECTION_LOCATION, location_refs)
-  local tags = collection_projection_load_exact_refs(COLLECTION_PROJECTION_TAG, tag_refs)
+  local locations = collection_projection_load_by_uri(COLLECTION_PROJECTION_LOCATION, location_uris)
+  local tags = collection_projection_load_by_uri(COLLECTION_PROJECTION_TAG, tag_uris)
 
   for _, view in ipairs(views) do
     view.author.profile = profiles[view.did] and record_view(profiles[view.did]) or COLLECTION_PROJECTION_NULL
@@ -598,8 +673,7 @@ local function collection_projection_hydrate(views, omit_invalid)
     local source_location = view.record.location ~= nil and
       collection_projection_reference(view.record.location, "location", COLLECTION_PROJECTION_LOCATION, omit_invalid) or nil
     if source_location ~= nil then
-      local key = collection_projection_ref_key(source_location.uri, source_location.cid)
-      local row = locations[key]
+      local row = locations[source_location.uri]
       view.location = {
         uri = source_location.uri,
         cid = source_location.cid,
@@ -613,7 +687,7 @@ local function collection_projection_hydrate(views, omit_invalid)
       for _, source in ipairs(source_tags) do
         local reference = collection_projection_reference(source, "tag", COLLECTION_PROJECTION_TAG, omit_invalid)
         if reference then
-          local row = tags[collection_projection_ref_key(reference.uri, reference.cid)]
+          local row = tags[reference.uri]
           projected_tags[#projected_tags + 1] = {
             uri = reference.uri,
             cid = reference.cid,
@@ -643,14 +717,14 @@ end
 
 local function feature_projection_load_actor_records(collection, dids)
   if #dids == 0 then return {} end
-  local values, placeholders = { collection }, {}
+  local values, placeholders = {}, {}
   for _, did in ipairs(dids) do
     values[#values + 1] = did
     placeholders[#placeholders + 1] = "$" .. #values
   end
   local rows = feature_projection_query(
     "SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record " ..
-      "FROM " .. visible_records() .. " WHERE collection = $1 AND rkey = 'self' AND did IN (" .. table.concat(placeholders, ", ") .. ")",
+      "FROM " .. visible_records() .. " WHERE collection = " .. collection_literal(collection) .. " AND rkey = 'self' AND did IN (" .. table.concat(placeholders, ", ") .. ")",
     values)
   local by_did = {}
   for _, row in ipairs(rows) do by_did[row.did] = row end
@@ -722,43 +796,31 @@ local function created_at_sort(alias)
 end
 
 local function entity_follow_query_page(mode, identity, limit, cursor, direction, include_total, subject_filter)
-  local filters, values = { "collection = $1" }, { ENTITY_FOLLOW, identity }
+  local filters, values = { "collection = " .. collection_literal(ENTITY_FOLLOW) }, { identity }
   if mode == "followers" then
     include_total = true
-    filters[#filters + 1] = "record::jsonb->'subject'->>'uri' = $2"
+    filters[#filters + 1] = "record::jsonb->'subject'->>'uri' = $1"
   else
-    filters[#filters + 1] = "did = $2"
+    filters[#filters + 1] = "did = $1"
   end
 
   local subject_uri = "record::jsonb->'subject'->>'uri'"
-  local source = visible_records()
-  local record, subject_column, eligibility = "record::text", "", ""
+  local source = parsed_records(visible_records(), table.concat(filters, " AND "), "candidates")
+  local subject_column, eligibility = "", ""
   if subject_filter then
-    -- Parse each actor-scoped record once for ranking and subject validation.
-    -- Keep the original text for the response and filter only representatives.
-    source = "(SELECT uri, did, cid, indexed_at, created_at, record AS raw_record, record::jsonb AS record FROM " ..
-      source .. " WHERE " .. table.concat(filters, " AND ") .. " OFFSET 0) AS candidates"
-    filters = { "TRUE" }
-    record = "raw_record"
+    -- Filter only representatives on their parsed subject.
     subject_column = subject_uri .. " AS subject_uri, "
     eligibility = " AND " .. subject_filter(values)
   end
-  local cursor_filter = ""
-  if cursor then
-    values[#values + 1] = cursor.t
-    local timestamp = "$" .. #values .. "::timestamptz"
-    values[#values + 1] = cursor.u
-    local uri = "$" .. #values
-    local operator = direction == "asc" and ">" or "<"
-    cursor_filter = " WHERE (sort_at, uri) " .. operator .. " (" .. timestamp .. ", " .. uri .. ")"
-  end
+  local after = keyset_after_sql(values, cursor, direction)
+  local cursor_filter = after and " WHERE " .. after or ""
 
   values[#values + 1] = limit + 1
   local ordering = direction == "asc" and "ASC" or "DESC"
-  local ranked_follows = "ranked_follows AS (SELECT uri, did, cid, indexed_at::text AS indexed_at, " .. record ..
-    " AS record, " .. subject_column .. "sorted.sort_at, ROW_NUMBER() OVER (PARTITION BY did, " .. subject_uri ..
+  local ranked_follows = "ranked_follows AS (SELECT uri, did, cid, indexed_at::text AS indexed_at, raw_record AS record, " ..
+    subject_column .. "sorted.sort_at, ROW_NUMBER() OVER (PARTITION BY did, " .. subject_uri ..
     " ORDER BY sorted.sort_at ASC, uri ASC) AS relationship_rank FROM " .. source ..
-    " CROSS JOIN LATERAL (SELECT " .. created_at_sort() .. " AS sort_at) sorted WHERE " .. table.concat(filters, " AND ") .. ")"
+    " CROSS JOIN LATERAL (SELECT " .. created_at_sort() .. " AS sort_at) sorted)"
   local representatives = "representatives AS (SELECT uri, did, cid, indexed_at, record, sort_at FROM ranked_follows WHERE relationship_rank = 1" .. eligibility .. ")"
   local page = "page AS (SELECT uri, did, cid, indexed_at, record, sort_at FROM representatives" .. cursor_filter .. " ORDER BY sort_at " .. ordering .. ", uri " .. ordering .. " LIMIT $" .. #values .. ")"
   local sql
@@ -772,23 +834,13 @@ local function entity_follow_query_page(mode, identity, limit, cursor, direction
   local rows = entity_follow_query(sql, values)
   local total_count
   if include_total then
-    total_count = rows[1] and tonumber(rows[1].total_count)
-    if not total_count or total_count < 0 or total_count > 9007199254740991 or total_count % 1 ~= 0 then
-      error("EntityFollowQueryFailed: entity-follow count unavailable", 0)
-    end
-    if rows[1].uri == nil then rows = {} end
+    rows, total_count = counted_page_rows(rows, "EntityFollowQueryFailed: entity-follow count unavailable")
   end
   local more = #rows > limit
   if more then rows[#rows] = nil end
 
   local next_cursor
-  if more then
-    local last = rows[#rows]
-    if not last or type(last.sort_timestamp) ~= "string" or type(last.uri) ~= "string" then
-      error("EntityFollowQueryFailed: next-page cursor fields unavailable", 0)
-    end
-    next_cursor = cursor_encode({ v = 1, d = direction, t = last.sort_timestamp, u = last.uri })
-  end
+  if more then next_cursor = next_page_cursor(direction, rows[#rows], "EntityFollowQueryFailed") end
   return rows, next_cursor, total_count
 end
 
@@ -798,13 +850,13 @@ local ENTITY_FOLLOW_FEATURE = "org.hypercerts.entity.feature"
 
 local function entity_follow_target_rows(collection, uris)
   if #uris == 0 then return {} end
-  local values, placeholders = { collection }, {}
+  local values, placeholders = {}, {}
   for _, uri in ipairs(uris) do
     values[#values + 1] = uri
     placeholders[#placeholders + 1] = "$" .. #values
   end
   return entity_follow_query(
-    "SELECT DISTINCT ON (uri) uri, did, cid, indexed_at::text AS indexed_at, record::text AS record FROM " .. visible_records() .. " WHERE collection = $1 AND uri IN (" .. table.concat(placeholders, ", ") .. ") ORDER BY uri, COALESCE(indexed_at::timestamptz, created_at::timestamptz) DESC, cid DESC",
+    "SELECT DISTINCT ON (uri) uri, did, cid, indexed_at::text AS indexed_at, record::text AS record FROM " .. visible_records() .. " WHERE collection = " .. collection_literal(collection) .. " AND uri IN (" .. table.concat(placeholders, ", ") .. ") ORDER BY uri, COALESCE(indexed_at::timestamptz, created_at::timestamptz) DESC, cid DESC",
     values)
 end
 
@@ -853,7 +905,8 @@ local function entity_follow_resolve_entities(rows, subjects_by_row)
     views_by_uri[row.uri] = view
     collection_views[#collection_views + 1] = view
   end
-  collection_projection_hydrate(collection_views)
+  -- A malformed sidecar reference on one followed collection must not fail the whole page.
+  collection_projection_hydrate(collection_views, true)
   for _, view in ipairs(collection_views) do
     view["$type"] = "org.hypercerts.collection.getCollection#collectionView"
   end
@@ -888,8 +941,7 @@ local function following_subject_filter(include_total)
   return function(values)
     local where = { record_uri_predicate("subject_uri") }
     if types then
-      values[#values + 1] = ENTITY_FOLLOW_COLLECTION
-      local collection = "$" .. #values
+      local collection = collection_literal(ENTITY_FOLLOW_COLLECTION)
       where[#where + 1] = "split_part(subject_uri, '/', 4) = " .. collection
       -- One current row per URI. Check only its type, not the follow's CID.
       local kind = "(SELECT target.record::jsonb->>'type' FROM " .. visible_records("target") ..
@@ -928,13 +980,7 @@ local function list_entity_following_page(actor, limit, cursor, direction, inclu
   for index = 1, math.min(limit, #candidates) do rows[index] = candidates[index] end
 
   local next_cursor
-  if #candidates > limit then
-    local last = rows[#rows]
-    if not last or type(last.sort_timestamp) ~= "string" or type(last.uri) ~= "string" then
-      error("EntityFollowQueryFailed: next-page cursor fields unavailable", 0)
-    end
-    next_cursor = cursor_encode({ v = 1, d = direction, t = last.sort_timestamp, u = last.uri })
-  end
+  if #candidates > limit then next_cursor = next_page_cursor(direction, rows[#rows], "EntityFollowQueryFailed") end
   return rows, next_cursor, subjects_by_row, total_count
 end
 

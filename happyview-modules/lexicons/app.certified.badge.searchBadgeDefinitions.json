@@ -4,19 +4,19 @@
   "defs": {
     "main": {
       "type": "query",
-      "description": "Searches badge definitions by title or description without authentication.",
+      "description": "Searches badge definitions by title or description. Search and other filters combine with AND; values within each array filter combine with OR, and duplicate values are ignored. Authentication is not required.",
       "parameters": {
         "type": "params",
         "required": ["search"],
         "properties": {
           "search": {
             "type": "string",
-            "description": "Text matched against definition titles and descriptions."
+            "description": "Literal, case-insensitive substring of title or description; surrounding whitespace is trimmed, blank input applies no text filter, and a multi-word term matches as one phrase."
           },
           "authors": {
             "type": "array",
             "maxLength": 100,
-            "description": "DIDs of repositories that published the definitions.",
+            "description": "DIDs of the repositories that published the records, up to 100; a record matches any of them.",
             "items": { "type": "string", "format": "did" }
           },
           "badgeTypes": {
@@ -28,25 +28,41 @@
           "uris": {
             "type": "array",
             "maxLength": 100,
-            "description": "Filter by exact app.certified.badge.definition AT-URI. Repeat for multiple records; results follow list sort order, not input order.",
+            "description": "Select these app.certified.badge.definition records by AT-URI with a DID authority, up to 100. Matching uses the URI, not a CID version. Results follow the list's sort order, not input order.",
             "items": { "type": "string", "format": "at-uri" }
           },
           "sortDirection": {
             "type": "string",
             "enum": ["asc", "desc"],
             "default": "desc",
-            "description": "Sort direction for (createdAt, uri)."
+            "description": "Order of createdAt, then URI, and with sortBy=relevance of ties within a rank; defaults to desc. createdAt is the record's valid zoned createdAt, otherwise indexedAt, falling back to row creation time."
           },
           "limit": {
             "type": "integer",
             "minimum": 1,
             "maximum": 100,
             "default": 25,
-            "description": "Maximum definitions returned."
+            "description": "Maximum badge definitions per page; defaults to 25."
+          },
+          "includeTotal": {
+            "type": "boolean",
+            "default": false,
+            "description": "When true, include totalCount: the exact number of visible records matching the search and all filters, before cursor and limit, also on an empty page. Omit or set to false to skip counting. A total reads every match, so a broad term, or one without three consecutive letters or digits, costs more."
+          },
+          "includeAwardCount": {
+            "type": "boolean",
+            "default": false,
+            "description": "When true, set awardCount on each returned badge definition."
+          },
+          "sortBy": {
+            "type": "string",
+            "enum": ["createdAt", "relevance"],
+            "default": "createdAt",
+            "description": "createdAt orders by creation time, then AT-URI, following sortDirection. relevance puts the best matches first: name equal to the search term, then name starting with it, then a word in the name starting with it, then the name containing it, then a match elsewhere (such as the description). Ties keep the createdAt order, so a blank search term returns the createdAt order. Cursors are bound to sortBy."
           },
           "cursor": {
-            "type": "string",
-            "description": "Opaque cursor from the previous page."
+            "type": "string", "maxLength": 8192,
+            "description": "Opaque next-page cursor bound to sortBy and sortDirection; keep all other query parameters unchanged between pages."
           }
         }
       },
@@ -69,7 +85,12 @@
         },
         "cursor": {
           "type": "string",
-          "description": "Opaque cursor for the next page; omitted when pagination is complete."
+          "description": "Next-page cursor; omitted when pagination is complete."
+        },
+        "totalCount": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Exact number of visible records matching the search and all filters before pagination. Present only when includeTotal is true, even on an empty page."
         }
       }
     },
@@ -84,7 +105,12 @@
         "indexedAt": { "type": "string", "format": "datetime" },
         "did": { "type": "string", "format": "did" },
         "author": { "type": "ref", "ref": "org.hypercerts.api.defs#actorView" },
-        "record": { "type": "ref", "ref": "app.certified.badge.definition" }
+        "record": { "type": "ref", "ref": "app.certified.badge.definition" },
+        "awardCount": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Awards of this definition a client sees as held: what listBadgeAwards returns for the definition's URI with responses accepted and unanswered, and with the definition's allowedIssuers as authors when it lists any. Counts awards, not distinct recipients. Present only when the request sets includeAwardCount."
+        }
       }
     }
   }

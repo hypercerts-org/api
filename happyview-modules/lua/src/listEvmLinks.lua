@@ -39,7 +39,7 @@ local function add_filter(where, values, expression, items)
 end
 
 local function list_evm_links(actors, addresses, limit, cursor, direction)
-  local where, values = { "link.collection = $1" }, { EVMLINK }
+  local where, values = { "link.collection = " .. collection_literal(EVMLINK) }, {}
   local uris = record_uri_values(params, EVMLINK)
   if uris then add_in(where, values, "link.uri", uris) end
   add_filter(where, values, "link.did", actors)

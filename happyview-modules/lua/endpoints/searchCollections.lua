@@ -21,6 +21,31 @@ local function visible_records(alias, joiner)
   return "(SELECT r.* FROM happyview_records AS r WHERE NOT EXISTS (SELECT 1 FROM hc_validation.invalid_records AS i WHERE i.uri = r.uri AND i.cid = r.cid AND i.collection = r.collection)) AS " .. name
 end
 
+-- HappyView stores records as text, so every record::jsonb is a separate parse.
+-- This wraps `source` rows matching `filters` in a subquery that parses each
+-- record once: `record` is the jsonb document, `raw_record` the stored text for
+-- responses (jsonb::text would reformat it). OFFSET 0 keeps PostgreSQL from
+-- inlining the cast into every expression that reads `record`. Keep the filters
+-- inside, on the stored row, so index conditions still apply; read sort keys,
+-- ranks and later conditions from `alias.record`.
+local function parsed_records(source, filters, alias)
+  return "(SELECT uri, did, cid, collection, indexed_at, created_at, record AS raw_record, record::jsonb AS record FROM " ..
+    source .. " WHERE " .. filters .. " OFFSET 0) AS " .. alias
+end
+
+-- A handler's fixed collection name as an SQL string literal. PostgreSQL can
+-- only use a partial index (`WHERE collection = '...'`) when the query shows
+-- the name: behind a bound parameter, a reused generic plan cannot prove the
+-- index applies and silently skips it. Pass only constants from handler code,
+-- never request input, which stays bound. The name may contain only NSID
+-- characters, so it can never end the quoted literal.
+local function collection_literal(collection)
+  if type(collection) ~= "string" or not collection:match("^%a[%w%.%-]*$") then
+    error("collection_literal: not a fixed collection name", 0)
+  end
+  return "'" .. collection .. "'"
+end
+
 local function valid_did(value)
   if type(value) ~= "string" or #value > 2048 then return false end
   local method, specific = value:match("^did:([a-z]+):(.+)$")
@@ -92,10 +117,6 @@ local function collection_projection_query(sql, values)
   return result
 end
 
-local function collection_projection_ref_key(uri, cid)
-  return uri .. "\0" .. cid
-end
-
 local function collection_projection_add_unique(values, seen, value)
   if not seen[value] then
     seen[value] = true
@@ -105,42 +126,39 @@ end
 
 local function collection_projection_load_actor_records(collection, dids)
   if #dids == 0 then return {} end
-  local values, placeholders = { collection }, {}
+  local values, placeholders = {}, {}
   for _, did in ipairs(dids) do
     values[#values + 1] = did
     placeholders[#placeholders + 1] = "$" .. #values
   end
   local rows = collection_projection_query(
     "SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record " ..
-      "FROM " .. visible_records() .. " WHERE collection = $1 AND rkey = 'self' AND did IN (" .. table.concat(placeholders, ", ") .. ")",
+      "FROM " .. visible_records() .. " WHERE collection = " .. collection_literal(collection) .. " AND rkey = 'self' AND did IN (" .. table.concat(placeholders, ", ") .. ")",
     values)
   local by_did = {}
   for _, row in ipairs(rows) do by_did[row.did] = row end
   return by_did
 end
 
-local function collection_projection_load_exact_refs(collection, references)
-  local rows_by_version = {}
-  for first = 1, #references, 300 do
-    local values, predicates = { collection }, {}
-    local last = math.min(first + 299, #references)
+-- Match location and tag references by AT-URI while preserving each reference's pinned CID.
+local function collection_projection_load_by_uri(collection, uris)
+  local rows_by_uri = {}
+  for first = 1, #uris, 300 do
+    local values, placeholders = {}, {}
+    local last = math.min(first + 299, #uris)
     for index = first, last do
-      local reference = references[index]
-      values[#values + 1] = reference.uri
-      local uri_parameter = "$" .. #values
-      values[#values + 1] = reference.cid
-      local cid_parameter = "$" .. #values
-      predicates[#predicates + 1] = "(uri = " .. uri_parameter .. " AND cid = " .. cid_parameter .. ")"
+      values[#values + 1] = uris[index]
+      placeholders[#placeholders + 1] = "$" .. #values
     end
     local rows = collection_projection_query(
       "SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record " ..
-        "FROM " .. visible_records() .. " WHERE collection = $1 AND (" .. table.concat(predicates, " OR ") .. ")",
+        "FROM " .. visible_records() .. " WHERE collection = " .. collection_literal(collection) .. " AND uri IN (" .. table.concat(placeholders, ", ") .. ")",
       values)
     for _, row in ipairs(rows) do
-      rows_by_version[collection_projection_ref_key(row.uri, row.cid)] = row
+      rows_by_uri[row.uri] = row
     end
   end
-  return rows_by_version
+  return rows_by_uri
 end
 
 local function collection_projection_reference(value, field, expected_collection, omit_invalid)
@@ -176,18 +194,14 @@ local function collection_projection_hydrate(views, omit_invalid)
   if #views == 0 then return end
 
   local author_dids, seen_authors = {}, {}
-  local location_refs, seen_locations = {}, {}
-  local tag_refs, seen_tags = {}, {}
+  local location_uris, seen_locations = {}, {}
+  local tag_uris, seen_tags = {}, {}
   for _, view in ipairs(views) do
     collection_projection_add_unique(author_dids, seen_authors, view.did)
     if view.record.location ~= nil then
       local reference = collection_projection_reference(view.record.location, "location", COLLECTION_PROJECTION_LOCATION, omit_invalid)
       if reference and reference.matches_collection then
-        local key = collection_projection_ref_key(reference.uri, reference.cid)
-        if not seen_locations[key] then
-          seen_locations[key] = true
-          location_refs[#location_refs + 1] = reference
-        end
+        collection_projection_add_unique(location_uris, seen_locations, reference.uri)
       end
     end
     if view.record.tags ~= nil then
@@ -197,12 +211,7 @@ local function collection_projection_hydrate(views, omit_invalid)
       for _, source in ipairs(view.record.tags) do
         local reference = collection_projection_reference(source, "tag", COLLECTION_PROJECTION_TAG, omit_invalid)
         if reference and reference.matches_collection then
-          local key = collection_projection_ref_key(reference.uri, reference.cid)
-          if not seen_tags[key] then
-            seen_tags[key] = true
-            reference.key = key
-            tag_refs[#tag_refs + 1] = reference
-          end
+          collection_projection_add_unique(tag_uris, seen_tags, reference.uri)
         end
       end
     end
@@ -210,8 +219,8 @@ local function collection_projection_hydrate(views, omit_invalid)
 
   local profiles = collection_projection_load_actor_records(COLLECTION_PROJECTION_PROFILE, author_dids)
   local organizations = collection_projection_load_actor_records(COLLECTION_PROJECTION_ORGANIZATION, author_dids)
-  local locations = collection_projection_load_exact_refs(COLLECTION_PROJECTION_LOCATION, location_refs)
-  local tags = collection_projection_load_exact_refs(COLLECTION_PROJECTION_TAG, tag_refs)
+  local locations = collection_projection_load_by_uri(COLLECTION_PROJECTION_LOCATION, location_uris)
+  local tags = collection_projection_load_by_uri(COLLECTION_PROJECTION_TAG, tag_uris)
 
   for _, view in ipairs(views) do
     view.author.profile = profiles[view.did] and record_view(profiles[view.did]) or COLLECTION_PROJECTION_NULL
@@ -220,8 +229,7 @@ local function collection_projection_hydrate(views, omit_invalid)
     local source_location = view.record.location ~= nil and
       collection_projection_reference(view.record.location, "location", COLLECTION_PROJECTION_LOCATION, omit_invalid) or nil
     if source_location ~= nil then
-      local key = collection_projection_ref_key(source_location.uri, source_location.cid)
-      local row = locations[key]
+      local row = locations[source_location.uri]
       view.location = {
         uri = source_location.uri,
         cid = source_location.cid,
@@ -235,7 +243,7 @@ local function collection_projection_hydrate(views, omit_invalid)
       for _, source in ipairs(source_tags) do
         local reference = collection_projection_reference(source, "tag", COLLECTION_PROJECTION_TAG, omit_invalid)
         if reference then
-          local row = tags[collection_projection_ref_key(reference.uri, reference.cid)]
+          local row = tags[reference.uri]
           projected_tags[#projected_tags + 1] = {
             uri = reference.uri,
             cid = reference.cid,
@@ -328,15 +336,6 @@ local function scalar(params, key)
   end
   return tostring(value)
 end
-
--- luacheck: push ignore 211
--- Like scalar(), but a boolean comes back as "true" or "false": HappyView can hand
--- boolean-typed query parameters to Lua as booleans rather than strings.
-local function scalar_or_boolean(values, key)
-  if type(values[key]) == "boolean" then return tostring(values[key]) end
-  return scalar(values, key)
-end
--- luacheck: pop
 
 -- Reads a repeated query parameter (?key=a&key=b) as a list of strings, or nil when absent.
 -- A single value counts as a list of one. Rejects non-string entries, keyed or sparse
@@ -437,6 +436,66 @@ local function decode_record_cursor(token, direction, record_uri, valid_t)
     return valid and collection == record_uri
   end)
 end
+
+-- The next-page cursor after `row`. Pages ranked by relevance (see
+-- rankedKeyset.lua) use version 2, which also carries the row's rank.
+local function keyset_cursor_encode(direction, row, ranked, signature)
+  if not ranked then
+    return cursor_encode({ v = 1, d = direction, t = row.sort_timestamp, u = row.uri, f = signature })
+  end
+  return cursor_encode({
+    v = 2, s = "relevance", d = direction, r = tonumber(row.search_rank), t = row.sort_timestamp, u = row.uri,
+  })
+end
+
+-- The keyset condition that continues a page after cursor {t, u}: later rows for
+-- asc, earlier ones for desc, comparing the query's sort_at and uri columns.
+-- Binds t and u to values; nil without a cursor.
+local function keyset_after_sql(values, cursor, direction)
+  if not cursor then return nil end
+  values[#values + 1] = cursor.t
+  local timestamp = "$" .. #values .. "::timestamptz"
+  values[#values + 1] = cursor.u
+  local uri = "$" .. #values
+  local operator = direction == "asc" and ">" or "<"
+  return "(sort_at, uri) " .. operator .. " (" .. timestamp .. ", " .. uri .. ")"
+end
+
+-- keyset_cursor_encode for the last row of a plain page. Fails as
+-- "<failure>: next-page cursor fields unavailable" when the row lacks its
+-- sort_timestamp or uri.
+local function next_page_cursor(direction, last, failure)
+  if not last or type(last.sort_timestamp) ~= "string" or type(last.uri) ~= "string" then
+    error(failure .. ": next-page cursor fields unavailable", 0)
+  end
+  return keyset_cursor_encode(direction, last)
+end
+
+-- decode_record_cursor, or for ranked pages a version 2 cursor with its rank.
+-- A cursor from the other kind of page is rejected.
+local function decode_keyset_cursor(token, direction, ranked, record_uri)
+  if not ranked then return decode_record_cursor(token, direction, record_uri) end
+  if token == nil then return nil end
+  local ok, value = pcall(json.decode, decode_hex_cursor_token(token))
+  if not ok or type(value) ~= "table" or value.v ~= 2 or value.s ~= "relevance" or value.d ~= direction
+    or type(value.r) ~= "number" or value.r % 1 ~= 0 or value.r < 0 or value.r > 5
+    or type(value.t) ~= "string" or type(value.u) ~= "string" then
+    invalid("cursor is malformed or belongs to another sortBy or sortDirection")
+  end
+  local keys = { v = true, s = true, d = true, r = true, t = true, u = true }
+  for key in pairs(value) do
+    if not keys[key] then invalid("cursor is malformed") end
+  end
+  local valid_uri
+  if type(record_uri) == "function" then
+    valid_uri = record_uri(value.u)
+  else
+    local valid, collection = valid_record_uri(value.u)
+    valid_uri = valid and collection == record_uri
+  end
+  if not valid_datetime(value.t) or not valid_uri then invalid("cursor is malformed") end
+  return value
+end
 -- luacheck: pop
 
 local function parse_sort_direction(params)
@@ -464,47 +523,345 @@ local function add_in(where, binds, column, items)
   where[#where + 1] = column .. " IN (" .. table.concat(bind_values(binds, items), ", ") .. ")"
 end
 
-local function parse_include_total(values)
-  local value = values.includeTotal
-  if value == nil then return false end
+-- jsonb_build_object calls nesting `value` under the fixed keys in `path`:
+-- { "a", "b" } gives jsonb_build_object('a', jsonb_build_object('b', value)).
+-- Keys come from handler code, never request input; each must be a plain name.
+local function jsonb_object_at(path, value)
+  local object = value
+  for index = #path, 1, -1 do
+    local key = path[index]
+    if type(key) ~= "string" or not key:match("^%a%w*$") then
+      error("jsonb_object_at: not a fixed key", 0)
+    end
+    object = "jsonb_build_object('" .. key .. "', " .. object .. ")"
+  end
+  return object
+end
+
+-- "FROM unnest(ARRAY[$n::text, ...]) AS wanted(value)", binding each item.
+-- An ARRAY constructor, unlike a function call, takes any number of values.
+local function wanted_values_from(binds, items)
+  local values = {}
+  for _, placeholder in ipairs(bind_values(binds, items)) do values[#values + 1] = placeholder .. "::text" end
+  return "FROM unnest(ARRAY[" .. table.concat(values, ", ") .. "]) AS wanted(value)"
+end
+
+-- Adds a match for "some element of the jsonb array `array` has one of `items`
+-- (strings) at `path`" to where, binding each item: one containment
+-- (`array @> '[{path: item}]'`) per item, any of which may hold. A partial
+-- jsonb_path_ops GIN index on the array expression serves it. A value that is
+-- not an array, or an element without a string at `path`, never matches, and a
+-- record matching several items is still one row. An empty list matches nothing.
+-- The containments are built once, in an uncommon shape for a reason: written
+-- as `@> ANY (ARRAY(SELECT ...))`, `array` is parsed once per row and the
+-- planner estimates any number of items like a few. Joined with OR, each
+-- containment parses the record again, and 100 of them look like most of the
+-- collection, so plans read the whole collection 100 times over.
+local function add_array_contains_any(where, binds, array, path, items)
+  if #items == 0 then
+    where[#where + 1] = "FALSE"
+    return
+  end
+  where[#where + 1] = array .. " @> ANY (ARRAY(SELECT jsonb_build_array(" ..
+    jsonb_object_at(path, "wanted.value") .. ") " .. wanted_values_from(binds, items) .. "))"
+end
+
+-- Adds a match for "for every one of `items` (strings), some element of the
+-- jsonb array `array` has it at `path`" to where, binding each item: one
+-- containment (`array @> '[{path: item1}, {path: item2}, ...]'`) listing every
+-- item, which a partial jsonb_path_ops GIN index on the array expression serves.
+-- Shapes match as for add_array_contains_any. An empty list adds no condition:
+-- every one of no items is present. The array of items is built once per query.
+local function add_array_contains_all(where, binds, array, path, items)
+  if #items == 0 then return end
+  where[#where + 1] = array .. " @> (SELECT jsonb_agg(" ..
+    jsonb_object_at(path, "wanted.value") .. ") " .. wanted_values_from(binds, items) .. ")"
+end
+
+-- An optional true/false query flag: nil when omitted. HappyView can hand
+-- boolean-typed query parameters to Lua as booleans rather than strings.
+local function parse_optional_flag(values, key)
+  local value = values[key]
+  if value == nil then return nil end
   if type(value) == "boolean" then return value end
-  value = scalar(values, "includeTotal")
+  value = scalar(values, key)
   if value == "true" then return true end
   if value == "false" then return false end
-  invalid("includeTotal must be true or false")
+  invalid(key .. " must be true or false")
 end
+
+-- An optional true/false query flag where omitted means false.
+local function parse_query_flag(values, key)
+  return parse_optional_flag(values, key) == true
+end
+
+-- luacheck: push ignore 211
+-- A handler may bundle this file for either helper alone.
+local function parse_include_total(values)
+  return parse_query_flag(values, "includeTotal")
+end
+
+-- A counted page carries its total on every row, and a single row with a NULL
+-- uri when the page is empty. Returns the page rows and the total, failing with
+-- message unless the total is an integer from 0 through 2^53 - 1, the largest
+-- a JSON number holds exactly.
+local function counted_page_rows(rows, message)
+  local count = rows[1] and tonumber(rows[1].total_count)
+  if not count or count < 0 or count > 9007199254740991 or count % 1 ~= 0 then error(message, 0) end
+  if rows[1].uri == nil then return {}, count end
+  return rows, count
+end
+-- luacheck: pop
+
+-- Whether a trimmed search term can use a trigram index (record validator
+-- migrations 003 and 006). Without a usable trigram, LIKE can scan the entire
+-- GIN index. Be conservative: require three consecutive ASCII letters or digits.
+local function text_search_indexed(search)
+  return search:find("%w%w%w") ~= nil
+end
+
+-- The matchers below bind `search` once and return a function that builds the
+-- case-insensitive substring condition for one record: matches(alias, fields),
+-- where `fields` maps the record's jsonb expression to its searched text
+-- expressions. A field without text does not match. Both match the same records.
+
+-- An escaped, literal LIKE on `alias.record::jsonb`, the expression the trigram
+-- indexes cover.
+local function text_search_index_matcher(values, search)
+  -- Escape the escape character itself as well as both LIKE wildcards.
+  values[#values + 1] = "%" .. search:gsub("([!%%_])", "!%1") .. "%"
+  local term = "lower($" .. #values .. ")"
+  return function(alias, fields)
+    local matches = {}
+    for _, field in ipairs(fields(alias .. ".record::jsonb")) do
+      matches[#matches + 1] = "lower(" .. field .. ") LIKE " .. term .. " ESCAPE '!'"
+    end
+    return "(" .. table.concat(matches, " OR ") .. ")"
+  end
+end
+
+-- Parses the record once and uses strpos, for a record already in hand.
+local function text_search_parsed_matcher(values, search)
+  values[#values + 1] = search
+  local term = "lower($" .. #values .. ")"
+  return function(alias, fields)
+    local matches = {}
+    for _, field in ipairs(fields("parsed.doc")) do
+      matches[#matches + 1] = "strpos(lower(" .. field .. "), " .. term .. ") > 0"
+    end
+    -- HappyView stores JSON as text. OFFSET 0 prevents PostgreSQL from inlining
+    -- the cast into every field expression, so the search parses each candidate once.
+    return "EXISTS (SELECT 1 FROM (SELECT " .. alias .. ".record::jsonb AS doc OFFSET 0) AS parsed WHERE " ..
+      table.concat(matches, " OR ") .. ")"
+  end
+end
+
+-- The index matcher for terms a trigram index can serve, otherwise the parsed one.
+local function text_search_matcher(values, search)
+  if text_search_indexed(search) then return text_search_index_matcher(values, search) end
+  return text_search_parsed_matcher(values, search)
+end
+
+local RECORD_TEXT_SEARCH_ACTIVITY = "org.hypercerts.claim.activity"
+local RECORD_TEXT_SEARCH_COLLECTION = "org.hypercerts.collection"
 
 -- Activities and collections share the same inline text fields. Do not search
 -- serialized Leaflet documents, annotations or external references.
+local function record_text_search_fields(record)
+  local description = record .. "->'description'"
+  return {
+    record .. "->>'title'",
+    record .. "->>'shortDescription'",
+    "CASE WHEN " .. description .. "->>'$type' = 'org.hypercerts.defs#descriptionString' " ..
+      "THEN " .. description .. "->>'value' END",
+  }
+end
+
 local function add_record_text_search(where, values, alias, search)
   if search == nil then return end
-  -- The record validator's migration 003 builds a trigram index for this LIKE.
-  -- Without a usable trigram, LIKE can scan the entire GIN index. Be
-  -- conservative: require three consecutive ASCII letters or digits.
-  local indexed = search:find("%w%w%w") ~= nil
-  -- Escape the escape character itself as well as both LIKE wildcards.
-  values[#values + 1] = indexed and ("%" .. search:gsub("([!%%_])", "!%1") .. "%") or search
-  local term = "lower($" .. #values .. ")"
-  local record = indexed and alias .. ".record::jsonb" or "parsed.doc"
-  local description = record .. "->'description'"
-  local inline = "CASE WHEN " .. description .. "->>'$type' = 'org.hypercerts.defs#descriptionString' " ..
-    "THEN " .. description .. "->>'value' END"
-  local function matches(field)
-    if indexed then return "lower(" .. field .. ") LIKE " .. term .. " ESCAPE '!'" end
-    return "strpos(lower(" .. field .. "), " .. term .. ") > 0"
+  if text_search_indexed(search) then
+    -- Restate the trigram index's partial predicate (migration 003) so the
+    -- planner can prove the index covers this query.
+    where[#where + 1] = alias .. ".collection IN (" .. collection_literal(RECORD_TEXT_SEARCH_ACTIVITY) .. ", " ..
+      collection_literal(RECORD_TEXT_SEARCH_COLLECTION) .. ")"
   end
-  local predicate = matches(record .. "->>'title'") .. " OR " ..
-    matches(record .. "->>'shortDescription'") .. " OR " .. matches(inline)
-  if indexed then
-    -- Match the index's partial predicate even in generic plans with a bound collection.
-    where[#where + 1] = alias .. ".collection IN ('org.hypercerts.claim.activity', 'org.hypercerts.collection')"
-    where[#where + 1] = "(" .. predicate .. ")"
-    return
+  where[#where + 1] = text_search_matcher(values, search)(alias, record_text_search_fields)
+end
+
+local ORGANIZATION_RECORD_FILTER_ORGANIZATION = "app.certified.actor.organization"
+
+-- Keeps rows whose DID has (true) or lacks (false) a visible organization
+-- record; nil adds no filter. `did_column` names the row's DID column.
+local function add_organization_record_filter(where, has_organization_record, did_column)
+  if has_organization_record == nil then return end
+  local predicate = has_organization_record and "EXISTS" or "NOT EXISTS"
+  where[#where + 1] = predicate .. " (SELECT 1 FROM " .. visible_records("organization") .. " " ..
+    "WHERE organization.collection = " .. collection_literal(ORGANIZATION_RECORD_FILTER_ORGANIZATION) .. " AND organization.rkey = 'self' " ..
+    "AND organization.did = " .. did_column .. ")"
+end
+
+-- An optional rank in front of a list's (timestamp, URI) keyset: rows order by
+-- ranked.search_rank (highest first), then by the usual keyset. rank_sql is an
+-- SQL expression over the list's row, or nil for the plain keyset.
+
+-- Joins the rank as ranked.search_rank after the row and its sort timestamp.
+local function ranked_join(rank_sql)
+  if not rank_sql then return "" end
+  return " CROSS JOIN LATERAL (SELECT " .. rank_sql .. " AS search_rank) AS ranked"
+end
+
+-- Selects the rank for the next-page cursor.
+local function ranked_column(rank_sql)
+  return rank_sql and ", ranked.search_rank AS search_rank" or ""
+end
+
+-- Puts the rank ahead of the keyset in ORDER BY.
+local function ranked_order(rank_sql)
+  return rank_sql and "ranked.search_rank DESC, " or ""
+end
+
+-- Continues after the cursor's rank: lower ranks, or the same rank past the
+-- cursor's keyset. Without a ranked cursor the keyset condition is unchanged.
+local function ranked_cursor_sql(values, cursor, keyset_sql)
+  if cursor == nil or cursor.r == nil then return keyset_sql end
+  values[#values + 1] = cursor.r
+  local rank = "$" .. #values
+  return "(ranked.search_rank < " .. rank .. " OR (ranked.search_rank = " .. rank .. " AND " .. keyset_sql .. "))"
+end
+
+-- Standard record lists use the same (timestamp, URI) keyset. The caller
+-- supplies its filters, timestamp fallback and error-mapping query function.
+-- page.rank_sql, for searches sorted by relevance, puts a rank ahead of the
+-- keyset (see rankedKeyset.lua), on counted pages too.
+-- page.record_name names the records in a count error ("record" by default).
+local function record_page_rows(page)
+  local rank = page.rank_sql
+  local alias = page.alias or "candidate"
+  -- Filters read the stored row; the sort key and rank read the parsed record.
+  local candidates = parsed_records(visible_records(page.alias), table.concat(page.where, " AND "), alias)
+  local values = page.values
+  local uri = page.include_total and "uri" or alias .. ".uri"
+  local cursor_sql
+  if page.cursor then
+    local timestamp, key = #values + 1, #values + 2
+    values[timestamp], values[key] = page.cursor.t, page.cursor.u
+    local operator = page.direction == "asc" and ">" or "<"
+    cursor_sql = ranked_cursor_sql(values, page.cursor,
+      "(sorted.sort_at, " .. uri .. ") " .. operator .. " (($" .. timestamp .. ")::timestamptz, $" .. key .. ")")
   end
-  -- HappyView stores JSON as text. OFFSET 0 prevents PostgreSQL from inlining
-  -- the cast into every field expression, so the search parses each candidate once.
-  where[#where + 1] = "EXISTS (SELECT 1 FROM (SELECT " .. alias ..
-    ".record::jsonb AS doc OFFSET 0) AS parsed WHERE " .. predicate .. ")"
+  values[#values + 1] = page.limit + 1
+  local ordering = page.direction == "asc" and "ASC" or "DESC"
+  local page_order = " ORDER BY " .. ranked_order(rank) .. "sorted.sort_at " .. ordering .. ", " .. uri .. " " ..
+    ordering .. " LIMIT $" .. #values
+  local timestamp = "to_char(sorted.sort_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS sort_timestamp"
+  local sql
+  if page.include_total then
+    -- Share only keys between count and page, fetching records after LIMIT.
+    -- Bound each URI lookup even when a generic plan overestimates the page.
+    -- The left join preserves the count even past the last record.
+    local eligibility = page.count_if and ", " .. page.count_if .. " AS eligible" or ""
+    local count_filter = page.count_if and " FILTER (WHERE eligible)" or ""
+    -- A ranked page keeps each match's rank, joined as ranked.search_rank again
+    -- for the shared order and cursor conditions.
+    local rank_column = rank and ", " .. rank .. " AS search_rank" or ""
+    local page_rows = rank and "sorted.*" or "*"
+    local page_rank = rank and ", sorted.search_rank" or ""
+    sql = "WITH matching AS (SELECT uri, " .. page.sort_key .. " AS sort_at" .. rank_column .. eligibility ..
+      " FROM " .. candidates .. "), " ..
+      "total AS (SELECT COUNT(*)" .. count_filter .. " AS total_count FROM matching), " ..
+      "page AS (SELECT " .. page_rows .. " FROM matching AS sorted" .. ranked_join(rank and "sorted.search_rank") ..
+      (cursor_sql and " WHERE " .. cursor_sql or "") .. page_order .. ") " ..
+      "SELECT item.uri, item.did, item.cid, item.indexed_at::text AS indexed_at, item.record::text AS record, " ..
+      timestamp .. page_rank .. ", total.total_count FROM total LEFT JOIN (page AS sorted " ..
+      "CROSS JOIN LATERAL (SELECT uri, did, cid, indexed_at, record FROM " .. visible_records() ..
+      " WHERE uri = sorted.uri LIMIT 1) AS item) ON TRUE " ..
+      "ORDER BY " .. (rank and "sorted.search_rank DESC, " or "") .. "sorted.sort_at " .. ordering .. ", sorted.uri " ..
+      ordering
+  else
+    -- A top-N sort keeps only the page's rows, so carry the stored text along.
+    sql = "SELECT " .. uri .. ", " .. alias .. ".did, " .. alias .. ".cid, " .. alias .. ".indexed_at::text AS indexed_at, " ..
+      alias .. ".raw_record AS record, " .. timestamp .. ranked_column(rank) .. " FROM " .. candidates ..
+      " CROSS JOIN LATERAL (SELECT " .. page.sort_key .. " AS sort_at) AS sorted" ..
+      ranked_join(rank) .. (cursor_sql and " WHERE " .. cursor_sql or "") .. page_order
+  end
+  local rows = page.query(sql, values)
+  if not page.include_total then return rows end
+  return counted_page_rows(rows, page.failure .. ": " .. (page.record_name or "record") .. " count unavailable")
+end
+
+-- Only project and hydrate rows after removing the lookahead.
+local function query_record_page(page)
+  local rows, count = record_page_rows(page)
+  local next_cursor
+  if #rows > page.limit then
+    rows[#rows] = nil
+    local last = rows[#rows]
+    next_cursor = keyset_cursor_encode(page.direction, last, page.rank_sql ~= nil, page.signature)
+  end
+  return rows, next_cursor, count
+end
+
+-- The required search term of a search endpoint, trimmed, or nil when it is
+-- blank: a blank term applies no text filter.
+local function parse_search_term(values)
+  local search = scalar(values, "search")
+  if search == nil then invalid("search is required") end
+  search = search:match("^%s*(.-)%s*$")
+  if search == "" then return nil end
+  return search
+end
+
+-- sortBy for search endpoints: "createdAt" (default) or "relevance".
+local function parse_search_sort(values)
+  local value = scalar(values, "sortBy")
+  if value == nil or value == "createdAt" then return "createdAt" end
+  if value == "relevance" then return "relevance" end
+  invalid("sortBy must be createdAt or relevance")
+end
+
+-- How well a record matches the search, from 5 (best) to 1, as Certified ranks
+-- results: the name equals the term (5), starts with it (4), has a word that
+-- starts with it (3), or contains it (2); otherwise the record matched on
+-- another field, such as its description (1). `term` is the lowered search
+-- term in SQL; `names` are SQL text expressions, and the best one counts.
+local function search_rank_sql(term, names)
+  local cases = {}
+  for _, name in ipairs(names) do
+    local value = "lower(COALESCE(" .. name .. ", ''))"
+    -- Check the boundary before any occurrence, keeping punctuation inside
+    -- the term literal: "team/green.org" qualifies, "green-org" does not.
+    local prefixes = {}
+    for _, boundary in ipairs({ " ", "-", "_", ".", "@", "/" }) do
+      prefixes[#prefixes + 1] = "strpos(" .. value .. ", '" .. boundary .. "' || " .. term .. ") > 0"
+    end
+    cases[#cases + 1] = "CASE WHEN btrim(" .. value .. ") = " .. term .. " THEN 5 " ..
+      "WHEN strpos(btrim(" .. value .. "), " .. term .. ") = 1 THEN 4 " ..
+      "WHEN strpos(" .. value .. ", " .. term .. ") = 0 THEN 1 " ..
+      "WHEN " .. table.concat(prefixes, " OR ") .. " THEN 3 ELSE 2 END"
+  end
+  if #cases == 1 then return cases[1] end
+  return "GREATEST(" .. table.concat(cases, ", ") .. ")"
+end
+
+-- The rank expression for a search: nil for createdAt order, a constant when
+-- there is no term (blank search), otherwise search_rank_sql over `names`.
+local function search_rank_for(sort_by, values, search, names)
+  if sort_by ~= "relevance" then return nil end
+  if search == nil then return "0" end
+  values[#values + 1] = search
+  return search_rank_sql("lower($" .. #values .. ")", names)
+end
+
+-- Match the listed record itself, independently of any referenced records.
+local function record_uri_values(params, collection)
+  local supplied = query_string_values(params, "uris")
+  if not supplied then return nil end
+  return unique_query_values(supplied, function(uri)
+    local valid, nsid = valid_bounded_record_uri(uri)
+    if not valid or nsid ~= collection then
+      invalid("each uris value must be a full " .. collection .. " AT-URI with a DID authority")
+    end
+  end)
 end
 
 local function collection_filter_values(key, kind)
@@ -513,11 +870,6 @@ local function collection_filter_values(key, kind)
   return unique_query_values(supplied, function(item)
     if kind == "did" and not valid_did(item) then
       invalid("each authors value must be a valid DID; resolve handles to DIDs first")
-    elseif kind == "collectionUri" then
-      local valid, collection = valid_bounded_record_uri(item)
-      if not valid or collection ~= COLLECTION then
-        invalid("each uris value must be a full org.hypercerts.collection AT-URI with a DID authority")
-      end
     elseif kind == "recordUri" then
       if not valid_bounded_record_uri(item) then
         invalid("each " .. key .. " value must be a full AT-URI with a DID authority")
@@ -533,116 +885,39 @@ local function collection_filter_values(key, kind)
   end)
 end
 
-local function collection_bind_values(values, items)
-  local placeholders = {}
-  for _, item in ipairs(items) do
-    values[#values + 1] = item
-    placeholders[#placeholders + 1] = "$" .. #values
-  end
-  return placeholders
-end
-
 local function collection_list_filters(filters, search)
-  local where, values = { "collection.collection = $1" }, { COLLECTION }
+  local where, values = { "collection.collection = " .. collection_literal(COLLECTION) }, {}
 
   if filters.authors then add_in(where, values, "collection.did", filters.authors) end
-  if filters.hasOrganizationRecord ~= nil then
-    local predicate = filters.hasOrganizationRecord and "EXISTS" or "NOT EXISTS"
-    where[#where + 1] = predicate .. " (SELECT 1 FROM " .. visible_records("organization") .. " " ..
-      "WHERE organization.collection = 'app.certified.actor.organization' AND organization.rkey = 'self' " ..
-      "AND organization.did = collection.did)"
-  end
+  add_organization_record_filter(where, filters.hasOrganizationRecord, "collection.did")
   if filters.types then add_in(where, values, "collection.record::jsonb->>'type'", filters.types) end
   if filters.uris then add_in(where, values, "collection.uri", filters.uris) end
   if filters.itemUris then
-    if #filters.itemUris == 0 then
-      where[#where + 1] = "FALSE"
-    else
-      local item_marks = collection_bind_values(values, filters.itemUris)
-      where[#where + 1] = "EXISTS (SELECT 1 FROM jsonb_array_elements(" ..
-        "CASE WHEN jsonb_typeof(collection.record::jsonb->'items') = 'array' " ..
-        "THEN collection.record::jsonb->'items' ELSE '[]'::jsonb END) AS item(value) " ..
-        "WHERE item.value->'itemIdentifier'->>'uri' IN (" .. table.concat(item_marks, ", ") .. "))"
-    end
+    -- hc_collection_items indexes this array expression; keep it identical.
+    add_array_contains_any(where, values, "collection.record::jsonb->'items'", { "itemIdentifier", "uri" },
+      filters.itemUris)
   end
   if filters.tagUris then
-    for _, tag_uri in ipairs(filters.tagUris) do
-      values[#values + 1] = tag_uri
-      local tag_parameter = "$" .. #values
-      where[#where + 1] = "EXISTS (SELECT 1 FROM jsonb_array_elements(" ..
-        "CASE WHEN jsonb_typeof(collection.record::jsonb->'tags') = 'array' " ..
-        "THEN collection.record::jsonb->'tags' ELSE '[]'::jsonb END) AS tag(value) " ..
-        "WHERE tag.value->>'uri' = " .. tag_parameter .. ")"
-    end
+    -- hc_collection_tags indexes this array expression; keep it identical.
+    add_array_contains_all(where, values, "collection.record::jsonb->'tags'", { "uri" }, filters.tagUris)
   end
   add_record_text_search(where, values, "collection", search)
   return where, values
 end
 
-local function collection_list_apply_cursor(where, values, cursor, direction)
-  if cursor then
-    values[#values + 1] = cursor.t
-    local timestamp = "$" .. #values
-    values[#values + 1] = cursor.u
-    local uri = "$" .. #values
-    local operator = direction == "asc" and ">" or "<"
-    where[#where + 1] = "(sorted.sort_at, collection.uri) " .. operator ..
-      " ((" .. timestamp .. ")::timestamptz, " .. uri .. ")"
-  end
-end
-
-local function collection_list_sql(where, values, limit, direction, include_sort_at)
-  values[#values + 1] = limit + 1
-  local ordering = direction == "asc" and "ASC" or "DESC"
-  local sort_key = created_at_sort("collection")
-  return "SELECT " .. (include_sort_at and "sorted.sort_at AS sort_at, " or "") ..
-    "collection.uri, collection.did, collection.cid, collection.indexed_at::text AS indexed_at, " ..
-    "collection.record::text AS record, to_char(sorted.sort_at AT TIME ZONE 'UTC', " ..
-    "'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS sort_timestamp " ..
-    "FROM " .. visible_records("collection") .. " CROSS JOIN LATERAL (SELECT " .. sort_key .. " AS sort_at) AS sorted " ..
-    "WHERE " .. table.concat(where, " AND ") .. " ORDER BY sorted.sort_at " .. ordering ..
-    ", collection.uri " .. ordering .. " LIMIT $" .. #values
-end
-
-local function collection_list_page(rows, limit, direction, include_total)
-  local total_count
-  if include_total then
-    total_count = rows[1] and tonumber(rows[1].total_count)
-    if not total_count or total_count < 0 or total_count > 9007199254740991 or total_count % 1 ~= 0 then
-      error("CollectionQueryFailed: collection count unavailable", 0)
-    end
-    if rows[1].uri == nil then rows = {} end
-  end
-  local more = #rows > limit
-  if more then rows[#rows] = nil end
-
+local function collection_list_query(filters, search, limit, cursor, direction, include_total)
+  local where, values = collection_list_filters(filters, search)
+  local rank_sql = search_rank_for(filters.sortBy, values, search, { "collection.record::jsonb->>'title'" })
+  local rows, next_cursor, total_count = query_record_page({
+    query = collection_query, failure = "CollectionQueryFailed", record_name = "collection", alias = "collection",
+    sort_key = created_at_sort("collection"), rank_sql = rank_sql, where = where, values = values, limit = limit,
+    cursor = cursor, direction = direction, include_total = include_total,
+  })
   local views = {}
   for _, row in ipairs(rows) do views[#views + 1] = collection_view(row) end
   -- A malformed sidecar reference must not discard a collection page or its cursor.
   collection_hydrate(views, true)
-
-  local next_cursor
-  if more then
-    local last = rows[#rows]
-    next_cursor = cursor_encode({ v = 1, d = direction, t = last.sort_timestamp, u = last.uri })
-  end
   return views, next_cursor, total_count
-end
-
-local function collection_list_query(filters, search, limit, cursor, direction, include_total)
-  local where, values = collection_list_filters(filters, search)
-  local filter_sql = table.concat(where, " AND ")
-  collection_list_apply_cursor(where, values, cursor, direction)
-  local page_sql = collection_list_sql(where, values, limit, direction, include_total)
-  local sql = page_sql
-  if include_total then
-    local ordering = direction == "asc" and "ASC" or "DESC"
-    sql = "WITH total AS (SELECT COUNT(*) AS total_count FROM " .. visible_records("collection") .. " WHERE " .. filter_sql .. "), " ..
-      "page AS (" .. page_sql .. ") " ..
-      "SELECT page.uri, page.did, page.cid, page.indexed_at, page.record, page.sort_timestamp, total.total_count " ..
-      "FROM total LEFT JOIN page ON TRUE ORDER BY page.sort_at " .. ordering .. ", page.uri " .. ordering
-  end
-  return collection_list_page(collection_query(sql, values), limit, direction, include_total)
 end
 
 local function collection_list_response(search_enabled)
@@ -656,37 +931,26 @@ local function collection_list_response(search_enabled)
     sortDirection = true,
     limit = true,
     cursor = true,
+    includeTotal = true,
   }
-  if search_enabled then allowed.search = true else allowed.includeTotal = true end
+  if search_enabled then
+    allowed.search = true
+    allowed.sortBy = true
+  end
   keys_only(params, allowed, "unknown query parameter: ")
 
   local authors = collection_filter_values("authors", "did")
-  local has_organization_record = scalar_or_boolean(params, "hasOrganizationRecord")
-  if has_organization_record ~= nil then
-    if has_organization_record == "true" then
-      has_organization_record = true
-    elseif has_organization_record == "false" then
-      has_organization_record = false
-    else
-      invalid("hasOrganizationRecord must be true or false")
-    end
-  end
+  local has_organization_record = parse_optional_flag(params, "hasOrganizationRecord")
   local types = collection_filter_values("types", "type")
-  local uris = collection_filter_values("uris", "collectionUri")
+  local uris = record_uri_values(params, COLLECTION)
   local item_uris = collection_filter_values("itemUris", "recordUri")
   local tag_uris = collection_filter_values("tagUris", "tagUri")
-  local search
-  if search_enabled then
-    search = scalar(params, "search")
-    if search == nil then invalid("search is required") end
-    search = search:match("^%s*(.-)%s*$")
-    if search == "" then search = nil end
-  end
-  local include_total = false
-  if not search_enabled then include_total = parse_include_total(params) end
+  local search = search_enabled and parse_search_term(params) or nil
+  local include_total = parse_include_total(params)
   local direction = parse_sort_direction(params)
   local limit = parse_list_limit(params)
-  local cursor = decode_record_cursor(scalar(params, "cursor"), direction, COLLECTION)
+  local sort_by = search_enabled and parse_search_sort(params) or "createdAt"
+  local cursor = decode_keyset_cursor(scalar(params, "cursor"), direction, sort_by == "relevance", COLLECTION)
   local collections, next_cursor, total_count = collection_list_query({
     authors = authors,
     hasOrganizationRecord = has_organization_record,
@@ -694,6 +958,7 @@ local function collection_list_response(search_enabled)
     uris = uris,
     itemUris = item_uris,
     tagUris = tag_uris,
+    sortBy = sort_by,
   }, search, limit, cursor, direction, include_total)
   local response = { collections = toarray(collections) }
   if next_cursor then response.cursor = next_cursor end
