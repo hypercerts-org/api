@@ -4,9 +4,9 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test, { after } from "node:test";
-import { createDatabase, loadSql } from "../../pglite/happyview.js";
+import { createDatabase, loadSql, runHandler } from "../../pglite/happyview.js";
 import { assertPlan, createPlanDatabase, nodes, queryPlan } from "../../pglite/plans.js";
-import { hexCursor } from "../list-golden/harness.js";
+import { hexCursor } from "../list-cases/harness.js";
 
 const db = await createPlanDatabase();
 after(() => db.close());
@@ -20,7 +20,7 @@ after(() => db.close());
 const contextDb = await createDatabase();
 await loadSql(
   contextDb,
-  new URL("../../benchmark/records.sql", import.meta.url),
+  new URL("../../pglite/records.sql", import.meta.url),
   new URL("../../pglite/context-subjects.sql", import.meta.url),
   new URL("../../pglite/context-subject-arrays.sql", import.meta.url),
   new URL("../../pglite/collection-items-tags.sql", import.meta.url),
@@ -465,4 +465,89 @@ for (const generic of [true, false]) {
     assert.ok(!used.includes("hc_profile_search_trgm"), JSON.stringify(plan, null, 1));
     assert.ok(used.includes("happyview_records_did_collection_idx"), JSON.stringify(plan, null, 1));
   });
+}
+
+// searchActors (TECH-908) finds accounts by profile displayName through
+// hc_profile_search_trgm and by organization legalName through
+// hc_organization_search_trgm, merges the two by DID, then reads each account's
+// two records through (did, collection). A common term (10,000 personal
+// profiles), a rare one (10 profiles and 10 organizations), a miss, both sort
+// modes, a later page and 100 actors, with and without a total.
+const actorTrigrams = [
+  "hc_profile_search_trgm",
+  "hc_organization_search_trgm",
+  "happyview_records_did_collection_idx",
+];
+const hundredActors = Array.from({ length: 100 }, (_, i) => `did:web:actor${i + 1}.invalid`);
+const actorCursor = (ranked) =>
+  hexCursor({
+    v: ranked ? 2 : 1,
+    ...(ranked && { s: "relevance", r: 4 }),
+    d: "desc",
+    t: "2025-01-01T00:00:00.000000Z",
+    u: "did:web:actor500.invalid",
+  });
+const actorSearches = [
+  [{ search: "person" }, true],
+  [{ search: "person", includeTotal: true }, true],
+  [{ search: "person", sortBy: "relevance", includeTotal: true }, true],
+  [{ search: "wetland" }, true],
+  [{ search: "wetland", sortBy: "relevance" }, true],
+  [{ search: "wetland", includeTotal: true, cursor: actorCursor(false) }, true],
+  [{ search: "wetland", sortBy: "relevance", includeTotal: true, cursor: actorCursor(true) }, true],
+  [{ search: "zqxjv", includeTotal: true }, true],
+  [{ search: "wetland", actors: hundredActors, includeTotal: true }, true],
+  [{ search: "person" }, false],
+  [{ search: "wetland", sortBy: "relevance" }, false],
+];
+for (const [params, generic] of actorSearches) {
+  const label = describe({ ...params, ...(params.cursor && { cursor: "later page" }) });
+  test(`searchActors ${label} ${generic ? "" : "custom plan "}uses both name indexes and parses once`, async () => {
+    await assertPlan(db, source("searchActors"), params, {
+      indexes: actorTrigrams,
+      seqScan: false,
+      parsesOnce: true,
+      generic,
+    });
+  });
+}
+// Without a term, 100 actors read only their own records.
+test("searchActors for 100 actors without a term uses (did, collection) and parses once", async () => {
+  await assertPlan(
+    db,
+    source("searchActors"),
+    { search: "", actors: hundredActors, includeTotal: true },
+    { indexes: ["happyview_records_did_collection_idx"], seqScan: false, parsesOnce: true },
+  );
+});
+
+// getProfile and getOrganization (TECH-1063) resolve a handle to a DID before
+// querying, so a handle runs the same statements as its DID. Each of their
+// queries reads the account's own records through (did, collection), for an
+// indexed account and a miss.
+for (const endpoint of ["getProfile", "getOrganization"]) {
+  for (const [label, actor] of [
+    ["an indexed account", "did:web:actor20.invalid"],
+    ["a miss", "did:web:absent.invalid"],
+  ]) {
+    test(`${endpoint} for ${label} reads (did, collection) in every query`, async () => {
+      const [{ calls }] = await runHandler(db, source(endpoint), [
+        { name: label, params: { actor } },
+      ]);
+      assert.equal(calls.length, endpoint === "getProfile" ? 1 : 2);
+      for (const call of calls.keys()) {
+        await assertPlan(
+          db,
+          source(endpoint),
+          { actor },
+          {
+            call,
+            indexes: ["happyview_records_did_collection_idx"],
+            seqScan: false,
+            parsesOnce: true,
+          },
+        );
+      }
+    });
+  }
 }

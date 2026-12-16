@@ -49,7 +49,6 @@
           },
           "cursor": {
             "type": "string",
-            "maxLength": 8192,
             "description": "Opaque cursor; keep direction and filters unchanged between pages."
           }
         }

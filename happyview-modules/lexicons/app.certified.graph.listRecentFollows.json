@@ -21,7 +21,7 @@
             "description": "Maximum records per page; defaults to 25."
           },
           "cursor": {
-            "type": "string", "maxLength": 8192,
+            "type": "string",
             "description": "Opaque next-page cursor; keep before unchanged between pages."
           }
         }

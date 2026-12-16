@@ -527,14 +527,19 @@ end
 -- another field, such as its description (1). `term` is the lowered search
 -- term in SQL; `names` are SQL text expressions, and the best one counts.
 local function search_rank_sql(term, names)
-  local words = "' ' || translate(" .. term .. ", '-_.@/', '     ')"
   local cases = {}
   for _, name in ipairs(names) do
     local value = "lower(COALESCE(" .. name .. ", ''))"
+    -- Check the boundary before any occurrence, keeping punctuation inside
+    -- the term literal: "team/green.org" qualifies, "green-org" does not.
+    local prefixes = {}
+    for _, boundary in ipairs({ " ", "-", "_", ".", "@", "/" }) do
+      prefixes[#prefixes + 1] = "strpos(" .. value .. ", '" .. boundary .. "' || " .. term .. ") > 0"
+    end
     cases[#cases + 1] = "CASE WHEN btrim(" .. value .. ") = " .. term .. " THEN 5 " ..
       "WHEN strpos(btrim(" .. value .. "), " .. term .. ") = 1 THEN 4 " ..
-      "WHEN strpos(' ' || translate(" .. value .. ", '-_.@/', '     '), " .. words .. ") > 0 THEN 3 " ..
-      "WHEN strpos(" .. value .. ", " .. term .. ") > 0 THEN 2 ELSE 1 END"
+      "WHEN strpos(" .. value .. ", " .. term .. ") = 0 THEN 1 " ..
+      "WHEN " .. table.concat(prefixes, " OR ") .. " THEN 3 ELSE 2 END"
   end
   if #cases == 1 then return cases[1] end
   return "GREATEST(" .. table.concat(cases, ", ") .. ")"
@@ -598,11 +603,22 @@ local function text_search_matcher(values, search)
   return text_search_parsed_matcher(values, search)
 end
 
+-- luacheck: push ignore 211
+-- A handler may bundle this file for either helper alone.
+-- The profile name searchActors matches, for text_search_matcher. Migration
+-- 006's hc_profile_search_trgm indexes it as its first column.
+local function profile_name_fields(record)
+  return { record .. "->>'displayName'" }
+end
+
 -- The profile text searchProfiles and searchOrganizations match, for
 -- text_search_matcher. Migration 006's hc_profile_search_trgm indexes it.
 local function profile_search_fields(record)
-  return { record .. "->>'displayName'", record .. "->>'description'" }
+  local fields = profile_name_fields(record)
+  fields[#fields + 1] = record .. "->>'description'"
+  return fields
 end
+-- luacheck: pop
 
 local PROFILE_LIST_ORGANIZATION = "app.certified.actor.organization"
 

@@ -35,7 +35,7 @@ export function near(a, b) {
 }
 
 /** Thrown to mark a check as not applicable in this environment. */
-class Skip extends Error {}
+export class Skip extends Error {}
 const need = (value, what) => {
   if (value === undefined || value === null || (Array.isArray(value) && !value.length))
     throw new Skip(`no ${what} in this environment`);
@@ -78,6 +78,18 @@ function expectConsistentWalk(w, idOf, label) {
   return `walked ${ids.length} in ${w.pages} page(s)${w.complete ? "" : " (capped)"}`;
 }
 
+// HappyView can proxy unknown methods to the authority's PDS. On older
+// deployments that PDS returns AuthMissing even though searchActors is public.
+function unavailableMethod({ status, json }) {
+  if (status === 401) {
+    return json?.error === "AuthMissing" && json?.message === "Authentication Required";
+  }
+  return (
+    (status === 400 || status === 404) &&
+    (json?.error === "MethodNotImplemented" || json?.message === "Unknown method")
+  );
+}
+
 export function buildChecks(get) {
   /** @type {Record<string, any>} */
   const s = {};
@@ -91,8 +103,11 @@ export function buildChecks(get) {
   };
   // Nightly runs main's checks against every environment. One that has not
   // deployed a parameter yet rejects it as unknown: skip the check there.
-  const getOkIfSupported = async (nsid, params) => {
+  const getOkIfSupported = async (nsid, params, { probeMethod = false } = {}) => {
     const res = await get(nsid, params);
+    if (probeMethod && unavailableMethod(res)) {
+      throw new Skip(`${nsid} is not available here yet`);
+    }
     if (res.status !== 200 && String(res.json?.message ?? "").includes("unknown query parameter")) {
       throw new Skip(`${nsid.split(".").at(-1)} does not accept these parameters here yet`);
     }
@@ -528,12 +543,11 @@ export function buildChecks(get) {
         );
       }
       // The API's rank for the title; description-only matches rank lowest.
-      const words = (text) => ` ${text.replace(/[-_.@/]/g, " ")}`;
       const rank = (title) => {
         const name = String(title ?? "").toLowerCase();
         if (name.trim() === term) return 5;
         if (name.trim().startsWith(term)) return 4;
-        if (words(name).includes(` ${term}`)) return 3;
+        if ([..." -_.@/"].some((boundary) => name.includes(boundary + term))) return 3;
         return name.includes(term) ? 2 : 1;
       };
       const ranks = ranked.items.map((c) => rank(c.record?.title));
@@ -542,6 +556,42 @@ export function buildChecks(get) {
         `ranks not in order for "${term}": ${ranks.join(",")}`,
       );
       return `"${term}": ${ranked.items.length} matches, best rank ${ranks[0] ?? "none"}`;
+    },
+  );
+
+  check(
+    "searchActors: one view per account in both sort modes, and totals split by organization record",
+    async () => {
+      const search = "app.certified.actor.searchActors";
+      const { profiles } = await getOk("app.certified.actor.listProfiles", { limit: 5 });
+      const term = need(
+        profiles
+          .flatMap((profile) =>
+            String(profile.record?.displayName ?? "")
+              .toLowerCase()
+              .split(/\s+/),
+          )
+          .find((word) => /^[a-z0-9]{4,}$/.test(word)),
+        "profile display name word",
+      );
+      const counted = { search: term, includeTotal: "true" };
+      const { totalCount: all } = await getOkIfSupported(
+        search,
+        { ...counted, sortBy: "relevance", limit: 1 },
+        { probeMethod: true },
+      );
+      const count = async (params) =>
+        (await getOkIfSupported(search, { ...counted, ...params, limit: 1 })).totalCount;
+      const notes = [];
+      for (const sortBy of ["createdAt", "relevance"]) {
+        const w = await walk(get, search, { ...counted, sortBy }, "actors", 25, 8);
+        notes.push(expectConsistentWalk(w, (actor) => actor.did, `${sortBy} walk`));
+      }
+      const organizations = await count({ hasOrganizationRecord: "true" });
+      const others = await count({ hasOrganizationRecord: "false" });
+      expect(near(all, organizations + others), `${all} accounts vs ${organizations} + ${others}`);
+      expect((await count({ excludeUnlisted: "true" })) <= all, "excludeUnlisted added accounts");
+      return `"${term}": ${all} accounts, ${organizations} organizations; ${notes.join("; ")}`;
     },
   );
 
