@@ -3023,8 +3023,7 @@
             "required": false,
             "description": "Opaque next-page cursor; keep before unchanged between pages.",
             "schema": {
-              "type": "string",
-              "maxLength": 8192
+              "type": "string"
             }
           }
         ],
@@ -6126,8 +6125,7 @@
             "required": false,
             "description": "Opaque cursor; keep direction and filters unchanged between pages.",
             "schema": {
-              "type": "string",
-              "maxLength": 8192
+              "type": "string"
             }
           }
         ],

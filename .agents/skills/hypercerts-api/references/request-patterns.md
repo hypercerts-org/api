@@ -103,6 +103,8 @@ for (;;) {
 
 Treat cursors as opaque. Do not decode, synthesize, or reuse one after changing a filter/sort. A changed query begins at page one. Use a bounded `limit`; the bundled contract shows many list queries allow 1–100 and default to 25, but check the exact schema instead of assuming those bounds apply universally. Page stability is endpoint-specific; a cursor does not imply snapshot isolation.
 
+Use the cursor limit declared by the endpoint. `listVocabTags` and `listRecentFollows` have no 8,192-character cap. A large `authors` filter on `listVocabTags` can produce a longer token. Pass it back in full and account for URL length limits when choosing a batch size.
+
 ## Request exact list totals
 
 All 20 standard record lists accept optional `includeTotal=true`. Their `totalCount` is the exact number of visible records matching every supplied filter before cursor and limit, including on empty pages. A record matching multiple subjects counts once. Counts are computed per request and can change between pages as indexing continues. `listRecentFollows` and `listCollectionItems` do not accept this option.

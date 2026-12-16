@@ -205,6 +205,33 @@ async function countedWalk(db, endpoint, key, params, id) {
   return seen;
 }
 
+test("word prefixes preserve punctuation inside the literal search term", async (t) => {
+  const db = await database([
+    row("did:plc:a", PROFILE, "self", { displayName: "Team/Green.org" }),
+    row("did:plc:b", PROFILE, "self", { displayName: "Evergreen.org @green.org" }),
+    row("did:plc:c", PROFILE, "self", { displayName: "Evergreen.org" }),
+    row("did:plc:d", PROFILE, "self", { displayName: "Green-Org", description: "Visit green.org" }),
+    row("did:plc:e", PROFILE, "self", { displayName: "Green_Org" }),
+    row("did:plc:f", PROFILE, "self", { displayName: "Green-Org Evergreen.org" }),
+  ]);
+  t.after(() => db.close());
+  const names = await countedWalk(
+    db,
+    "searchProfiles",
+    "profiles",
+    { search: "green.org", sortBy: "relevance" },
+    (p) => p.record.displayName,
+  );
+  // The later occurrence after @ is a word prefix. Green-Org matches only by description.
+  assert.deepEqual(names, [
+    "Evergreen.org @green.org",
+    "Team/Green.org",
+    "Green-Org Evergreen.org",
+    "Evergreen.org",
+    "Green-Org",
+  ]);
+});
+
 test("every search counts on request, and a full walk agrees with totalCount in both sort modes", async () => {
   const db = await database([
     ...projects,
