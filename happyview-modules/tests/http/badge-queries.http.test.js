@@ -410,7 +410,7 @@ test("listBadgeAwards combines discriminating filters and traverses ties in both
   assert.equal(exactBadgeType.response.status, 200, JSON.stringify(exactBadgeType.body));
   assert.deepEqual(
     exactBadgeType.body.badgeAwards.map(({ uri }) => uri),
-    [awards[2], awards[1], awards[0]],
+    [awards[3], awards[2], awards[1], awards[0]],
   );
 });
 
