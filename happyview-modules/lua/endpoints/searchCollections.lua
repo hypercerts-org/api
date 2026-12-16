@@ -806,9 +806,11 @@ end
 local function parse_search_term(values)
   local search = scalar(values, "search")
   if search == nil then invalid("search is required") end
-  search = search:match("^%s*(.-)%s*$")
-  if search == "" then return nil end
-  return search
+  -- Trim in linear time: the pattern "^%s*(.-)%s*$" is quadratic on a long run
+  -- of inner whitespace, inside one C call that no Lua hook can interrupt.
+  local first = search:find("%S")
+  if not first then return nil end
+  return search:match("^.*%S", first)
 end
 
 -- sortBy for search endpoints: "createdAt" (default) or "relevance".
