@@ -321,19 +321,57 @@ local function query(sql, values)
   return result
 end
 
-local CREATED_AT_SORT_PATTERN = "^[0-9]{4}-[0-9]{2}-[0-9]{2}T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]([.][0-9]+)?(Z|[+-]([01][0-9]|2[0-3]):[0-5][0-9])$"
-
 -- Sort key for a happyview_records row: the record's own createdAt when it is a
--- valid timestamp, otherwise COALESCE(indexed_at, created_at). `alias` is the
--- table alias; nil selects unqualified columns.
+-- valid zoned timestamp, otherwise the row's indexed_at, then its created_at.
+-- The rule lives in the SQL function hc_record_sort_at (record validator
+-- migration 012). On a stored row (record is text) this expression is exactly
+-- the one the hc_record_sort index (migration 013) is built on, so a page that
+-- orders by it on the stored row reads the index instead of sorting the
+-- collection. On a parsed row (record is jsonb) the cast is a no-op and the
+-- value is the same. `alias` is the table alias; nil selects unqualified columns.
 local function created_at_sort(alias)
   local prefix = alias and (alias .. ".") or ""
-  local record, indexed_at, created_at = prefix .. "record", prefix .. "indexed_at", prefix .. "created_at"
-  local created = record .. "::jsonb->>'createdAt'"
-  return "CASE WHEN jsonb_typeof(" .. record .. "::jsonb->'createdAt') = 'string' AND " .. created ..
-    " ~ '" .. CREATED_AT_SORT_PATTERN .. "' AND " .. created .. " !~ '-00:00$' AND pg_input_is_valid(" .. created ..
-    ", 'timestamptz') THEN (" .. created .. ")::timestamptz ELSE COALESCE(" .. indexed_at ..
-    "::timestamptz, " .. created_at .. "::timestamptz) END"
+  return "hc_record_sort_at(" .. prefix .. "record::jsonb->>'createdAt', " .. prefix .. "indexed_at, " ..
+    prefix .. "created_at)"
+end
+
+-- Filters PostgreSQL has real statistics for: the collection, rkey, author DID
+-- and record URI columns. With only these, a page may walk the sort index and
+-- stop after limit + 1 rows. Any other filter (a JSON field, an EXISTS, a
+-- text search) has a guessed selectivity, and a page that walked the sort
+-- index testing it could read the whole collection to find a rare match; such
+-- pages keep the parsed path, where the filter's own index narrows the rows
+-- before they are sorted.
+local SORT_INDEX_FILTERS = {
+  "^collection = '[^']*'$",
+  "^rkey = '[^']*'$",
+  "^did IN %([%$%d, ]+%)$",
+  "^uri IN %([%$%d, ]+%)$",
+  "^FALSE$",
+}
+
+-- condition without its table alias ("award.did IN ($1)" -> "did IN ($1)").
+local function sort_index_filter(condition)
+  local column_condition = condition:gsub("^[%w_]+%.", "", 1)
+  for _, pattern in ipairs(SORT_INDEX_FILTERS) do
+    if column_condition:match(pattern) then return true end
+  end
+  return false
+end
+
+local function sort_index_filters(where)
+  for _, condition in ipairs(where) do
+    if not sort_index_filter(condition) then return false end
+  end
+  return true
+end
+
+-- LIMIT for a page that walks the sort index: limit + 1 (one row of lookahead)
+-- written into the SQL rather than bound. A generic plan cannot see a bound
+-- LIMIT and assumes a tenth of the rows, which can make a sort of the whole
+-- collection look cheaper than the index. limit is a validated integer, 1 to 100.
+local function sort_index_limit(limit)
+  return "LIMIT " .. string.format("%d", limit + 1)
 end
 
 -- Appends each item to binds and returns its "$n" placeholders, in order.
@@ -424,8 +462,53 @@ end
 -- page.rank_sql, for searches sorted by relevance, puts a rank ahead of the
 -- keyset (see rankedKeyset.lua), on counted pages too.
 -- page.record_name names the records in a count error ("record" by default).
+local TIMESTAMP_FORMAT = "'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'"
+
+-- A chronological page without a rank: filter, order and cut the stored rows,
+-- so the (collection, sort timestamp, URI) index serves the order and cursor
+-- and the page reads about limit + 1 rows. page.sort_key must read the stored
+-- row (created_at_sort(alias)); nothing else here parses the record. A total
+-- counts the same filters without the cursor, and the left join keeps it on an
+-- empty page.
+local function keyset_page_rows(page)
+  -- Without an alias, filters name happyview_records, which visible_records() keeps.
+  local alias = page.alias or "happyview_records"
+  local source = visible_records(page.alias)
+  local values = page.values
+  local sort, uri = page.sort_key, alias .. ".uri"
+  local where = table.concat(page.where, " AND ")
+  local filters = { where }
+  if page.cursor then
+    values[#values + 1], values[#values + 2] = page.cursor.t, page.cursor.u
+    local operator = page.direction == "asc" and ">" or "<"
+    filters[#filters + 1] = "(" .. sort .. ", " .. uri .. ") " .. operator .. " (($" .. (#values - 1) ..
+      ")::timestamptz, $" .. #values .. ")"
+  end
+  local ordering = page.direction == "asc" and "ASC" or "DESC"
+  local rows_sql = "SELECT " .. uri .. ", " .. alias .. ".did, " .. alias .. ".cid, " .. alias ..
+    ".indexed_at::text AS indexed_at, " .. alias .. ".record, " .. sort .. " AS sort_at FROM " ..
+    source .. " WHERE " .. table.concat(filters, " AND ") ..
+    " ORDER BY " .. sort .. " " .. ordering .. ", " .. uri .. " " .. ordering .. " " .. sort_index_limit(page.limit)
+  local columns = "SELECT page.uri, page.did, page.cid, page.indexed_at, page.record, " ..
+    "to_char(page.sort_at AT TIME ZONE 'UTC', " .. TIMESTAMP_FORMAT .. ") AS sort_timestamp"
+  local order = " ORDER BY page.sort_at " .. ordering .. ", page.uri " .. ordering
+  if not page.include_total then
+    return page.query(columns .. " FROM (" .. rows_sql .. ") AS page" .. order, values)
+  end
+  -- count_if reads the parsed record; parse only when a list asks for it.
+  local count = page.count_if
+    and "SELECT COUNT(*) FILTER (WHERE " .. page.count_if .. ") AS total_count FROM " ..
+      parsed_records(source, where, alias)
+    or "SELECT COUNT(*) AS total_count FROM " .. source .. " WHERE " .. where
+  local sql = "WITH total AS (" .. count .. ") " .. columns .. ", total.total_count FROM total LEFT JOIN (" ..
+    rows_sql .. ") AS page ON TRUE" .. order
+  return counted_page_rows(page.query(sql, values), page.failure .. ": " .. (page.record_name or "record") ..
+    " count unavailable")
+end
+
 local function record_page_rows(page)
   local rank = page.rank_sql
+  if not rank and sort_index_filters(page.where) then return keyset_page_rows(page) end
   local alias = page.alias or "candidate"
   -- Filters read the stored row; the sort key and rank read the parsed record.
   local candidates = parsed_records(visible_records(page.alias), table.concat(page.where, " AND "), alias)

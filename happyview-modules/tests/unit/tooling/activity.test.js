@@ -788,8 +788,9 @@ assert(result.activities[1].author.profile.record.displayName == 'List author')
 assert(result.activities[1].contributors[1].contributorInformation.record.displayName == 'Exact contributor')
 assert(result.activities[1].contributors[1].actor.profile.record.displayName == 'List contributor')
 local sql = calls[1].sql
-assert(sql:find("activity.record::jsonb->'createdAt'", 1, true))
-assert(sql:find('COALESCE(activity.indexed_at::timestamptz, activity.created_at::timestamptz)', 1, true))
+-- Contributor and organization filters keep the parsed path, with a bound limit.
+assert(sql:find("CROSS JOIN LATERAL (SELECT hc_record_sort_at(activity.record::jsonb->>'createdAt', activity.indexed_at, activity.created_at) AS sort_at) AS sorted", 1, true), sql)
+assert(sql:find(' LIMIT $' .. #calls[1].values, 1, true) and calls[1].values[#calls[1].values] == 2)
 assert(sql:find('activity.did IN ($1)', 1, true), 'duplicate author DIDs must be removed before binding')
 assert(sql:find('activity.uri IN ($5, $6)', 1, true), 'duplicate URIs must be removed before binding')
 assert(sql:find("NOT EXISTS (SELECT 1 FROM " .. visible_records("organization"), 1, true), 'false must require no organization self record')
@@ -998,10 +999,11 @@ test("activity listings use direction-bound tuple cursors and preserve empty res
     assertions: `
 assert(#result.activities == 1 and result.activities[1].uri == '${afterUri}')
 assert(result.cursor == nil)
-assert(calls[1].sql:find('(sorted.sort_at, activity.uri) >', 1, true))
-assert(calls[1].sql:find('ORDER BY sorted.sort_at ASC, activity.uri ASC', 1, true))
+assert(calls[1].sql:find("(hc_record_sort_at(activity.record::jsonb->>'createdAt', activity.indexed_at, activity.created_at), activity.uri) > (($1)::timestamptz, $2)", 1, true), calls[1].sql)
+assert(calls[1].sql:find("ORDER BY hc_record_sort_at(activity.record::jsonb->>'createdAt', activity.indexed_at, activity.created_at) ASC, activity.uri ASC LIMIT 2", 1, true))
+assert(calls[1].sql:find('ORDER BY page.sort_at ASC, page.uri ASC', 1, true))
 assert(calls[1].values[1] == '2025-01-01T00:00:00.000000Z')
-assert(calls[1].values[2] == '${beforeUri}' and calls[1].values[3] == 2)
+assert(calls[1].values[2] == '${beforeUri}' and #calls[1].values == 2)
 `,
   });
   assert.equal(page.status, 0, `${page.stderr}${page.stdout}`);
@@ -1012,8 +1014,8 @@ assert(calls[1].values[2] == '${beforeUri}' and calls[1].values[3] == 2)
     queryResults: [[]],
     assertions: `
 assert(type(result.activities) == 'table' and #result.activities == 0 and result.cursor == nil)
-assert(calls[1].sql:find("collection = '${ACTIVITY}'", 1, true) and calls[1].values[1] == 26)
-assert(calls[1].sql:find('ORDER BY sorted.sort_at DESC, activity.uri DESC', 1, true))
+assert(calls[1].sql:find("collection = '${ACTIVITY}'", 1, true) and #calls[1].values == 0)
+assert(calls[1].sql:find("ORDER BY hc_record_sort_at(activity.record::jsonb->>'createdAt', activity.indexed_at, activity.created_at) DESC, activity.uri DESC LIMIT 26", 1, true), calls[1].sql)
 assert(#calls == 1, 'an empty page must not trigger hydration')
 `,
   });

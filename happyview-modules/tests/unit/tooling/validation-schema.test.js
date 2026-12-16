@@ -58,11 +58,18 @@ test("refuses with the migration command when something is missing", async () =>
 test("the catalog query names what each migration state lacks", async () => {
   const sources = migrationSources();
   const contributors = sources.findIndex((sql) => sql.includes("hc_activity_contributor_keys"));
+  const sort = sources.findIndex((sql) => sql.includes("FUNCTION hc_record_sort_at"));
   for (const [applied, missing] of [
     [sources, []],
+    [sources.slice(0, sort), ["hc_record_sort_at(text,text,text)"]],
     [
       sources.slice(0, contributors),
-      ["hc_identity_account(text)", "hc_activity_contributor_keys(jsonb)", "hc_gin_keys(text[])"],
+      [
+        "hc_identity_account(text)",
+        "hc_activity_contributor_keys(jsonb)",
+        "hc_gin_keys(text[])",
+        "hc_record_sort_at(text,text,text)",
+      ],
     ],
     [
       [],
@@ -71,6 +78,7 @@ test("the catalog query names what each migration state lacks", async () => {
         "hc_identity_account(text)",
         "hc_activity_contributor_keys(jsonb)",
         "hc_gin_keys(text[])",
+        "hc_record_sort_at(text,text,text)",
       ],
     ],
   ]) {

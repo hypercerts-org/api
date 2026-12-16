@@ -12,6 +12,8 @@ const root = fileURLToPath(new URL("../../../", import.meta.url));
 const collection = "app.certified.actor.profile";
 const actor = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
 const secondActor = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
+// The sort key every chronological list orders by (lua/shared/createdAtSort.lua); profiles use no alias.
+const SORT = "hc_record_sort_at(record::jsonb->>'createdAt', indexed_at, created_at)";
 const indexedAt = "2025-01-02T03:04:05.000Z";
 
 function profileRow(did, id, record, createdAt) {
@@ -649,16 +651,13 @@ assert(#result.profiles == 1 and result.profiles[1].uri == '${first.uri}')
 assert(result.profiles[1].record.displayName == '100%_Forest')
 assert(result.profiles[1].did == '${actor}' and result.profiles[1].cid == '${first.cid}')
 assert(result.profiles[1].indexedAt == '${indexedAt}' and result.profiles[1].organization == nil)
-assert(calls[1].sql:find("collection = '${collection}'", 1, true) and calls[1].values[1] == 2)
+assert(calls[1].sql:find("collection = '${collection}'", 1, true) and #calls[1].values == 0)
 local sql = calls[1].sql
 assert(not sql:find('did IN', 1, true), 'discovery listing must not restrict actor DIDs')
 assert(not sql:find('strpos', 1, true))
-assert(sql:find("jsonb_typeof(record::jsonb->'createdAt') = 'string'", 1, true))
-assert(sql:find("record::jsonb->>'createdAt' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]([.][0-9]+)?(Z|[+-]([01][0-9]|2[0-3]):[0-5][0-9])$'", 1, true))
-assert(sql:find("record::jsonb->>'createdAt' !~ '-00:00$'", 1, true))
-assert(sql:find("pg_input_is_valid(record::jsonb->>'createdAt', 'timestamptz')", 1, true))
-assert(sql:find('COALESCE(indexed_at::timestamptz, created_at::timestamptz)', 1, true))
-assert(sql:find('ORDER BY sorted.sort_at ASC, candidate.uri ASC', 1, true))
+-- hc_record_sort_at sorts by a valid zoned createdAt, else indexed_at, then the row's created_at.
+assert(sql:find("ORDER BY ${SORT} ASC, happyview_records.uri ASC LIMIT 2", 1, true))
+assert(sql:find('ORDER BY page.sort_at ASC, page.uri ASC', 1, true))
 assert(result.cursor ~= nil)
 local tokenJson = result.cursor:gsub('..', function(pair) return string.char(tonumber(pair, 16)) end)
 local token = json.decode(tokenJson)
@@ -740,6 +739,15 @@ test("listProfiles and searchProfiles apply the same direction-bound keyset curs
       ...(searchEnabled ? { search: "forest" } : {}),
     };
     const cursorIndex = searchEnabled ? 2 : 1;
+    // A text search keeps the parsed path (bound limit); the plain list walks the sort index.
+    const keyset = searchEnabled
+      ? `assert(calls[1].sql:find('(sorted.sort_at, candidate.uri) >', 1, true))
+assert(calls[1].sql:find("CROSS JOIN LATERAL (SELECT ${SORT} AS sort_at)", 1, true))
+assert(calls[1].sql:find('ORDER BY sorted.sort_at ASC, candidate.uri ASC', 1, true))
+assert(calls[1].values[${cursorIndex + 2}] == 2)`
+      : `assert(calls[1].sql:find("(${SORT}, happyview_records.uri) > (($1)::timestamptz, $2)", 1, true))
+assert(calls[1].sql:find("ORDER BY ${SORT} ASC, happyview_records.uri ASC LIMIT 2", 1, true))
+assert(#calls[1].values == 2)`;
     runLua({
       endpoint,
       params,
@@ -748,11 +756,9 @@ test("listProfiles and searchProfiles apply the same direction-bound keyset curs
 assert(#result.profiles == 1 and result.profiles[1].uri == '${row.uri}')
 assert(result.profiles[1].record.displayName == 'Forest group')
 assert(result.cursor == nil)
-assert(calls[1].sql:find('(sorted.sort_at, candidate.uri) >', 1, true))
-assert(calls[1].sql:find('ORDER BY sorted.sort_at ASC, candidate.uri ASC', 1, true))
+${keyset}
 assert(calls[1].values[${cursorIndex}] == '2025-01-02T00:00:00.000000Z')
 assert(calls[1].values[${cursorIndex + 1}] == '${before}')
-assert(calls[1].values[${cursorIndex + 2}] == 2)
 `,
     });
   }
@@ -769,8 +775,8 @@ test("listProfiles and blank searchProfiles share defaults, views, and terminal 
       rows: [],
       assertions: `
 assert(#result.profiles == 0 and result.cursor == nil)
-assert(calls[1].sql:find("collection = '${collection}'", 1, true) and calls[1].values[1] == 26)
-assert(calls[1].sql:find('ORDER BY sorted.sort_at DESC, candidate.uri DESC', 1, true))
+assert(calls[1].sql:find("collection = '${collection}'", 1, true) and #calls[1].values == 0)
+assert(calls[1].sql:find("ORDER BY ${SORT} DESC, happyview_records.uri DESC LIMIT 26", 1, true))
 assert(not calls[1].sql:find('strpos', 1, true))
 `,
     });

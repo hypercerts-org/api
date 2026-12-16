@@ -25,6 +25,7 @@ test("listContributorInformation filters repeated authors and resumes in the sel
     read("lua/shared/listQuery.lua"),
     read("lua/shared/listWhere.lua"),
     read("lua/shared/createdAtSort.lua"),
+    read("lua/shared/sortIndexFilters.lua"),
     read("lua/shared/queryFlag.lua"),
     read("lua/shared/includeTotal.lua"),
     read("lua/shared/rankedKeyset.lua"),
@@ -86,12 +87,14 @@ assert(first_view.author.profile.indexedAt == JSON_NULL, "a missing profile inde
 assert(first_view.author.organization == JSON_NULL)
 assert(type(first_page.cursor) == "string" and #first_page.cursor > 0)
 local first_query = record_queries[1]
+-- The sort key every chronological list orders by (lua/shared/createdAtSort.lua).
+local SORT = "hc_record_sort_at(contributor.record::jsonb->>'createdAt', contributor.indexed_at, contributor.created_at)"
 assert(first_query.sql:find("contributor.collection = 'org.hypercerts.claim.contributorInformation'", 1, true) ~= nil)
 assert(first_query.values[1] == "did:plc:publisher" and first_query.values[2] == "did:plc:other")
-assert(first_query.values[3] == 2)
+assert(#first_query.values == 2, "the limit is written into the SQL, not bound")
 assert(first_query.sql:find("contributor.did IN ($1, $2)", 1, true) ~= nil)
-assert(first_query.sql:find("ORDER BY sorted.sort_at ASC, contributor.uri ASC", 1, true) ~= nil)
-assert(first_query.sql:find("LIMIT $3", 1, true) ~= nil)
+assert(first_query.sql:find("ORDER BY " .. SORT .. " ASC, contributor.uri ASC LIMIT 2", 1, true) ~= nil)
+assert(first_query.sql:find("ORDER BY page.sort_at ASC, page.uri ASC", 1, true) ~= nil)
 
 params = { authors = { "did:plc:publisher", "did:plc:other" }, sortDirection = "asc", limit = "1", cursor = first_page.cursor }
 local second_page = handle()
@@ -99,9 +102,8 @@ assert(#second_page.contributorInformation == 1 and second_page.contributorInfor
 assert(second_page.cursor == nil)
 local second_query = record_queries[2]
 assert(second_query.values[3] == "2026-01-01T00:00:00.000000Z" and second_query.values[4] == first_uri)
-assert(second_query.values[5] == 2)
-assert(second_query.sql:find("(sorted.sort_at, contributor.uri) > (($3)::timestamptz, $4)", 1, true) ~= nil)
-assert(first_query.sql:find("COALESCE(contributor.indexed_at::timestamptz, contributor.created_at::timestamptz)", 1, true) ~= nil)
+assert(#second_query.values == 4)
+assert(second_query.sql:find("(" .. SORT .. ", contributor.uri) > (($3)::timestamptz, $4)", 1, true) ~= nil)
 local completed_pages = page
 params = { authors = { "did:plc:publisher%GG" } }
 local broad_author_result = handle()

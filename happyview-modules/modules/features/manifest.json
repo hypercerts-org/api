@@ -68,6 +68,7 @@
         "../../lua/shared/listValidation.lua",
         "../../lua/shared/listCursor.lua",
         "../../lua/shared/createdAtSort.lua",
+        "../../lua/shared/sortIndexFilters.lua",
         "../../lua/shared/queryFlag.lua",
         "../../lua/shared/includeTotal.lua",
         "../../lua/shared/rankedKeyset.lua",

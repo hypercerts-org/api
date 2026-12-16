@@ -3,8 +3,53 @@
 -- page.rank_sql, for searches sorted by relevance, puts a rank ahead of the
 -- keyset (see rankedKeyset.lua), on counted pages too.
 -- page.record_name names the records in a count error ("record" by default).
+local TIMESTAMP_FORMAT = "'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'"
+
+-- A chronological page without a rank: filter, order and cut the stored rows,
+-- so the (collection, sort timestamp, URI) index serves the order and cursor
+-- and the page reads about limit + 1 rows. page.sort_key must read the stored
+-- row (created_at_sort(alias)); nothing else here parses the record. A total
+-- counts the same filters without the cursor, and the left join keeps it on an
+-- empty page.
+local function keyset_page_rows(page)
+  -- Without an alias, filters name happyview_records, which visible_records() keeps.
+  local alias = page.alias or "happyview_records"
+  local source = visible_records(page.alias)
+  local values = page.values
+  local sort, uri = page.sort_key, alias .. ".uri"
+  local where = table.concat(page.where, " AND ")
+  local filters = { where }
+  if page.cursor then
+    values[#values + 1], values[#values + 2] = page.cursor.t, page.cursor.u
+    local operator = page.direction == "asc" and ">" or "<"
+    filters[#filters + 1] = "(" .. sort .. ", " .. uri .. ") " .. operator .. " (($" .. (#values - 1) ..
+      ")::timestamptz, $" .. #values .. ")"
+  end
+  local ordering = page.direction == "asc" and "ASC" or "DESC"
+  local rows_sql = "SELECT " .. uri .. ", " .. alias .. ".did, " .. alias .. ".cid, " .. alias ..
+    ".indexed_at::text AS indexed_at, " .. alias .. ".record, " .. sort .. " AS sort_at FROM " ..
+    source .. " WHERE " .. table.concat(filters, " AND ") ..
+    " ORDER BY " .. sort .. " " .. ordering .. ", " .. uri .. " " .. ordering .. " " .. sort_index_limit(page.limit)
+  local columns = "SELECT page.uri, page.did, page.cid, page.indexed_at, page.record, " ..
+    "to_char(page.sort_at AT TIME ZONE 'UTC', " .. TIMESTAMP_FORMAT .. ") AS sort_timestamp"
+  local order = " ORDER BY page.sort_at " .. ordering .. ", page.uri " .. ordering
+  if not page.include_total then
+    return page.query(columns .. " FROM (" .. rows_sql .. ") AS page" .. order, values)
+  end
+  -- count_if reads the parsed record; parse only when a list asks for it.
+  local count = page.count_if
+    and "SELECT COUNT(*) FILTER (WHERE " .. page.count_if .. ") AS total_count FROM " ..
+      parsed_records(source, where, alias)
+    or "SELECT COUNT(*) AS total_count FROM " .. source .. " WHERE " .. where
+  local sql = "WITH total AS (" .. count .. ") " .. columns .. ", total.total_count FROM total LEFT JOIN (" ..
+    rows_sql .. ") AS page ON TRUE" .. order
+  return counted_page_rows(page.query(sql, values), page.failure .. ": " .. (page.record_name or "record") ..
+    " count unavailable")
+end
+
 local function record_page_rows(page)
   local rank = page.rank_sql
+  if not rank and sort_index_filters(page.where) then return keyset_page_rows(page) end
   local alias = page.alias or "candidate"
   -- Filters read the stored row; the sort key and rank read the parsed record.
   local candidates = parsed_records(visible_records(page.alias), table.concat(page.where, " AND "), alias)

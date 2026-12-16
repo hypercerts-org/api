@@ -6,14 +6,16 @@ export const VALIDATION_DATABASE_URL_ENV = "HYPERCERTS_VALIDATION_DATABASE_URL";
 /**
  * What the API's queries need from the record validator's migrations, each
  * with the catalog lookup that finds it: the table every query reads unless
- * HYPERCERTS_HIDE_INVALID_RECORDS is "false", and the functions the
- * contributors and involvedActors filters call whatever that switch says.
+ * HYPERCERTS_HIDE_INVALID_RECORDS is "false", the functions the contributors
+ * and involvedActors filters call whatever that switch says, and the sort
+ * timestamp every chronological list orders by (migration 012).
  */
 const REQUIRED_OBJECTS = [
   ["to_regclass", "hc_validation.invalid_records"],
   ["to_regprocedure", "hc_identity_account(text)"],
   ["to_regprocedure", "hc_activity_contributor_keys(jsonb)"],
   ["to_regprocedure", "hc_gin_keys(text[])"],
+  ["to_regprocedure", "hc_record_sort_at(text,text,text)"],
 ];
 
 /** Lists the required objects the catalog does not have. */
@@ -24,7 +26,7 @@ export const MISSING_OBJECTS_SQL = `SELECT array_remove(ARRAY[${REQUIRED_OBJECTS
 /** @param {string[]} missing */
 const missingObjectsMessage = (missing) =>
   `The HappyView database lacks ${missing.join(", ")}, so nothing was installed. ` +
-  'Every query reads hc_validation.invalid_records unless HYPERCERTS_HIDE_INVALID_RECORDS is "false", and the contributors and involvedActors filters call the functions whatever that switch says, so the queries would fail. ' +
+  'Every query reads hc_validation.invalid_records unless HYPERCERTS_HIDE_INVALID_RECORDS is "false", the contributors and involvedActors filters call the functions whatever that switch says, and every chronological list sorts by hc_record_sort_at, so the queries would fail. ' +
   "Run the record validator's migrations first: set MIGRATE_DATABASE_URL to HappyView's owner role and run `pnpm --filter @hypercerts-org/record-validator build && pnpm --filter @hypercerts-org/record-validator migrate` " +
   "(see packages/record-validator/README.md), then run the installer again.";
 

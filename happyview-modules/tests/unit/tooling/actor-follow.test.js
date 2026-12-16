@@ -390,9 +390,9 @@ test("actor-follow lookup and listings guard malformed createdAt and fall back t
       endpoint,
       params: endpoint === "getFollow" ? { actor, subject } : { actor },
       assertions: `
-assert(calls[1].sql:find("jsonb_typeof(record::jsonb->'createdAt') = 'string'", 1, true))
-assert(calls[1].sql:find('pg_input_is_valid(', 1, true))
-assert(calls[1].sql:find('ELSE COALESCE(indexed_at::timestamptz, created_at::timestamptz) END', 1, true))
+-- hc_record_sort_at (record validator migration 012) validates createdAt and falls back to
+-- indexed_at, then created_at.
+assert(calls[1].sql:find("hc_record_sort_at(record::jsonb->>'createdAt', indexed_at, created_at) AS sort_at", 1, true), calls[1].sql)
 assert(calls[1].sql:find('ORDER BY sorted.sort_at ASC, uri ASC', 1, true))
 `,
     });

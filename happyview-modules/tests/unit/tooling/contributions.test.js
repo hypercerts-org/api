@@ -12,6 +12,9 @@ const publisherDid = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
 const secondPublisherDid = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
 const contributorDid = "did:plc:cccccccccccccccccccccccc";
 const indexedAt = "2025-01-02T03:04:05.000Z";
+// The sort key every chronological list orders by (lua/shared/createdAtSort.lua).
+const SORT =
+  "hc_record_sort_at(contribution.record::jsonb->>'createdAt', contribution.indexed_at, contribution.created_at)";
 const contributionUri = `at://${publisherDid}/${CONTRIBUTION}/3jzfcijpj2z2a`;
 
 function row({
@@ -286,11 +289,11 @@ assert(result.activities == nil, 'listing contributions must not expand referrin
 assert(#calls == 3)
 local sql = calls[1].sql
 assert(sql:find('contribution.did IN ($1, $2)', 1, true), 'publisher DIDs must use OR semantics')
-assert(sql:find("contribution.record::jsonb->>'createdAt'", 1, true), 'sort by the record createdAt')
-assert(sql:find('ORDER BY sorted.sort_at ASC, contribution.uri ASC', 1, true), 'URI must break createdAt ties in the same direction')
+assert(sql:find(${lua(`ORDER BY ${SORT} ASC, contribution.uri ASC LIMIT 2`)}, 1, true), 'sort by the record createdAt; URI must break ties in the same direction; one lookahead row')
+assert(sql:find('ORDER BY page.sort_at ASC, page.uri ASC', 1, true), 'the page keeps that order')
 assert(calls[1].sql:find("contribution.collection = '" .. ${lua(CONTRIBUTION)} .. "'", 1, true))
 assert(calls[1].values[1] == ${lua(publisherDid)} and calls[1].values[2] == ${lua(secondPublisherDid)})
-assert(calls[1].values[3] == 2, 'fetch one lookahead row')
+assert(#calls[1].values == 2, 'only the publisher DIDs are bound; the limit is written into the SQL')
 assert(not table.concat(calls[2].values, '|'):find(${lua(secondPublisherDid)}, 1, true), 'do not hydrate the lookahead publisher profile')
 assert(not table.concat(calls[3].values, '|'):find(${lua(secondPublisherDid)}, 1, true), 'do not hydrate the lookahead publisher organization')
 `,
@@ -334,10 +337,9 @@ assert(result.contributions[1].uri == ${lua(validUri)})
 assert(result.contributions[2].uri == ${lua(missingUri)})
 assert(result.contributions[3].uri == ${lua(malformedUri)})
 local sql = calls[1].sql
-assert(sql:find('pg_input_is_valid', 1, true), 'only valid createdAt values may be cast')
-assert(sql:find("COALESCE(contribution.indexed_at::timestamptz, contribution.created_at::timestamptz, 'epoch'::timestamptz)", 1, true),
-  'invalid and absent record timestamps fall back to indexed_at, then stored row creation')
-local filter = sql:match('AS contribution WHERE (.-) OFFSET 0')
+assert(sql:find(${lua(`ORDER BY ${SORT} DESC`)}, 1, true),
+  'hc_record_sort_at casts only valid createdAt values and falls back to indexed_at, then stored row creation')
+local filter = sql:match('AS contribution WHERE (.-) ORDER BY')
 assert(filter and not filter:find('createdAt', 1, true), 'timestamp validity must not filter records out')
 `,
   });
@@ -366,12 +368,12 @@ test("listContributions resumes with unchanged author filters and returns null s
 assert(#result.contributions == 1 and result.contributions[1].uri == ${lua(nextUri)})
 assert(result.cursor == nil)
 assert(result.contributions[1].author.profile == NULL and result.contributions[1].author.organization == NULL)
-assert(calls[1].sql:find('(sorted.sort_at, contribution.uri) <', 1, true), 'descending cursor uses the previous tuple')
-assert(calls[1].sql:find('ORDER BY sorted.sort_at DESC, contribution.uri DESC', 1, true))
+assert(calls[1].sql:find(${lua(`(${SORT}, contribution.uri) < (($3)::timestamptz, $4)`)}, 1, true), 'descending cursor uses the previous tuple')
+assert(calls[1].sql:find(${lua(`ORDER BY ${SORT} DESC, contribution.uri DESC LIMIT 3`)}, 1, true))
 assert(calls[1].sql:find('contribution.did IN ($1, $2)', 1, true), 'the author filter remains active on later pages')
 assert(calls[1].values[1] == ${lua(publisherDid)} and calls[1].values[2] == ${lua(secondPublisherDid)})
 assert(calls[1].values[3] == ${lua(cursorValue.t)} and calls[1].values[4] == ${lua(previousUri)})
-assert(calls[1].values[5] == 3)
+assert(#calls[1].values == 4, 'the limit is written into the SQL, not bound')
 `,
   });
   assert.equal(result.status, 0, `${result.stderr}${result.stdout}`);
@@ -384,8 +386,8 @@ test("listContributions defaults to 25 descending results and omits a cursor for
     assertions: `
 assert(type(result.contributions) == 'table' and #result.contributions == 0)
 assert(result.cursor == nil)
-assert(calls[1].sql:find("collection = '" .. ${lua(CONTRIBUTION)} .. "'", 1, true) and calls[1].values[1] == 26)
-assert(calls[1].sql:find('ORDER BY sorted.sort_at DESC, contribution.uri DESC', 1, true))
+assert(calls[1].sql:find("collection = '" .. ${lua(CONTRIBUTION)} .. "'", 1, true) and #calls[1].values == 0)
+assert(calls[1].sql:find(${lua(`ORDER BY ${SORT} DESC, contribution.uri DESC LIMIT 26`)}, 1, true))
 assert(#calls == 1, 'empty pages must not hydrate actors')
 `,
   });
@@ -395,7 +397,8 @@ assert(#calls == 1, 'empty pages must not hydrate actors')
     endpoint: "listContributions",
     params: { limit: "100" },
     queryResults: [[]],
-    assertions: "assert(calls[1].values[1] == 101, 'limit 100 must request one lookahead row')",
+    assertions:
+      "assert(calls[1].sql:find(' LIMIT 101) AS page', 1, true), 'limit 100 must request one lookahead row')",
   });
   assert.equal(upperLimit.status, 0, `${upperLimit.stderr}${upperLimit.stdout}`);
 });

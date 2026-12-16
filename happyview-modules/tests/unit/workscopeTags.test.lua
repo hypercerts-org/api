@@ -1,4 +1,6 @@
 local TAG = "org.hypercerts.workscope.tag"
+-- The sort key every chronological list orders by (lua/shared/createdAtSort.lua).
+local SORT = "hc_record_sort_at(workscope_tag.record::jsonb->>'createdAt', workscope_tag.indexed_at, workscope_tag.created_at)"
 local PROFILE = "app.certified.actor.profile"
 local ORGANIZATION = "app.certified.actor.organization"
 local NULL = { is_json_null = true }
@@ -95,7 +97,8 @@ local function reset_database()
       local found = db.lookup_rows[values[1]]
       return found and { found } or {}
     end
-    if sql:find(" AS workscope_tag CROSS JOIN", 1, true) then
+    -- The list page: walked by the sort index (keyset) or parsed then sorted.
+    if sql:find("ORDER BY page.sort_at", 1, true) or sql:find(" AS workscope_tag CROSS JOIN", 1, true) then
       return db.list_rows
     end
     if sql:find("' AND rkey = 'self'", 1, true) then
@@ -193,11 +196,11 @@ test("listing applies publisher OR values and stable descending keyset paginatio
 
   local query = db.calls[1]
   assert_contains(query.sql, "workscope_tag.did IN ($1, $2)", "authors must use OR-compatible IN filtering")
-  assert_contains(query.sql, "workscope_tag.record::jsonb->>'createdAt'", "the primary sort key is the record timestamp")
-  assert_contains(query.sql, "ORDER BY sorted.sort_at DESC, workscope_tag.uri DESC", "descending order uses both stable keys")
+  assert_contains(query.sql, "ORDER BY " .. SORT .. " DESC, workscope_tag.uri DESC LIMIT 3",
+    "the record timestamp sorts first, the URI breaks ties, and limit+1 detects another page")
   assert_equal(query.values[1], did_a)
   assert_equal(query.values[2], did_b)
-  assert_equal(query.values[3], 3, "limit+1 detects another page")
+  assert_equal(#query.values, 2, "the limit is written into the SQL, not bound")
 
   db.calls = {}
   db.list_rows = { tag_older }
@@ -208,7 +211,7 @@ test("listing applies publisher OR values and stable descending keyset paginatio
   assert_equal(second.cursor, nil, "the final page omits its cursor")
   query = db.calls[1]
   assert_contains(query.sql, ") < ((", "descending continuation uses a strict keyset boundary")
-  assert_contains(query.sql, "(sorted.sort_at, workscope_tag.uri)", "cursor includes the URI tie-breaker")
+  assert_contains(query.sql, "(" .. SORT .. ", workscope_tag.uri) < (($3)::timestamptz, $4)", "cursor includes the URI tie-breaker")
   assert_equal(query.values[3], "2025-01-02T00:00:00.000000Z")
   assert_equal(query.values[4], uri_a)
 end)
@@ -220,14 +223,12 @@ test("listing safely casts only valid zoned createdAt before timestamp fallbacks
   list_workscope_tags()
 
   local sql = db.calls[1].sql
-  assert_contains(sql, "(Z|[+-][0-9]{2}:[0-9]{2})$'",
-    "createdAt must carry an explicit timezone to be used for ordering")
-  assert_contains(sql, " !~ '-00:00$'", "unknown local-offset timestamps are not valid zoned createdAt values")
-  assert_contains(sql, "pg_input_is_valid(", "malformed record timestamps must not be cast directly")
-  assert_contains(sql, "THEN (workscope_tag.record::jsonb->>'createdAt')::timestamptz END, CASE WHEN pg_input_is_valid(workscope_tag.indexed_at, 'timestamp with time zone') THEN workscope_tag.indexed_at::timestamptz END, CASE WHEN pg_input_is_valid(workscope_tag.created_at, 'timestamp with time zone') THEN workscope_tag.created_at::timestamptz END)",
-    "valid createdAt sorts first, followed by guarded index time and row creation time")
-  assert_contains(sql, "ORDER BY sorted.sort_at DESC, workscope_tag.uri DESC",
+  -- hc_record_sort_at (record validator migration 012) casts only a valid
+  -- zoned createdAt and otherwise falls back to the guarded index time, then
+  -- the row creation time; its rules are tested against the database.
+  assert_contains(sql, "ORDER BY " .. SORT .. " DESC, workscope_tag.uri DESC LIMIT 2",
     "fallback timestamps retain stable timestamp-and-URI ordering")
+  assert_equal(sql:find("::timestamptz END", 1, true), nil, "no timestamp is cast inline")
 end)
 
 test("ascending order and defaults are honored and cursors are direction-bound", function()
@@ -237,8 +238,8 @@ test("ascending order and defaults are honored and cursors are direction-bound",
   local first = list_workscope_tags()
   assert_equal(first.workscopeTags[1].uri, uri_older)
   local query = db.calls[1]
-  assert_contains(query.sql, "ORDER BY sorted.sort_at ASC, workscope_tag.uri ASC")
-  assert_equal(query.values[#query.values], 2)
+  assert_contains(query.sql, "ORDER BY " .. SORT .. " ASC, workscope_tag.uri ASC LIMIT 2")
+  assert_equal(#query.values, 0)
 
   db.calls = {}
   db.list_rows = { tag_a, tag_b }
@@ -258,8 +259,9 @@ test("ascending order and defaults are honored and cursors are direction-bound",
   db.list_rows = {}
   list_workscope_tags()
   query = db.calls[1]
-  assert_contains(query.sql, "ORDER BY sorted.sort_at DESC, workscope_tag.uri DESC")
-  assert_equal(query.values[#query.values], 26, "default page size is 25 with one lookahead")
+  assert_contains(query.sql, "ORDER BY " .. SORT .. " DESC, workscope_tag.uri DESC LIMIT 26",
+    "default page size is 25 with one lookahead")
+  assert_equal(#query.values, 0)
 end)
 
 test("invalid list parameters are rejected before querying", function()
