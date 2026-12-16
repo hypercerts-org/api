@@ -30,13 +30,13 @@ local function get_profiles()
   keys_only(params, { actors = true })
   local actors, unique = requested_actors(params.actors)
 
-  local values, placeholders = { PROFILE }, {}
+  local values, placeholders = {}, {}
   for _, did in ipairs(unique) do
     values[#values + 1] = did
     placeholders[#placeholders + 1] = "$" .. #values
   end
   local sql = "SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record "
-    .. "FROM " .. visible_records() .. " WHERE collection = $1 AND rkey = 'self' AND did IN ("
+    .. "FROM " .. visible_records() .. " WHERE collection = " .. collection_literal(PROFILE) .. " AND rkey = 'self' AND did IN ("
     .. table.concat(placeholders, ", ") .. ")"
   local rows = query(sql, values)
 

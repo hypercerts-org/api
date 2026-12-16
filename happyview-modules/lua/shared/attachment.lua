@@ -1,7 +1,7 @@
 local ATTACHMENT_COLLECTION = "org.hypercerts.context.attachment"
 
 local function valid_attachment_uri(value)
-  local valid, collection = valid_record_uri(value)
+  local valid, collection = valid_bounded_record_uri(value)
   return valid and collection == ATTACHMENT_COLLECTION
 end
 

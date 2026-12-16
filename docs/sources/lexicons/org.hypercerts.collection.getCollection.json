@@ -4,7 +4,7 @@
   "defs": {
     "main": {
       "type": "query",
-      "description": "Looks up one indexed collection by exact AT-URI. Hydrates its author and exact-version location and tag sibling projections; the original collection record remains unchanged. Missing related target versions are null without hiding the collection. Authentication is not required.",
+      "description": "Looks up one indexed collection by exact AT-URI. Hydrates its author and current indexed location and tag sibling projections matched by AT-URI while preserving each reference's pinned CID; the original collection record remains unchanged. Unindexed related targets are null without hiding the collection. Authentication is not required.",
       "parameters": {
         "type": "params",
         "required": [
@@ -149,7 +149,7 @@
     },
     "locationRecordView": {
       "type": "object",
-      "description": "Raw location record view with metadata and no author hydration, used for exact-version collection reference projections.",
+      "description": "Raw location record view with metadata and no author hydration, matched by AT-URI for collection reference projections.",
       "required": [
         "uri",
         "cid",
@@ -185,7 +185,7 @@
     },
     "vocabTagRecordView": {
       "type": "object",
-      "description": "Raw vocabulary-tag record view with metadata and no author hydration, used for exact-version collection reference projections.",
+      "description": "Raw vocabulary-tag record view with metadata and no author hydration, matched by AT-URI for collection reference projections.",
       "required": [
         "uri",
         "cid",
@@ -221,7 +221,7 @@
     },
     "collectionLocationView": {
       "type": "object",
-      "description": "Original strong-reference URI and CID plus the exact referenced location record view, or null when that version is unavailable.",
+      "description": "Original strong-reference URI and CID plus the current indexed location record view at that URI (record.cid may differ from cid if the location was edited), or null when unindexed.",
       "required": [
         "uri",
         "cid",
@@ -247,7 +247,7 @@
     },
     "collectionTagView": {
       "type": "object",
-      "description": "Original strong-reference URI and CID plus the exact referenced vocabulary-tag record view, or null when that version is unavailable.",
+      "description": "Original strong-reference URI and CID plus the current indexed vocabulary-tag record view at that URI (record.cid may differ from cid if the tag was edited), or null when unindexed.",
       "required": [
         "uri",
         "cid",
@@ -273,7 +273,7 @@
     },
     "collectionView": {
       "type": "object",
-      "description": "Collection record with hydrated author and exact-version location and tag projections. Missing author sidecars are null; unavailable referenced versions retain their source URI and CID with a null record. The original record is unchanged.",
+      "description": "Collection record with hydrated author and URI-matched location and tag projections. Missing author sidecars are null; location and tag projections retain their source URI and pinned CID alongside the current indexed record (or null when unindexed). The original record is unchanged.",
       "required": [
         "uri",
         "cid",

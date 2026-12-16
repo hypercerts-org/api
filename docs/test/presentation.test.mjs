@@ -10,6 +10,20 @@ const { createPresentationSpec, normalizeBaseUrl } = presentationModule;
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const source = JSON.parse(await readFile(path.join(root, "openapi.json"), "utf8"));
 
+test("entity following exposes repeatable collection types and an optional relationship count", () => {
+  const spec = createPresentationSpec(source);
+  const id = "app.certified.graph.listEntityFollowing";
+  const { parameters } = spec.paths[`/xrpc/${id}`].get;
+  const types = parameters.find(({ name }) => name === "collectionTypes");
+  assert.equal(types.explode, true);
+  assert.equal(types.schema.maxItems, 100);
+  assert.equal(types.schema.items.maxLength, 64);
+  assert.equal(parameters.find(({ name }) => name === "includeTotal").schema.default, false);
+  const output = spec.components.schemas[`${id}.output`];
+  assert.equal(output.properties.totalCount.minimum, 0);
+  assert.deepEqual(output.required, ["entities"]);
+});
+
 test("presentation preserves endpoint contracts and explains unresolved schema references", () => {
   const original = structuredClone(source);
   const presentation = createPresentationSpec(source);
@@ -22,10 +36,45 @@ test("presentation preserves endpoint contracts and explains unresolved schema r
     "descriptions, requirements, array serialization, and constraints remain available",
   );
   for (const id of [
+    "app.certified.actor.listProfiles",
+    "app.certified.actor.listOrganizations",
+    "app.certified.badge.listBadgeAwards",
+    "app.certified.badge.listBadgeDefinitions",
+    "app.certified.badge.listBadgeResponses",
+    "app.certified.location.listLocations",
+    "org.hypercerts.context.listAttachments",
+    "org.hypercerts.context.listEvaluations",
+    "org.hypercerts.context.listMeasurements",
+    "org.hypercerts.context.listAcknowledgements",
+    "org.hypercerts.entity.listFeatures",
+    "org.hypercerts.claim.listContributions",
+    "org.hypercerts.claim.listContributorInformation",
+    "org.hypercerts.claim.listRights",
+    "app.certified.link.listEvmLinks",
+    "org.hypercerts.vocab.listVocabTags",
+    "org.hypercerts.workscope.listWorkscopeTags",
     "org.hypercerts.claim.listActivities",
     "org.hypercerts.collection.listCollections",
+    "org.hypercerts.funding.listReceipts",
+    "app.certified.actor.searchProfiles",
+    "app.certified.actor.searchOrganizations",
+    "app.certified.actor.searchActors",
+    "app.certified.badge.searchBadgeDefinitions",
+    "org.hypercerts.claim.searchActivities",
+    "org.hypercerts.collection.searchCollections",
   ]) {
     const operation = presentation.paths[`/xrpc/${id}`].get;
+    if (!id.startsWith("app.certified.actor.")) {
+      const uris = operation.parameters.find((parameter) => parameter.name === "uris");
+      assert.equal(uris.required, false);
+      assert.equal(uris.style, "form");
+      assert.equal(uris.explode, true);
+      assert.deepEqual(uris.schema, {
+        type: "array",
+        maxItems: 100,
+        items: { type: "string", format: "at-uri" },
+      });
+    }
     const includeTotal = operation.parameters.find(
       (parameter) => parameter.name === "includeTotal",
     );
@@ -36,12 +85,6 @@ test("presentation preserves endpoint contracts and explains unresolved schema r
     assert.equal(output.properties.totalCount.minimum, 0);
     assert.equal(output.required.includes("totalCount"), false);
   }
-  assert.equal(
-    presentation.paths["/xrpc/org.hypercerts.claim.searchActivities"].get.parameters.some(
-      (parameter) => parameter.name === "includeTotal",
-    ),
-    false,
-  );
   assert.match(presentation.info.description, /Explore public Hypercerts XRPC queries/i);
   assert.doesNotMatch(
     presentation.info.description,

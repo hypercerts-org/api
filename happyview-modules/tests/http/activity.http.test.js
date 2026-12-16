@@ -4,6 +4,7 @@ import {
   activityAuthorProfile,
   activityContributorProfile,
   activityRecord,
+  latestContributorInformation,
   organizationOnlyActivityRecord,
   profilelessActivityRecord,
   staleOnlyActivityRecord,
@@ -49,7 +50,7 @@ async function assertInvalidRequest(nsid, params) {
   assert.match(body.message, /InvalidRequest/);
 }
 
-test("getActivity preserves its source record and hydrates contributor versions and actors faithfully", async () => {
+test("getActivity preserves its source record and hydrates contributor information by URI while keeping pinned CIDs", async () => {
   const result = await get("org.hypercerts.claim.getActivity", { uri: activityRecord.uri });
   assert.deepEqual(result.activity.record, activityRecord.record);
   assert.deepEqual(result.activity.author, {
@@ -64,9 +65,17 @@ test("getActivity preserves its source record and hydrates contributor versions 
     contributors.map(({ contributionWeight }) => contributionWeight),
     ["first", "second", "inline", "external"],
   );
-  for (const stale of contributors.slice(0, 2)) {
-    assert.equal(stale.contributorInformation, null);
-    assert.equal(stale.actor, null, "the newer CID at the same URI must not supply an identity");
+  for (const resolved of contributors.slice(0, 2)) {
+    assert.deepEqual(resolved.contributorInformation, recordView(latestContributorInformation));
+    assert.notEqual(
+      resolved.contributorIdentity.cid,
+      resolved.contributorInformation.cid,
+      "pinned contributorIdentity CID stays intact beside the current record CID",
+    );
+    assert.deepEqual(resolved.actor, {
+      did: contributorDid,
+      profile: recordView(activityContributorProfile),
+    });
   }
   assert.equal(contributors[2].contributorInformation, null);
   assert.deepEqual(contributors[2].actor, {
@@ -77,7 +86,7 @@ test("getActivity preserves its source record and hydrates contributor versions 
   assert.equal(contributors[3].actor, null);
 });
 
-test("listActivities filters by contributor DID only when the exact referenced version is available", async () => {
+test("listActivities filters by contributor DID using the current contributor-information record at the referenced URI", async () => {
   const result = await get("org.hypercerts.claim.listActivities", {
     authors: [authorDid],
     hasOrganizationRecord: false,
@@ -88,17 +97,51 @@ test("listActivities filters by contributor DID only when the exact referenced v
     sortDirection: "asc",
     limit: 100,
   });
-  assert.equal(result.totalCount, 1);
+  assert.equal(result.totalCount, 2);
   assert.deepEqual(
     result.activities.map(({ uri }) => uri),
-    [activityRecord.uri],
+    [activityRecord.uri, staleOnlyActivityRecord.uri],
   );
 
   const staleOnly = await get("org.hypercerts.claim.listActivities", {
     contributors: [contributorDid],
     uris: [staleOnlyActivityRecord.uri],
   });
-  assert.deepEqual(staleOnly.activities, []);
+  assert.deepEqual(
+    staleOnly.activities.map(({ uri }) => uri),
+    [staleOnlyActivityRecord.uri],
+  );
+});
+
+test("listActivities and searchActivities match repeated, several and missing contributor DIDs once, with totals", async () => {
+  const missingDid = "did:plc:activity-contributor-missing";
+  const fixtures = [activityRecord.uri, staleOnlyActivityRecord.uri].toSorted();
+  const list = (params) =>
+    get("org.hypercerts.claim.listActivities", { ...params, includeTotal: true, limit: 100 });
+  const uris = ({ activities }) =>
+    activities.map(({ uri }) => uri).filter((uri) => fixtures.includes(uri));
+
+  const repeated = await list({ contributors: [contributorDid, missingDid, contributorDid] });
+  assert.deepEqual(uris(repeated).toSorted(), fixtures);
+  assert.equal(new Set(repeated.activities.map(({ uri }) => uri)).size, repeated.activities.length);
+  assert.equal(repeated.totalCount, repeated.activities.length);
+
+  const miss = await list({ contributors: [missingDid] });
+  assert.deepEqual(miss.activities, []);
+  assert.equal(miss.totalCount, 0);
+
+  // The publisher matches involvedActors, but no contributor names it.
+  const publisher = await list({ involvedActors: [authorDid, missingDid] });
+  assert.deepEqual(uris(publisher).toSorted(), fixtures);
+  const notContributor = await list({ contributors: [authorDid] });
+  assert.deepEqual(uris(notContributor), []);
+
+  const searched = await get("org.hypercerts.claim.searchActivities", {
+    search: "",
+    contributors: [missingDid, contributorDid],
+    limit: 100,
+  });
+  assert.deepEqual(uris(searched).toSorted(), fixtures);
 });
 
 test("listActivities filters by organization self-record presence independently of profiles", async () => {
@@ -208,7 +251,7 @@ function encodeCursor(value) {
   return Buffer.from(JSON.stringify(value), "utf8").toString("hex");
 }
 
-test("listActivities makes totals opt-in and rejects invalid or search totals", async () => {
+test("listActivities makes totals opt-in and rejects invalid totals; searches accept them", async () => {
   const omitted = await requestActivityEndpoint("org.hypercerts.claim.listActivities", {
     authors: [httpActivityAuthorDid],
   });
@@ -229,8 +272,15 @@ test("listActivities makes totals opt-in and rejects invalid or search totals", 
   });
   await assertInvalidRequest("org.hypercerts.claim.searchActivities", {
     search: "river",
+    includeTotal: "sometimes",
+  });
+  const searched = await requestActivityEndpoint("org.hypercerts.claim.searchActivities", {
+    search: "river",
+    authors: [httpActivityAuthorDid],
     includeTotal: true,
   });
+  assert.equal(searched.response.status, 200, JSON.stringify(searched.body));
+  assert.equal(searched.body.totalCount, searched.body.activities.length);
 });
 
 test("getActivity returns the CBOR-addressed fixture and hydrated nullable sidecars over HTTP", async () => {

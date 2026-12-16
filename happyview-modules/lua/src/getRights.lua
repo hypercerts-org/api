@@ -19,8 +19,8 @@ function handle()
 
   local rows = rights_query(
     "SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record " ..
-      "FROM " .. visible_records() .. " WHERE collection = $1 AND uri = $2 LIMIT 1",
-    { RIGHTS, uri })
+      "FROM " .. visible_records() .. " WHERE collection = " .. collection_literal(RIGHTS) .. " AND uri = $1 LIMIT 1",
+    { uri })
   if #rows == 0 then error("RecordNotFound: rights record is not indexed", 0) end
 
   local view = record_view(rows[1])

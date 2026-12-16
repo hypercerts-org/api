@@ -31,35 +31,25 @@ local function add_badge_definition_filter(where, values, column, items)
   where[#where + 1] = column .. " IN (" .. table.concat(placeholders, ",") .. ")"
 end
 
-local function query_badge_definitions(authors, badge_types, search, limit, cursor, direction)
-  local where, values = { "collection = $1" }, { COLLECTION }
+local function badge_definition_search_fields(record)
+  return { record .. "->>'title'", record .. "->>'description'" }
+end
+
+local function query_badge_definitions(authors, badge_types, uris, search, page)
+  local where, values = { "collection = " .. collection_literal(COLLECTION) }, {}
+  if uris then add_in(where, values, "uri", uris) end
   add_badge_definition_filter(where, values, "did", authors)
   add_badge_definition_filter(where, values, "record::jsonb->>'badgeType'", badge_types)
   if search ~= nil then
-    values[#values + 1] = search
-    local term = "$" .. #values
-    where[#where + 1] = "(strpos(lower(COALESCE(record::jsonb->>'title', '')), lower(" .. term .. ")) > 0 " ..
-      "OR strpos(lower(COALESCE(record::jsonb->>'description', '')), lower(" .. term .. ")) > 0)"
+    -- Migration 006's hc_badge_definition_search_trgm covers these fields.
+    where[#where + 1] = text_search_matcher(values, search)("happyview_records", badge_definition_search_fields)
   end
-  if cursor then
-    values[#values + 1] = cursor.t
-    local timestamp = "$" .. #values
-    values[#values + 1] = cursor.u
-    local uri = "$" .. #values
-    local operator = direction == "asc" and ">" or "<"
-    where[#where + 1] = "(sorted.sort_at, uri) " .. operator .. " ((" .. timestamp .. ")::timestamptz, " .. uri .. ")"
-  end
-  values[#values + 1] = limit + 1
-  local ordering = direction == "asc" and "ASC" or "DESC"
-  local sort_expression = created_at_sort()
-  local sql = "SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record, " ..
-    "to_char(sorted.sort_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS sort_timestamp " ..
-    "FROM " .. visible_records() .. " CROSS JOIN LATERAL (SELECT " .. sort_expression .. " AS sort_at) sorted WHERE " ..
-    table.concat(where, " AND ") .. " ORDER BY sorted.sort_at " .. ordering .. ", uri " .. ordering ..
-    " LIMIT $" .. #values
-  local rows = query(sql, values)
-  local more = #rows > limit
-  if more then rows[#rows] = nil end
+  local rank_sql = search_rank_for(page.sort_by, values, search, { "record::jsonb->>'title'" })
+  local rows, next_cursor, total_count = query_record_page({
+    query = query, failure = "BadgeDefinitionQueryFailed", record_name = "badge definition", sort_key = created_at_sort(),
+    rank_sql = rank_sql, where = where, values = values, limit = page.limit, cursor = page.cursor,
+    direction = page.direction, include_total = page.include_total,
+  })
   local views, authors_to_hydrate = {}, {}
   for _, row in ipairs(rows) do
     local view = record_view(row)
@@ -77,30 +67,31 @@ local function query_badge_definitions(authors, badge_types, search, limit, curs
       author.organization.indexedAt = author.organization.indexedAt or NULL
     end
   end
-  local next_cursor
-  if more then
-    local last = rows[#rows]
-    next_cursor = cursor_encode({ v = 1, d = direction, t = last.sort_timestamp, u = last.uri })
-  end
-  return views, next_cursor
+  return views, next_cursor, total_count
 end
 
 local function handle_search_badge_definitions()
   keys_only(params, {
-    search = true, authors = true, badgeTypes = true, sortDirection = true, limit = true, cursor = true,
+    search = true, uris = true, authors = true, badgeTypes = true, sortDirection = true, limit = true, cursor = true,
+    includeAwardCount = true, sortBy = true, includeTotal = true,
   })
-  local search = scalar(params, "search")
-  if search == nil then invalid("search is required") end
-  search = search:match("^%s*(.-)%s*$")
-  if search == "" then search = nil end
+  local search = parse_search_term(params)
   local authors = badge_definition_filter_values("authors", valid_did, "valid DIDs")
   local badge_types = badge_definition_filter_values("badgeTypes", nil, nil, 100)
+  local uris = record_uri_values(params, COLLECTION)
   local limit = parse_list_limit(params)
   local direction = parse_sort_direction(params)
-  local cursor = decode_record_cursor(scalar(params, "cursor"), direction, valid_badge_definition_uri)
-  local views, next_cursor = query_badge_definitions(authors, badge_types, search, limit, cursor, direction)
+  local sort_by = parse_search_sort(params)
+  local cursor = decode_keyset_cursor(scalar(params, "cursor"), direction, sort_by == "relevance", valid_badge_definition_uri)
+  local include_award_count = parse_query_flag(params, "includeAwardCount")
+  local include_total = parse_include_total(params)
+  local views, next_cursor, total_count = query_badge_definitions(authors, badge_types, uris, search, {
+    limit = limit, cursor = cursor, direction = direction, sort_by = sort_by, include_total = include_total,
+  })
+  if include_award_count then add_badge_award_counts(views, query) end
   local response = { badgeDefinitions = toarray(views) }
   if next_cursor then response.cursor = next_cursor end
+  if include_total then response.totalCount = total_count end
   return response
 end
 

@@ -160,8 +160,8 @@ assert(#calls == 3, 'one exact lookup and one bulk lookup for each Certified col
 local profile_values = table.concat(calls[2].values, '|')
 assert(profile_values:find('${authorDid}', 1, true) and profile_values:find('${evaluatorDid}', 1, true))
 assert(profile_values:find('${missingDid}', 1, true) and not profile_values:find('${omittedDid}', 1, true))
-assert(#calls[2].values == 4 and #calls[3].values == 4, 'identity lookups deduplicate evaluator DIDs')
-assert(calls[1].values[1] == '${EVALUATION}' and calls[1].values[2] == '${evaluationUri}')
+assert(#calls[2].values == 3 and #calls[3].values == 3, 'identity lookups deduplicate evaluator DIDs')
+assert(calls[1].sql:find("collection = '${EVALUATION}'", 1, true) and calls[1].values[1] == '${evaluationUri}')
 `,
   });
   assert.equal(result.status, 0, `${result.stderr}${result.stdout}`);
@@ -346,8 +346,8 @@ assert(second_cursor.u == '${good.uri}')
 params.cursor = second_page.cursor
 local third_page = handle()
 assert(#third_page.evaluations == 1 and third_page.evaluations[1].uri == '${last.uri}' and third_page.cursor == nil)
-assert(calls[4].values[2] == '${malformed.sort_timestamp}' and calls[4].values[3] == '${malformed.uri}')
-assert(calls[7].values[2] == '${good.sort_timestamp}' and calls[7].values[3] == '${good.uri}')
+assert(calls[4].values[1] == '${malformed.sort_timestamp}' and calls[4].values[2] == '${malformed.uri}')
+assert(calls[7].values[1] == '${good.sort_timestamp}' and calls[7].values[2] == '${good.uri}')
 `,
   });
   assert.equal(result.status, 0, `${result.stderr}${result.stdout}`);
@@ -412,6 +412,60 @@ assert(token.u == '${rows[9].uri}', 'continuation cursor must advance past the l
 `,
   });
   assert.equal(result.status, 0, `${result.stderr}${result.stdout}`);
+  const counted = runLua({
+    endpoint: "listEvaluations",
+    params: { limit: "1", includeTotal: true },
+    queryResults: [
+      queryResults[0].map((row) => ({ ...row, total_count: "0" })),
+      ...queryResults.slice(1),
+    ],
+    assertions: `
+assert(result.totalCount == 0 and #result.evaluations == 0 and result.cursor ~= nil)
+assert(#calls == 10 and calls[1].sql:find('COUNT(*)', 1, true))
+for i = 2, #calls do
+  assert(not calls[i].sql:find('COUNT(*)', 1, true), 'only count in the first batch')
+end
+`,
+  });
+  assert.equal(counted.status, 0, `${counted.stderr}${counted.stdout}`);
+});
+
+test("listEvaluations emits a cursor when a later batch hits limit with unscanned rows remaining", () => {
+  const tooManyEvaluators = Array(1001).fill("did:plc:ffffffffffffffffffffffff");
+  const makeRow = (name, second, recordJson = evaluationRecord) => ({
+    ...evaluationRow,
+    uri: `at://${authorDid}/${EVALUATION}/${name}`,
+    record: name,
+    record_json: recordJson,
+    sort_timestamp: `2025-01-01T00:00:${String(second).padStart(2, "0")}.000000Z`,
+  });
+  const valid1 = makeRow("valid-1", 59);
+  const invalid2 = makeRow("invalid-2", 58, { ...evaluationRecord, evaluators: tooManyEvaluators });
+  const valid3 = makeRow("valid-3", 57);
+  const valid4 = makeRow("valid-4", 56);
+  // Batch 1 (limit=2 -> LIMIT 3) returns [valid1, invalid2, valid3]; lookahead sets continuation.
+  // Batch 2 (limit=2 -> LIMIT 3) returns only [valid3, valid4] (continuation is nil),
+  // hits limit after valid3, and must still emit a cursor so valid4 remains reachable.
+  const result = runLua({
+    endpoint: "listEvaluations",
+    params: { limit: "2", includeTotal: true },
+    queryResults: [
+      [valid1, invalid2, valid3].map((row) => ({ ...row, total_count: "3" })),
+      [valid3, valid4],
+      [authorProfile, evaluatorProfile],
+      [evaluatorOrganization],
+    ],
+    assertions: `
+assert(result.totalCount == 3)
+assert(#result.evaluations == 2)
+assert(result.evaluations[1].uri == '${valid1.uri}')
+assert(result.evaluations[2].uri == '${valid3.uri}')
+assert(result.cursor ~= nil, 'unscanned valid4 in batch 2 must emit a cursor')
+local token = json.decode(result.cursor:gsub('..', function(pair) return string.char(tonumber(pair, 16)) end))
+assert(token.u == '${valid3.uri}', 'cursor must point at the last scanned row (valid3)')
+`,
+  });
+  assert.equal(result.status, 0, `${result.stderr}${result.stdout}`);
 });
 
 test("listEvaluations accepts 100 entries per filter and a 100-record page", () => {
@@ -426,10 +480,11 @@ test("listEvaluations accepts 100 entries per filter and a 100-record page", () 
     queryResults: [[]],
     assertions: `
 assert(#result.evaluations == 0 and result.cursor == nil)
-assert(#calls[1].values == 5 and calls[1].values[5] == 101)
-assert(calls[1].sql:find('evaluation.did IN ($2)', 1, true))
-assert(calls[1].sql:find("evaluator.value->>'did' IN ($3)", 1, true))
-assert(calls[1].sql:find("evaluation.record::jsonb->'subject'->>'uri' IN ($4)", 1, true))
+assert(#calls[1].values == 4 and calls[1].values[4] == 101)
+assert(calls[1].sql:find('evaluation.did IN ($1)', 1, true))
+assert(calls[1].sql:find("evaluation.record::jsonb->'evaluators' @> ANY (ARRAY(SELECT jsonb_build_array(jsonb_build_object('did', wanted.value)) " ..
+  "FROM unnest(ARRAY[$2::text]) AS wanted(value)))", 1, true))
+assert(calls[1].sql:find("evaluation.record::jsonb->'subject'->>'uri' IN ($3)", 1, true))
 `,
   });
   assert.equal(result.status, 0, `${result.stderr}${result.stdout}`);
@@ -456,13 +511,14 @@ assert(result.evaluations[1].record.evaluators[101].did == '${omittedDid}')
 assert(result.evaluations[1].evaluators[101].did == '${omittedDid}')
 assert(result.evaluations[1].evaluators[101].profile == nil and result.evaluations[1].evaluators[101].organization == nil)
 local sql = calls[1].sql
-assert(sql:find('evaluation.did IN ($2, $3)', 1, true), 'authors use OR and duplicate input DIDs are removed')
-assert(sql:find('jsonb_array_elements(', 1, true) and sql:find("evaluator.value->>'did' IN ($4, $5)", 1, true),
-  'evaluator filtering inspects every original DID object, not only hydrated positions')
-assert(sql:find("evaluation.record::jsonb->'subject'->>'uri' IN ($6, $7)", 1, true),
+assert(sql:find('evaluation.did IN ($1, $2)', 1, true), 'authors use OR and duplicate input DIDs are removed')
+assert(sql:find("evaluation.record::jsonb->'evaluators' @> ANY (ARRAY(SELECT jsonb_build_array(jsonb_build_object('did', wanted.value)) " ..
+  "FROM unnest(ARRAY[$3::text, $4::text]) AS wanted(value)))", 1, true),
+  'evaluator filtering matches every original DID object, not only hydrated positions')
+assert(sql:find("evaluation.record::jsonb->'subject'->>'uri' IN ($5, $6)", 1, true),
   'subjects match their original strong-reference URI values')
 assert(sql:find(' AND ', 1, true), 'different filters combine with AND')
-assert(calls[1].values[4] == '${omittedDid}' and calls[1].values[5] == '${evaluatorDid}')
+assert(calls[1].values[3] == '${omittedDid}' and calls[1].values[4] == '${evaluatorDid}')
 local hydrated_dids = table.concat(calls[2].values, '|')
 assert(not hydrated_dids:find('${omittedDid}', 1, true), 'entries beyond position 100 are filtered but not hydrated')
 `,
@@ -528,8 +584,8 @@ test("listEvaluations applies an ascending tuple cursor and rejects cursors boun
     assertions: `
 assert(#result.evaluations == 1 and result.evaluations[1].uri == '${afterUri}' and result.cursor == nil)
 assert(calls[1].sql:find('(sorted.sort_at, evaluation.uri) >', 1, true))
-assert(calls[1].values[2] == '2025-01-01T00:00:00.000000Z' and calls[1].values[3] == '${beforeUri}')
-assert(calls[1].values[4] == 2)
+assert(calls[1].values[1] == '2025-01-01T00:00:00.000000Z' and calls[1].values[2] == '${beforeUri}')
+assert(calls[1].values[3] == 2)
 `,
   });
   assert.equal(page.status, 0, `${page.stderr}${page.stdout}`);
@@ -578,7 +634,7 @@ test("listEvaluations rejects invalid filters and separates database failures fr
     queryResults: [[]],
     assertions: `
 assert(type(result.evaluations) == 'table' and #result.evaluations == 0 and result.cursor == nil)
-assert(calls[1].values[1] == '${EVALUATION}' and calls[1].values[2] == 26)
+assert(calls[1].sql:find("evaluation.collection = '${EVALUATION}'", 1, true) and calls[1].values[1] == 26)
 assert(calls[1].sql:find('ORDER BY sorted.sort_at DESC, evaluation.uri DESC', 1, true))
 assert(#calls == 1, 'an empty page does not hydrate actors')
 `,

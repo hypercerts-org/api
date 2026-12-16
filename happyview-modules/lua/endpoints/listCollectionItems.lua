@@ -21,6 +21,19 @@ local function visible_records(alias, joiner)
   return "(SELECT r.* FROM happyview_records AS r WHERE NOT EXISTS (SELECT 1 FROM hc_validation.invalid_records AS i WHERE i.uri = r.uri AND i.cid = r.cid AND i.collection = r.collection)) AS " .. name
 end
 
+-- A handler's fixed collection name as an SQL string literal. PostgreSQL can
+-- only use a partial index (`WHERE collection = '...'`) when the query shows
+-- the name: behind a bound parameter, a reused generic plan cannot prove the
+-- index applies and silently skips it. Pass only constants from handler code,
+-- never request input, which stays bound. The name may contain only NSID
+-- characters, so it can never end the quoted literal.
+local function collection_literal(collection)
+  if type(collection) ~= "string" or not collection:match("^%a[%w%.%-]*$") then
+    error("collection_literal: not a fixed collection name", 0)
+  end
+  return "'" .. collection .. "'"
+end
+
 local function invalid(message)
   error("InvalidRequest: " .. message, 0)
 end
@@ -41,15 +54,6 @@ local function scalar(params, key)
   end
   return tostring(value)
 end
-
--- luacheck: push ignore 211
--- Like scalar(), but a boolean comes back as "true" or "false": HappyView can hand
--- boolean-typed query parameters to Lua as booleans rather than strings.
-local function scalar_or_boolean(values, key)
-  if type(values[key]) == "boolean" then return tostring(values[key]) end
-  return scalar(values, key)
-end
--- luacheck: pop
 
 local function valid_did(value)
   if type(value) ~= "string" or #value > 2048 then return false end
@@ -110,38 +114,32 @@ local function activity_projection_identity_did(identifier)
   return nil
 end
 
-local function activity_projection_identity_key(uri, cid)
-  return uri .. "\0" .. cid
-end
-
-local function activity_projection_load_contributor_information(references)
-  local rows_by_version = {}
-  for first = 1, #references, 500 do
-    local values, predicates = { ACTIVITY_PROJECTION_CONTRIBUTOR_INFORMATION }, {}
-    local last = math.min(first + 499, #references)
+-- Match contributor-information strong references by AT-URI while preserving
+-- contributorIdentity.cid on each projected contributor.
+local function activity_projection_load_contributor_information(uris)
+  local rows_by_uri = {}
+  for first = 1, #uris, 500 do
+    local values, placeholders = {}, {}
+    local last = math.min(first + 499, #uris)
     for index = first, last do
-      local reference = references[index]
-      values[#values + 1] = reference.uri
-      local uri_parameter = "$" .. #values
-      values[#values + 1] = reference.cid
-      local cid_parameter = "$" .. #values
-      predicates[#predicates + 1] = "(uri = " .. uri_parameter .. " AND cid = " .. cid_parameter .. ")"
+      values[#values + 1] = uris[index]
+      placeholders[#placeholders + 1] = "$" .. #values
     end
     local rows = activity_projection_query(
       "SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record " ..
-        "FROM " .. visible_records() .. " WHERE collection = $1 AND (" .. table.concat(predicates, " OR ") .. ")",
+        "FROM " .. visible_records() .. " WHERE collection = " .. collection_literal(ACTIVITY_PROJECTION_CONTRIBUTOR_INFORMATION) .. " AND uri IN (" .. table.concat(placeholders, ", ") .. ")",
       values)
     for _, row in ipairs(rows) do
-      rows_by_version[activity_projection_identity_key(row.uri, row.cid)] = row
+      rows_by_uri[row.uri] = row
     end
   end
-  return rows_by_version
+  return rows_by_uri
 end
 
 local function activity_projection_load_actor_records(collection, dids)
   local by_did = {}
   for first = 1, #dids, 500 do
-    local values, placeholders = { collection }, {}
+    local values, placeholders = {}, {}
     local last = math.min(first + 499, #dids)
     for index = first, last do
       values[#values + 1] = dids[index]
@@ -149,7 +147,7 @@ local function activity_projection_load_actor_records(collection, dids)
     end
     local rows = activity_projection_query(
       "SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record " ..
-        "FROM " .. visible_records() .. " WHERE collection = $1 AND rkey = 'self' AND did IN (" .. table.concat(placeholders, ", ") .. ")",
+        "FROM " .. visible_records() .. " WHERE collection = " .. collection_literal(collection) .. " AND rkey = 'self' AND did IN (" .. table.concat(placeholders, ", ") .. ")",
       values)
     for _, row in ipairs(rows) do by_did[row.did] = row end
   end
@@ -176,7 +174,7 @@ local function activity_projection_view(row)
 end
 
 local function activity_projection_hydrate_views(views)
-  local references, seen_references = {}, {}
+  local information_uris, seen_information_uris = {}, {}
   local author_dids, seen_authors = {}, {}
   local profile_dids, seen_profiles = {}, {}
   local projected_contributors, contributor_resolutions = {}, {}
@@ -201,12 +199,8 @@ local function activity_projection_hydrate_views(views)
           local identity = source.contributorIdentity
           local resolution = { projection = projection }
           if type(identity) == "table" and type(identity.uri) == "string" and type(identity.cid) == "string" then
-            local key = activity_projection_identity_key(identity.uri, identity.cid)
-            resolution.information_key = key
-            if not seen_references[key] then
-              seen_references[key] = true
-              references[#references + 1] = { uri = identity.uri, cid = identity.cid }
-            end
+            resolution.information_uri = identity.uri
+            activity_projection_add_unique(information_uris, seen_information_uris, identity.uri)
           elseif type(identity) == "table" then
             resolution.identifier = identity.identity
           end
@@ -217,12 +211,12 @@ local function activity_projection_hydrate_views(views)
     end
   end
 
-  local contributor_information = activity_projection_load_contributor_information(references)
+  local contributor_information = activity_projection_load_contributor_information(information_uris)
   for _, resolution in ipairs(contributor_resolutions) do
     local projection = resolution.projection
     local identifier = resolution.identifier
-    if resolution.information_key then
-      local row = contributor_information[resolution.information_key]
+    if resolution.information_uri then
+      local row = contributor_information[resolution.information_uri]
       if row then
         local information = activity_projection_record_view(row, true)
         projection.contributorInformation = information
@@ -300,14 +294,14 @@ end
 
 local function feature_projection_load_actor_records(collection, dids)
   if #dids == 0 then return {} end
-  local values, placeholders = { collection }, {}
+  local values, placeholders = {}, {}
   for _, did in ipairs(dids) do
     values[#values + 1] = did
     placeholders[#placeholders + 1] = "$" .. #values
   end
   local rows = feature_projection_query(
     "SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record " ..
-      "FROM " .. visible_records() .. " WHERE collection = $1 AND rkey = 'self' AND did IN (" .. table.concat(placeholders, ", ") .. ")",
+      "FROM " .. visible_records() .. " WHERE collection = " .. collection_literal(collection) .. " AND rkey = 'self' AND did IN (" .. table.concat(placeholders, ", ") .. ")",
     values)
   local by_did = {}
   for _, row in ipairs(rows) do by_did[row.did] = row end
@@ -423,6 +417,66 @@ local function decode_record_cursor(token, direction, record_uri, valid_t)
     return valid and collection == record_uri
   end)
 end
+
+-- The next-page cursor after `row`. Pages ranked by relevance (see
+-- rankedKeyset.lua) use version 2, which also carries the row's rank.
+local function keyset_cursor_encode(direction, row, ranked, signature)
+  if not ranked then
+    return cursor_encode({ v = 1, d = direction, t = row.sort_timestamp, u = row.uri, f = signature })
+  end
+  return cursor_encode({
+    v = 2, s = "relevance", d = direction, r = tonumber(row.search_rank), t = row.sort_timestamp, u = row.uri,
+  })
+end
+
+-- The keyset condition that continues a page after cursor {t, u}: later rows for
+-- asc, earlier ones for desc, comparing the query's sort_at and uri columns.
+-- Binds t and u to values; nil without a cursor.
+local function keyset_after_sql(values, cursor, direction)
+  if not cursor then return nil end
+  values[#values + 1] = cursor.t
+  local timestamp = "$" .. #values .. "::timestamptz"
+  values[#values + 1] = cursor.u
+  local uri = "$" .. #values
+  local operator = direction == "asc" and ">" or "<"
+  return "(sort_at, uri) " .. operator .. " (" .. timestamp .. ", " .. uri .. ")"
+end
+
+-- keyset_cursor_encode for the last row of a plain page. Fails as
+-- "<failure>: next-page cursor fields unavailable" when the row lacks its
+-- sort_timestamp or uri.
+local function next_page_cursor(direction, last, failure)
+  if not last or type(last.sort_timestamp) ~= "string" or type(last.uri) ~= "string" then
+    error(failure .. ": next-page cursor fields unavailable", 0)
+  end
+  return keyset_cursor_encode(direction, last)
+end
+
+-- decode_record_cursor, or for ranked pages a version 2 cursor with its rank.
+-- A cursor from the other kind of page is rejected.
+local function decode_keyset_cursor(token, direction, ranked, record_uri)
+  if not ranked then return decode_record_cursor(token, direction, record_uri) end
+  if token == nil then return nil end
+  local ok, value = pcall(json.decode, decode_hex_cursor_token(token))
+  if not ok or type(value) ~= "table" or value.v ~= 2 or value.s ~= "relevance" or value.d ~= direction
+    or type(value.r) ~= "number" or value.r % 1 ~= 0 or value.r < 0 or value.r > 5
+    or type(value.t) ~= "string" or type(value.u) ~= "string" then
+    invalid("cursor is malformed or belongs to another sortBy or sortDirection")
+  end
+  local keys = { v = true, s = true, d = true, r = true, t = true, u = true }
+  for key in pairs(value) do
+    if not keys[key] then invalid("cursor is malformed") end
+  end
+  local valid_uri
+  if type(record_uri) == "function" then
+    valid_uri = record_uri(value.u)
+  else
+    local valid, collection = valid_record_uri(value.u)
+    valid_uri = valid and collection == record_uri
+  end
+  if not valid_datetime(value.t) or not valid_uri then invalid("cursor is malformed") end
+  return value
+end
 -- luacheck: pop
 
 local ITEM_COLLECTION = "org.hypercerts.collection"
@@ -455,32 +509,26 @@ local function collection_items_query(sql, values)
   return result
 end
 
-local function collection_items_key(uri, cid)
-  return uri .. "\0" .. cid
-end
-
-local function collection_items_bind_exact(collection, references)
-  local rows_by_version = {}
-  for first = 1, #references, 300 do
-    local values, predicates = { collection }, {}
-    local last = math.min(first + 299, #references)
+-- Match embedded item references by AT-URI: HappyView indexes only the current
+-- version at each URI, while itemIdentifier retains the pinned CID.
+local function collection_items_load_by_uri(collection, uris)
+  local rows_by_uri = {}
+  for first = 1, #uris, 300 do
+    local values, placeholders = {}, {}
+    local last = math.min(first + 299, #uris)
     for index = first, last do
-      local reference = references[index]
-      values[#values + 1] = reference.uri
-      local uri_parameter = "$" .. #values
-      values[#values + 1] = reference.cid
-      local cid_parameter = "$" .. #values
-      predicates[#predicates + 1] = "(uri = " .. uri_parameter .. " AND cid = " .. cid_parameter .. ")"
+      values[#values + 1] = uris[index]
+      placeholders[#placeholders + 1] = "$" .. #values
     end
     local rows = collection_items_query(
       "SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record " ..
-        "FROM " .. visible_records() .. " WHERE collection = $1 AND (" .. table.concat(predicates, " OR ") .. ")",
+        "FROM " .. visible_records() .. " WHERE collection = " .. collection_literal(collection) .. " AND uri IN (" .. table.concat(placeholders, ", ") .. ")",
       values)
     for _, row in ipairs(rows) do
-      rows_by_version[collection_items_key(row.uri, row.cid)] = row
+      rows_by_uri[row.uri] = row
     end
   end
-  return rows_by_version
+  return rows_by_uri
 end
 
 local function collection_items_feature_view(row)
@@ -506,7 +554,7 @@ local function collection_items_summary(row)
 end
 
 local function collection_items_resolve(items)
-  local references = {
+  local uris = {
     [ITEM_ACTIVITY] = {},
     [ITEM_COLLECTION] = {},
     [ITEM_FEATURE] = {},
@@ -518,23 +566,20 @@ local function collection_items_resolve(items)
       error("CollectionQueryFailed: indexed collection item has an invalid strong reference", 0)
     end
     local valid, target_collection = valid_record_uri(source.uri)
-    if valid and references[target_collection] then
-      local key = collection_items_key(source.uri, source.cid)
-      if not seen[target_collection][key] then
-        seen[target_collection][key] = true
-        references[target_collection][#references[target_collection] + 1] = { uri = source.uri, cid = source.cid }
-      end
+    if valid and uris[target_collection] and not seen[target_collection][source.uri] then
+      seen[target_collection][source.uri] = true
+      uris[target_collection][#uris[target_collection] + 1] = source.uri
     end
   end
 
-  local activity_rows = collection_items_bind_exact(ITEM_ACTIVITY, references[ITEM_ACTIVITY])
-  local collection_rows = collection_items_bind_exact(ITEM_COLLECTION, references[ITEM_COLLECTION])
-  local feature_rows = collection_items_bind_exact(ITEM_FEATURE, references[ITEM_FEATURE])
+  local activity_rows = collection_items_load_by_uri(ITEM_ACTIVITY, uris[ITEM_ACTIVITY])
+  local collection_rows = collection_items_load_by_uri(ITEM_COLLECTION, uris[ITEM_COLLECTION])
+  local feature_rows = collection_items_load_by_uri(ITEM_FEATURE, uris[ITEM_FEATURE])
 
   local activities, activity_views = {}, {}
-  for key, row in pairs(activity_rows) do
+  for uri, row in pairs(activity_rows) do
     local view = activity_projection_view(row)
-    activities[key] = view
+    activities[uri] = view
     activity_views[#activity_views + 1] = view
   end
   activity_projection_hydrate_views(activity_views)
@@ -543,17 +588,17 @@ local function collection_items_resolve(items)
   end
 
   local features, feature_views = {}, {}
-  for key, row in pairs(feature_rows) do
+  for uri, row in pairs(feature_rows) do
     local view = collection_items_feature_view(row)
-    features[key] = view
+    features[uri] = view
     feature_views[#feature_views + 1] = view
   end
   collection_items_hydrate_features(feature_views)
 
   local resolved = {}
-  for key, view in pairs(activities) do resolved[key] = view end
-  for key, row in pairs(collection_rows) do resolved[key] = collection_items_summary(row) end
-  for key, view in pairs(features) do resolved[key] = view end
+  for uri, view in pairs(activities) do resolved[uri] = view end
+  for uri, row in pairs(collection_rows) do resolved[uri] = collection_items_summary(row) end
+  for uri, view in pairs(features) do resolved[uri] = view end
   return resolved
 end
 
@@ -569,8 +614,8 @@ local function collection_items_response()
 
   local collection_rows = collection_items_query(
     "SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record " ..
-      "FROM " .. visible_records() .. " WHERE collection = $1 AND uri = $2 LIMIT 1",
-    { ITEM_COLLECTION, collection_uri })
+      "FROM " .. visible_records() .. " WHERE collection = " .. collection_literal(ITEM_COLLECTION) .. " AND uri = $1 LIMIT 1",
+    { collection_uri })
   if #collection_rows == 0 then error("RecordNotFound: collection record is not indexed", 0) end
 
   local record = json.decode(collection_rows[1].record)
@@ -599,7 +644,7 @@ local function collection_items_response()
   local resolved = collection_items_resolve(page_sources)
   for index, source in ipairs(page_sources) do
     local reference = source.itemIdentifier
-    page[index].record = resolved[collection_items_key(reference.uri, reference.cid)] or ITEM_NULL
+    page[index].record = resolved[reference.uri] or ITEM_NULL
   end
 
   local response = { items = toarray(page) }
