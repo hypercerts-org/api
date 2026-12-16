@@ -79,11 +79,13 @@
         "../../lua/shared/recordView.lua",
         "../../lua/shared/actorView.lua",
         "../../lua/shared/queryFlag.lua",
+        "../../lua/shared/includeTotal.lua",
         "../../lua/shared/badgeAwardResponse.lua",
         "../../lua/shared/badgeAwardCount.lua",
         "../../lua/shared/rankedKeyset.lua",
         "../../lua/shared/recordListPage.lua",
-        "../../lua/shared/searchRelevance.lua"
+        "../../lua/shared/searchRelevance.lua",
+        "../../lua/shared/textSearch.lua"
       ],
       "config": {
         "script_type": "lua",

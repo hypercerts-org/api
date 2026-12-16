@@ -68,6 +68,7 @@
         "../../lua/shared/measurementQuery.lua",
         "../../lua/shared/nsidValidation.lua",
         "../../lua/shared/listWhere.lua",
+        "../../lua/shared/arrayContains.lua",
         "../../lua/shared/createdAtSort.lua"
       ],
       "config": {

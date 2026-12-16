@@ -1,5 +1,7 @@
 -- 500 records per collection. Every tenth record matches the selective
 -- filters; the final match is hidden. Repeated subjects must count once.
+-- Badge definitions: 5 titled "Wetland steward", a "Kenya" description on
+-- every 100th, and literal wildcard characters on definition 3.
 WITH kinds(nsid) AS (VALUES
   ('app.certified.badge.definition'), ('app.certified.badge.response'), ('app.certified.badge.award'),
   ('app.certified.location'), ('app.certified.link.evm'),
@@ -25,7 +27,12 @@ INSERT INTO happyview_records
 SELECT repo || nsid || '/' || rkey, did, nsid, rkey,
   (jsonb_build_object('$type', nsid, 'createdAt', stamp) ||
    CASE nsid
-     WHEN 'app.certified.badge.definition' THEN jsonb_build_object('badgeType', kind)
+     WHEN 'app.certified.badge.definition' THEN jsonb_strip_nulls(jsonb_build_object('badgeType', kind,
+       'title', CASE WHEN i % 100 = 7 THEN 'Wetland steward ' ELSE 'Badge ' END || i,
+       'description', CASE
+         WHEN i = 3 THEN 'Rate %_!\'
+         WHEN i % 2 = 0 THEN 'Awarded for restoration in ' || CASE WHEN i % 100 = 0 THEN 'Kenya' ELSE 'Uganda' END
+       END))
      WHEN 'app.certified.badge.award' THEN jsonb_build_object(subject_key, did, 'badge',
        jsonb_build_object('uri', repo || 'app.certified.badge.definition/' || rkey, 'cid', cid))
      WHEN 'app.certified.badge.response' THEN jsonb_build_object('response', 'accepted', 'badgeAward',

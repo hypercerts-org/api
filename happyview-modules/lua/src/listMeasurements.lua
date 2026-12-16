@@ -19,15 +19,8 @@ local function measurement_list_query(authors, subjects, limit, cursor, directio
   if uris then add_in(where, values, "measurement.uri", uris) end
   if authors then add_in(where, values, "measurement.did", authors) end
   if subjects then
-    if #subjects == 0 then
-      where[#where + 1] = "FALSE"
-    else
-      local source = "CASE WHEN jsonb_typeof(measurement.record::jsonb->'subjects') = 'array' " ..
-        "THEN measurement.record::jsonb->'subjects' ELSE '[]'::jsonb END"
-      local placeholders = bind_values(values, subjects)
-      where[#where + 1] = "EXISTS (SELECT 1 FROM jsonb_array_elements(" .. source .. ") AS subject(value) " ..
-        "WHERE subject.value->>'uri' IN (" .. table.concat(placeholders, ", ") .. "))"
-    end
+    -- hc_measurement_subjects indexes this array expression; keep it identical.
+    add_array_contains_any(where, values, "measurement.record::jsonb->'subjects'", { "uri" }, subjects)
   end
 
   local rows, next_cursor, total_count = query_record_page({

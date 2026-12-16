@@ -53,6 +53,8 @@
         "../../lua/shared/recordView.lua",
         "../../lua/shared/profile.lua",
         "../../lua/shared/identityResolver.lua",
+        "../../lua/shared/actorHandle.lua",
+        "../../lua/shared/actorDid.lua",
         "../../lua/shared/profileLookup.lua"
       ],
       "config": {
@@ -107,6 +109,8 @@
         "../../lua/shared/recordListPage.lua",
         "../../lua/shared/organizationRecordFilter.lua",
         "../../lua/shared/searchRelevance.lua",
+        "../../lua/shared/textSearch.lua",
+        "../../lua/shared/profileSearch.lua",
         "../../lua/shared/profileList.lua"
       ],
       "config": {
@@ -142,6 +146,8 @@
         "../../lua/shared/recordListPage.lua",
         "../../lua/shared/organizationRecordFilter.lua",
         "../../lua/shared/searchRelevance.lua",
+        "../../lua/shared/textSearch.lua",
+        "../../lua/shared/profileSearch.lua",
         "../../lua/shared/profileList.lua"
       ],
       "config": {
