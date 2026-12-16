@@ -174,7 +174,6 @@ local function get_badge_award(uri)
     "FROM " .. visible_records("award") .. " " ..
     "LEFT JOIN " .. visible_records("badge") .. " ON badge.collection = $3 " ..
     "AND badge.uri = award.record::jsonb->'badge'->>'uri' " ..
-    "AND badge.cid = award.record::jsonb->'badge'->>'cid' " ..
     "LEFT JOIN LATERAL (SELECT response.uri, response.cid, response.indexed_at, response.did, response.record " ..
     "FROM " .. visible_records("response") .. " WHERE response.collection = $4 AND response.did = " .. recipient_did .. " " ..
     "AND response.record::jsonb->'badgeAward'->>'uri' = award.uri " ..
