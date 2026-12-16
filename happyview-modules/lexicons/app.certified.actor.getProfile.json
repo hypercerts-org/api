@@ -4,7 +4,7 @@
   "defs": {
     "main": {
       "type": "query",
-      "description": "Gets an indexed Certified profile by DID or handle. Handles resolve to a DID through com.atproto.identity.resolveHandle on the configured resolver, or on https://slingshot.microcosm.blue when none is configured; no DID document is fetched for independent verification. Authentication is not required.",
+      "description": "Gets an indexed Certified profile by DID or handle. A handle costs one blue.microcosm.identity.resolveMiniDoc lookup on the configured resolver, or on https://slingshot.microcosm.blue when none is configured, which must return a valid DID together with the same handle; a handle that resolves to a DID one way only is rejected. A DID makes no resolver call. No DID document is fetched for independent verification. Authentication is not required.",
       "parameters": {
         "type": "params",
         "required": ["actor"],
@@ -23,7 +23,7 @@
       "errors": [
         { "name": "InvalidRequest", "description": "The actor is not a valid DID or handle, or an unsupported parameter was supplied." },
         { "name": "HandleResolverConfigError", "description": "HYPERCERTS_HANDLE_RESOLVER_URL is set but is not a valid HTTPS origin." },
-        { "name": "HandleResolutionFailed", "description": "The handle could not be resolved to a valid DID." },
+        { "name": "HandleResolutionFailed", "description": "The resolver did not return a valid DID and matching handle." },
         { "name": "RecordNotFound", "description": "The actor was identified, but no indexed Certified profile exists." },
         { "name": "ProfileQueryFailed", "description": "The indexed profile could not be queried." }
       ]

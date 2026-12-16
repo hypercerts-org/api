@@ -1,9 +1,11 @@
 function handle()
-  keys_only(params, { actor = true })
-  local did = scalar(params, "actor")
-  if not valid_did(did) then invalid("actor must be a valid DID") end
-
+  local did, handle = actor_identifier()
+  if handle then did, handle = actor_mini_doc(nil, handle) end
   local actor = lookup_actors({ did })[1]
-  hydrate_actor_handle(actor)
+  if handle then
+    actor.handle = handle
+  else
+    actor.did, actor.handle = actor_mini_doc(did, nil)
+  end
   return { actor = actor }
 end

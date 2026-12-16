@@ -45,17 +45,12 @@ local function feature_hydrate(views)
 end
 
 local function feature_list_rows(filters, limit, cursor, direction)
-  local where, binds = { "feature.collection = $1" }, { FEATURE_COLLECTION }
+  local where, binds = { "feature.collection = " .. collection_literal(FEATURE_COLLECTION) }, {}
   local uris = record_uri_values(params, FEATURE_COLLECTION)
   if uris then add_in(where, binds, "feature.uri", uris) end
   if filters.authors then add_in(where, binds, "feature.did", filters.authors) end
   feature_add_types(where, filters.types, binds)
-  if filters.hasOrganizationRecord ~= nil then
-    local predicate = filters.hasOrganizationRecord and "EXISTS" or "NOT EXISTS"
-    where[#where + 1] = predicate .. " (SELECT 1 FROM " .. visible_records("organization") .. " " ..
-      "WHERE organization.collection = 'app.certified.actor.organization' " ..
-      "AND organization.rkey = 'self' AND organization.did = feature.did)"
-  end
+  add_organization_record_filter(where, filters.hasOrganizationRecord, "feature.did")
   return query_record_page({
     query = feature_query_rows, failure = "FeatureQueryFailed",
     alias = "feature", sort_key = created_at_sort("feature"), where = where, values = binds,

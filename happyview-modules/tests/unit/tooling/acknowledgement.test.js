@@ -95,7 +95,7 @@ assert(view.author.did == '${authorDid}')
 assert(view.author.profile.uri == '${authorProfile.uri}' and view.author.profile.record.displayName == 'Acknowledgement publisher')
 assert(view.author.organization.uri == '${authorOrganization.uri}' and view.author.organization.record.organizationType[1] == 'nonprofit')
 assert(#calls == 3, 'perform exact lookup and publisher-profile/organization hydration')
-assert(calls[1].values[1] == '${ACKNOWLEDGEMENT}' and calls[1].values[2] == '${acknowledgementUri}')
+assert(calls[1].sql:find("collection = '${ACKNOWLEDGEMENT}'", 1, true) and calls[1].values[1] == '${acknowledgementUri}')
 `;
   return spawnSync("lua5.4", ["-e", source], { cwd: root, encoding: "utf8" });
 }
@@ -185,13 +185,13 @@ assert(result.cursor ~= nil)
 local cursor_json = result.cursor:gsub('..', function(pair) return string.char(tonumber(pair, 16)) end)
 local cursor = json.decode(cursor_json)
 assert(cursor.v == 1 and cursor.d == 'asc' and cursor.t == '2025-01-01T00:00:00.000000Z' and cursor.u == '${firstUri}')
-assert(calls[1].values[1] == '${ACKNOWLEDGEMENT}' and calls[1].values[2] == '${authorDid}' and calls[1].values[3] == '${otherAuthorDid}')
-assert(calls[1].values[4] == '${subjectUri}' and calls[1].values[5] == '${otherSubjectUri}' and calls[1].values[6] == 2)
-assert(calls[1].sql:find('acknowledgement.did IN ($2, $3)', 1, true))
-assert(calls[1].sql:find("acknowledgement.record::jsonb->'subject'->>'uri' IN ($4, $5)", 1, true))
+assert(calls[1].sql:find("collection = '${ACKNOWLEDGEMENT}'", 1, true) and calls[1].values[1] == '${authorDid}' and calls[1].values[2] == '${otherAuthorDid}')
+assert(calls[1].values[3] == '${subjectUri}' and calls[1].values[4] == '${otherSubjectUri}' and calls[1].values[5] == 2)
+assert(calls[1].sql:find('acknowledgement.did IN ($1, $2)', 1, true))
+assert(calls[1].sql:find("acknowledgement.record::jsonb->'subject'->>'uri' IN ($3, $4)", 1, true))
 assert(calls[1].sql:find('ORDER BY sorted.sort_at ASC, acknowledgement.uri ASC', 1, true))
 assert(not calls[1].sql:find("subject'->>'cid'", 1, true), 'subject matching ignores CID')
-assert(#calls[2].values == 2 and calls[2].values[2] == '${authorDid}', 'lookahead rows are not hydrated')
+assert(#calls[2].values == 1 and calls[2].values[1] == '${authorDid}', 'lookahead rows are not hydrated')
 `;
   return spawnSync("lua5.4", ["-e", source], { cwd: root, encoding: "utf8" });
 }
@@ -206,11 +206,11 @@ toarray = function(value) return value end
 params = { uri = 'at://author.example/${ACKNOWLEDGEMENT}/ack-one' }
 db = {
   backend = function() return 'postgres' end,
-  raw = function(_, values)
+  raw = function(sql, values)
     calls = calls + 1
     query_values[calls] = values
     if calls == fail_at then error('fixture database failure') end
-    if return_record and values[1] == '${ACKNOWLEDGEMENT}' then
+    if return_record and sql:find("collection = '${ACKNOWLEDGEMENT}'", 1, true) then
       return {{ uri = '${acknowledgementUri}', did = '${authorDid}', cid = '${acknowledgementRow.cid}', indexed_at = '${createdAt}', record = 'acknowledgement-record' }}
     end
     return {}
@@ -223,7 +223,7 @@ local broad_uri = 'at://did:plc:publisher%GG/${ACKNOWLEDGEMENT}/ack-one'
 params = { uri = broad_uri }
 ok, result = pcall(handle)
 assert(not ok and tostring(result):find('RecordNotFound:', 1, true))
-assert(calls == 1 and query_values[1][2] == broad_uri, 'opaque percent sequences must reach exact lookup unchanged')
+assert(calls == 1 and query_values[1][1] == broad_uri, 'opaque percent sequences must reach exact lookup unchanged')
 params = { uri = 'at://did:plc:publisher%/${ACKNOWLEDGEMENT}/ack-one' }
 ok, result = pcall(handle)
 assert(not ok and tostring(result):find('InvalidRequest:', 1, true), 'trailing percent remains invalid')
@@ -326,11 +326,11 @@ local broad_subject = 'at://' .. broad_did .. '/org.hypercerts.claim.activity/ac
 params = { authors = { broad_did }, subjects = { broad_subject } }
 local filtered = handle()
 assert(#filtered.acknowledgements == 0)
-assert(calls == 1 and query_values[1][2] == broad_did and query_values[1][3] == broad_subject,
+assert(calls == 1 and query_values[1][1] == broad_did and query_values[1][2] == broad_subject,
   'broad author and subject DIDs must reach the list query unchanged')
 params = { cursor = '${broadCursor}' }
 local paged = handle()
-assert(#paged.acknowledgements == 0 and calls == 2 and query_values[2][3] == '${broadCursorUri}',
+assert(#paged.acknowledgements == 0 and calls == 2 and query_values[2][2] == '${broadCursorUri}',
   'broad DID cursor URI must reach the list query unchanged')
 `;
   return spawnSync("lua5.4", ["-e", source], { cwd: root, encoding: "utf8" });
@@ -357,12 +357,12 @@ db = {
 dofile('lua/endpoints/listAcknowledgements.lua')
 local first = handle()
 assert(#first.acknowledgements == 0 and first.cursor == nil)
-assert(calls[1].values[1] == '${ACKNOWLEDGEMENT}' and calls[1].values[2] == 26)
+assert(calls[1].sql:find("collection = '${ACKNOWLEDGEMENT}'", 1, true) and calls[1].values[1] == 26)
 assert(calls[1].sql:find('ORDER BY sorted.sort_at DESC, acknowledgement.uri DESC', 1, true))
 params = { limit = '100' }
 local second = handle()
 assert(#second.acknowledgements == 0 and second.cursor == nil)
-assert(calls[2].values[2] == 101, 'the maximum page size fetches one lookahead row')
+assert(calls[2].values[1] == 101, 'the maximum page size fetches one lookahead row')
 fail_query = true
 local ok, failure = pcall(handle)
 assert(not ok and tostring(failure):find('AcknowledgementQueryFailed:', 1, true))

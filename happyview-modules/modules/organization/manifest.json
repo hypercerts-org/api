@@ -47,6 +47,7 @@
       "sourcePath": "../../lua/src/getOrganization.lua",
       "sharedSourcePaths": [
         "../../lua/shared/recordVisibility.lua",
+        "../../lua/shared/collectionLiteral.lua",
         "../../lua/shared/didValidation.lua",
         "../../lua/shared/query.lua",
         "../../lua/shared/recordIdentifier.lua",
@@ -54,7 +55,10 @@
         "../../lua/shared/actorView.lua",
         "../../lua/shared/actorLocation.lua",
         "../../lua/shared/actorLookup.lua",
-        "../../lua/shared/organization.lua"
+        "../../lua/shared/organization.lua",
+        "../../lua/shared/identityResolver.lua",
+        "../../lua/shared/actorHandle.lua",
+        "../../lua/shared/actorDid.lua"
       ],
       "config": {
         "script_type": "lua",
@@ -69,6 +73,7 @@
       "sourcePath": "../../lua/src/getOrganizations.lua",
       "sharedSourcePaths": [
         "../../lua/shared/recordVisibility.lua",
+        "../../lua/shared/collectionLiteral.lua",
         "../../lua/shared/didValidation.lua",
         "../../lua/shared/query.lua",
         "../../lua/shared/recordIdentifier.lua",
@@ -92,6 +97,8 @@
       "sourcePath": "../../lua/src/listOrganizations.lua",
       "sharedSourcePaths": [
         "../../lua/shared/recordVisibility.lua",
+        "../../lua/shared/parsedRecords.lua",
+        "../../lua/shared/collectionLiteral.lua",
         "../../lua/shared/didValidation.lua",
         "../../lua/shared/query.lua",
         "../../lua/shared/queryArray.lua",
@@ -109,7 +116,12 @@
         "../../lua/shared/listWhere.lua",
         "../../lua/shared/queryFlag.lua",
         "../../lua/shared/includeTotal.lua",
+        "../../lua/shared/rankedKeyset.lua",
         "../../lua/shared/recordListPage.lua",
+        "../../lua/shared/searchRelevance.lua",
+        "../../lua/shared/textSearch.lua",
+        "../../lua/shared/profileSearch.lua",
+        "../../lua/shared/organizationSearch.lua",
         "../../lua/shared/organizationList.lua"
       ],
       "config": {
@@ -125,6 +137,8 @@
       "sourcePath": "../../lua/src/searchOrganizations.lua",
       "sharedSourcePaths": [
         "../../lua/shared/recordVisibility.lua",
+        "../../lua/shared/parsedRecords.lua",
+        "../../lua/shared/collectionLiteral.lua",
         "../../lua/shared/didValidation.lua",
         "../../lua/shared/query.lua",
         "../../lua/shared/queryArray.lua",
@@ -142,7 +156,12 @@
         "../../lua/shared/listWhere.lua",
         "../../lua/shared/queryFlag.lua",
         "../../lua/shared/includeTotal.lua",
+        "../../lua/shared/rankedKeyset.lua",
         "../../lua/shared/recordListPage.lua",
+        "../../lua/shared/searchRelevance.lua",
+        "../../lua/shared/textSearch.lua",
+        "../../lua/shared/profileSearch.lua",
+        "../../lua/shared/organizationSearch.lua",
         "../../lua/shared/organizationList.lua"
       ],
       "config": {

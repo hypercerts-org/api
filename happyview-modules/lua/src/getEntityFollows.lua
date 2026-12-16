@@ -6,7 +6,7 @@ local function get_entity_follows()
     actor, "entities", params.entities, valid_subject_record_uri,
     "full AT-URI with a DID authority and valid collection NSID", "app.certified.graph.getEntityFollows")
 
-  local values, requested = { ENTITY_FOLLOW, actor }, {}
+  local values, requested = { actor }, {}
   for _, entity_uri in ipairs(unique_entities) do
     values[#values + 1] = entity_uri
     requested[#requested + 1] = "($" .. #values .. "::text)"
@@ -16,7 +16,7 @@ local function get_entity_follows()
     "WITH requested(target) AS (VALUES " .. table.concat(requested, ", ") .. ") "
       .. "SELECT DISTINCT ON (requested.target) requested.target AS target, uri, did, cid, "
       .. "indexed_at::text AS indexed_at, record::text AS record FROM requested "
-      .. "JOIN " .. visible_records() .. " ON collection = $1 AND did = $2 "
+      .. "JOIN " .. visible_records() .. " ON collection = " .. collection_literal(ENTITY_FOLLOW) .. " AND did = $1 "
       .. "AND record::jsonb->'subject'->>'uri' = requested.target "
       .. "CROSS JOIN LATERAL (SELECT " .. created_at_sort() .. " AS sort_at) sorted "
       .. "ORDER BY requested.target, sorted.sort_at ASC, uri ASC",

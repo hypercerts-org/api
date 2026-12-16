@@ -12,6 +12,7 @@ test("getContributorInformation preserves the exact record and hydrates its publ
   const sources = await Promise.all([
     read("lua/shared/query.lua"),
     read("lua/shared/recordVisibility.lua"),
+    read("lua/shared/collectionLiteral.lua"),
     read("lua/shared/didValidation.lua"),
     read("lua/shared/recordIdentifier.lua"),
     read("lua/shared/contributorInformationValidation.lua"),
@@ -47,16 +48,16 @@ db = {
   backend = function() return "postgres" end,
   raw = function(sql, values)
     calls[#calls + 1] = { sql = sql, values = values }
-    if values[1] == "org.hypercerts.claim.contributorInformation" then
+    if sql:find("collection = 'org.hypercerts.claim.contributorInformation'", 1, true) then
       if record_missing then return {} end
       return { recordRow }
     end
-    if values[1] == "app.certified.actor.profile" then
+    if sql:find("collection = 'app.certified.actor.profile'", 1, true) then
       if fail_profile_lookup then error("database unavailable") end
       return { profileRow }
     end
-    if values[1] == "app.certified.actor.organization" then return {} end
-    error("unexpected query collection: " .. tostring(values[1]))
+    if sql:find("collection = 'app.certified.actor.organization'", 1, true) then return {} end
+    error("unexpected query: " .. sql)
   end,
 }
 params = { uri = uri }
@@ -71,14 +72,14 @@ assert(view.author.profile.record.displayName == "Publisher")
 assert(view.author.profile.indexedAt == JSON_NULL, "a missing profile indexed_at must serialize as JSON null")
 assert(view.author.organization == null)
 assert(#calls == 3)
-assert(calls[1].sql:find("collection = %$1 AND uri = %$2", 1) ~= nil)
-assert(calls[1].values[1] == "org.hypercerts.claim.contributorInformation" and calls[1].values[2] == uri)
+assert(calls[1].sql:find("collection = 'org.hypercerts.claim.contributorInformation' AND uri = $1", 1, true) ~= nil)
+assert(calls[1].values[1] == uri)
 record_missing = true
 local broad_uri = "at://did:plc:publisher%GG/org.hypercerts.claim.contributorInformation/tid"
 params = { uri = broad_uri }
 local broad_ok, broad_error = pcall(handle)
 assert(not broad_ok and tostring(broad_error):find("RecordNotFound:", 1, true) ~= nil)
-assert(#calls == 4 and calls[4].values[2] == broad_uri, "broad DID syntax must reach exact lookup unchanged")
+assert(#calls == 4 and calls[4].values[1] == broad_uri, "broad DID syntax must reach exact lookup unchanged")
 record_missing = false
 local bad_uri_ok, bad_uri_error = pcall(function()
   params = { uri = "at://did:plc:publisher%/org.hypercerts.claim.contributorInformation/tid" }

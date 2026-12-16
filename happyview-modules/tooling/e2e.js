@@ -24,6 +24,7 @@ const MAX_PAGES = 60;
 const FAKE_DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
 const FAKE_URI = `at://${FAKE_DID}/org.hypercerts.collection/3zzzzzzzzzzzz`;
 const GRAPH = "app.certified.graph";
+const FEED = "app.certified.feed";
 const FC = `${GRAPH}.getFollowerCounts`;
 const CC = "org.hypercerts.context.getCommentCounts";
 const LB = "app.certified.badge.listBadgeAwards";
@@ -34,7 +35,7 @@ export function near(a, b) {
 }
 
 /** Thrown to mark a check as not applicable in this environment. */
-class Skip extends Error {}
+export class Skip extends Error {}
 const need = (value, what) => {
   if (value === undefined || value === null || (Array.isArray(value) && !value.length))
     throw new Skip(`no ${what} in this environment`);
@@ -77,6 +78,18 @@ function expectConsistentWalk(w, idOf, label) {
   return `walked ${ids.length} in ${w.pages} page(s)${w.complete ? "" : " (capped)"}`;
 }
 
+// HappyView can proxy unknown methods to the authority's PDS. On older
+// deployments that PDS returns AuthMissing even though searchActors is public.
+function unavailableMethod({ status, json }) {
+  if (status === 401) {
+    return json?.error === "AuthMissing" && json?.message === "Authentication Required";
+  }
+  return (
+    (status === 400 || status === 404) &&
+    (json?.error === "MethodNotImplemented" || json?.message === "Unknown method")
+  );
+}
+
 export function buildChecks(get) {
   /** @type {Record<string, any>} */
   const s = {};
@@ -90,8 +103,11 @@ export function buildChecks(get) {
   };
   // Nightly runs main's checks against every environment. One that has not
   // deployed a parameter yet rejects it as unknown: skip the check there.
-  const getOkIfSupported = async (nsid, params) => {
+  const getOkIfSupported = async (nsid, params, { probeMethod = false } = {}) => {
     const res = await get(nsid, params);
+    if (probeMethod && unavailableMethod(res)) {
+      throw new Skip(`${nsid} is not available here yet`);
+    }
     if (res.status !== 200 && String(res.json?.message ?? "").includes("unknown query parameter")) {
       throw new Skip(`${nsid.split(".").at(-1)} does not accept these parameters here yet`);
     }
@@ -228,6 +244,22 @@ export function buildChecks(get) {
       return [all, projects].map((w) => expectConsistentWalk(w, (f) => f.uri, endpoint)).join("; ");
     },
   );
+
+  check("getActorLikes and getActorReposts: opt-in totals match walks", async () => {
+    const actor = need(s.entityFollower, "entity follower");
+    const notes = [];
+    for (const [nsid, key] of [
+      [`${FEED}.getActorLikes`, "likes"],
+      [`${FEED}.getActorReposts`, "reposts"],
+    ]) {
+      const off = await getOkIfSupported(nsid, { actor, limit: 1, includeTotal: "false" });
+      expect(!("totalCount" in off), `${nsid}: totalCount present with includeTotal=false`);
+      const w = await walk(get, nsid, { actor, includeTotal: "true" }, key);
+      expect(w.totals.length, `${nsid}: includeTotal=true gave no totalCount`);
+      notes.push(expectConsistentWalk(w, (r) => r.uri, nsid));
+    }
+    return notes.join("; ");
+  });
 
   check("listEntityFollowers walk vs getFollowerCounts", async () => {
     const entity = need(s.entities, "followed entity")[0];
@@ -440,6 +472,128 @@ export function buildChecks(get) {
     }
     return `${badgeDefinitions.length} definitions`;
   });
+
+  check(
+    "listProfiles: hasOrganizationRecord splits the total, excludeUnlisted never adds",
+    async () => {
+      const profiles = "app.certified.actor.listProfiles";
+      const count = async (params) =>
+        (await getOkIfSupported(profiles, { ...params, includeTotal: "true", limit: 1 }))
+          .totalCount;
+      const all = await count({});
+      const withOrganization = await count({ hasOrganizationRecord: "true" });
+      const without = await count({ hasOrganizationRecord: "false" });
+      const listed = await count({ excludeUnlisted: "true" });
+      expect(
+        near(all, withOrganization + without),
+        `${all} profiles vs ${withOrganization} + ${without}`,
+      );
+      expect(listed <= all, `excludeUnlisted counted ${listed} of ${all}`);
+      const { actors } = await getOkIfSupported("app.certified.actor.listOrganizations", {
+        excludeUnlisted: "true",
+        limit: 100,
+      });
+      expect(
+        actors.every((actor) => actor.organization?.record.visibility !== "unlisted"),
+        "excludeUnlisted returned an unlisted organization",
+      );
+      return `${all} profiles: ${withOrganization} with an organization record, ${listed} listed`;
+    },
+  );
+
+  check(
+    "searchCollections: relevance walk ranks every match once, best first, and counts them",
+    async () => {
+      const search = "org.hypercerts.collection.searchCollections";
+      const { collections } = await getOk("org.hypercerts.collection.listCollections", {
+        limit: 5,
+      });
+      const term = need(
+        collections
+          .flatMap((collection) =>
+            String(collection.record?.title ?? "")
+              .toLowerCase()
+              .split(/\s+/),
+          )
+          .find((word) => /^[a-z0-9]{4,}$/.test(word)),
+        "collection title word",
+      );
+      const counted = { search: term, includeTotal: "true" };
+      await getOkIfSupported(search, { ...counted, sortBy: "relevance", limit: 1 });
+      const ranked = await walk(
+        get,
+        search,
+        { ...counted, sortBy: "relevance" },
+        "collections",
+        25,
+        8,
+      );
+      const plain = await walk(get, search, counted, "collections", 25, 8);
+      expectConsistentWalk(ranked, (c) => c.uri, "relevance walk");
+      expectConsistentWalk(plain, (c) => c.uri, "createdAt walk");
+      if (ranked.complete && plain.complete) {
+        const sorted = (w) =>
+          w.items
+            .map((c) => c.uri)
+            .sort()
+            .join();
+        expect(
+          sorted(ranked) === sorted(plain),
+          "relevance and createdAt returned different matches",
+        );
+      }
+      // The API's rank for the title; description-only matches rank lowest.
+      const rank = (title) => {
+        const name = String(title ?? "").toLowerCase();
+        if (name.trim() === term) return 5;
+        if (name.trim().startsWith(term)) return 4;
+        if ([..." -_.@/"].some((boundary) => name.includes(boundary + term))) return 3;
+        return name.includes(term) ? 2 : 1;
+      };
+      const ranks = ranked.items.map((c) => rank(c.record?.title));
+      expect(
+        ranks.every((value, index) => index === 0 || value <= ranks[index - 1]),
+        `ranks not in order for "${term}": ${ranks.join(",")}`,
+      );
+      return `"${term}": ${ranked.items.length} matches, best rank ${ranks[0] ?? "none"}`;
+    },
+  );
+
+  check(
+    "searchActors: one view per account in both sort modes, and totals split by organization record",
+    async () => {
+      const search = "app.certified.actor.searchActors";
+      const { profiles } = await getOk("app.certified.actor.listProfiles", { limit: 5 });
+      const term = need(
+        profiles
+          .flatMap((profile) =>
+            String(profile.record?.displayName ?? "")
+              .toLowerCase()
+              .split(/\s+/),
+          )
+          .find((word) => /^[a-z0-9]{4,}$/.test(word)),
+        "profile display name word",
+      );
+      const counted = { search: term, includeTotal: "true" };
+      const { totalCount: all } = await getOkIfSupported(
+        search,
+        { ...counted, sortBy: "relevance", limit: 1 },
+        { probeMethod: true },
+      );
+      const count = async (params) =>
+        (await getOkIfSupported(search, { ...counted, ...params, limit: 1 })).totalCount;
+      const notes = [];
+      for (const sortBy of ["createdAt", "relevance"]) {
+        const w = await walk(get, search, { ...counted, sortBy }, "actors", 25, 8);
+        notes.push(expectConsistentWalk(w, (actor) => actor.did, `${sortBy} walk`));
+      }
+      const organizations = await count({ hasOrganizationRecord: "true" });
+      const others = await count({ hasOrganizationRecord: "false" });
+      expect(near(all, organizations + others), `${all} accounts vs ${organizations} + ${others}`);
+      expect((await count({ excludeUnlisted: "true" })) <= all, "excludeUnlisted added accounts");
+      return `"${term}": ${all} accounts, ${organizations} organizations; ${notes.join("; ")}`;
+    },
+  );
 
   check("listBadgeAwards: unknown author → empty page with totalCount 0", async () => {
     const j = await getOk(LB, { authors: FAKE_DID, includeTotal: "true" });
