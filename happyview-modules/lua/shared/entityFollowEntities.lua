@@ -4,13 +4,13 @@ local ENTITY_FOLLOW_FEATURE = "org.hypercerts.entity.feature"
 
 local function entity_follow_target_rows(collection, uris)
   if #uris == 0 then return {} end
-  local values, placeholders = { collection }, {}
+  local values, placeholders = {}, {}
   for _, uri in ipairs(uris) do
     values[#values + 1] = uri
     placeholders[#placeholders + 1] = "$" .. #values
   end
   return entity_follow_query(
-    "SELECT DISTINCT ON (uri) uri, did, cid, indexed_at::text AS indexed_at, record::text AS record FROM " .. visible_records() .. " WHERE collection = $1 AND uri IN (" .. table.concat(placeholders, ", ") .. ") ORDER BY uri, COALESCE(indexed_at::timestamptz, created_at::timestamptz) DESC, cid DESC",
+    "SELECT DISTINCT ON (uri) uri, did, cid, indexed_at::text AS indexed_at, record::text AS record FROM " .. visible_records() .. " WHERE collection = " .. collection_literal(collection) .. " AND uri IN (" .. table.concat(placeholders, ", ") .. ") ORDER BY uri, COALESCE(indexed_at::timestamptz, created_at::timestamptz) DESC, cid DESC",
     values)
 end
 
@@ -59,7 +59,8 @@ local function entity_follow_resolve_entities(rows, subjects_by_row)
     views_by_uri[row.uri] = view
     collection_views[#collection_views + 1] = view
   end
-  collection_projection_hydrate(collection_views)
+  -- A malformed sidecar reference on one followed collection must not fail the whole page.
+  collection_projection_hydrate(collection_views, true)
   for _, view in ipairs(collection_views) do
     view["$type"] = "org.hypercerts.collection.getCollection#collectionView"
   end

@@ -15,10 +15,6 @@ local function collection_projection_query(sql, values)
   return result
 end
 
-local function collection_projection_ref_key(uri, cid)
-  return uri .. "\0" .. cid
-end
-
 local function collection_projection_add_unique(values, seen, value)
   if not seen[value] then
     seen[value] = true
@@ -28,42 +24,39 @@ end
 
 local function collection_projection_load_actor_records(collection, dids)
   if #dids == 0 then return {} end
-  local values, placeholders = { collection }, {}
+  local values, placeholders = {}, {}
   for _, did in ipairs(dids) do
     values[#values + 1] = did
     placeholders[#placeholders + 1] = "$" .. #values
   end
   local rows = collection_projection_query(
     "SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record " ..
-      "FROM " .. visible_records() .. " WHERE collection = $1 AND rkey = 'self' AND did IN (" .. table.concat(placeholders, ", ") .. ")",
+      "FROM " .. visible_records() .. " WHERE collection = " .. collection_literal(collection) .. " AND rkey = 'self' AND did IN (" .. table.concat(placeholders, ", ") .. ")",
     values)
   local by_did = {}
   for _, row in ipairs(rows) do by_did[row.did] = row end
   return by_did
 end
 
-local function collection_projection_load_exact_refs(collection, references)
-  local rows_by_version = {}
-  for first = 1, #references, 300 do
-    local values, predicates = { collection }, {}
-    local last = math.min(first + 299, #references)
+-- Match location and tag references by AT-URI while preserving each reference's pinned CID.
+local function collection_projection_load_by_uri(collection, uris)
+  local rows_by_uri = {}
+  for first = 1, #uris, 300 do
+    local values, placeholders = {}, {}
+    local last = math.min(first + 299, #uris)
     for index = first, last do
-      local reference = references[index]
-      values[#values + 1] = reference.uri
-      local uri_parameter = "$" .. #values
-      values[#values + 1] = reference.cid
-      local cid_parameter = "$" .. #values
-      predicates[#predicates + 1] = "(uri = " .. uri_parameter .. " AND cid = " .. cid_parameter .. ")"
+      values[#values + 1] = uris[index]
+      placeholders[#placeholders + 1] = "$" .. #values
     end
     local rows = collection_projection_query(
       "SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record " ..
-        "FROM " .. visible_records() .. " WHERE collection = $1 AND (" .. table.concat(predicates, " OR ") .. ")",
+        "FROM " .. visible_records() .. " WHERE collection = " .. collection_literal(collection) .. " AND uri IN (" .. table.concat(placeholders, ", ") .. ")",
       values)
     for _, row in ipairs(rows) do
-      rows_by_version[collection_projection_ref_key(row.uri, row.cid)] = row
+      rows_by_uri[row.uri] = row
     end
   end
-  return rows_by_version
+  return rows_by_uri
 end
 
 local function collection_projection_reference(value, field, expected_collection, omit_invalid)
@@ -99,18 +92,14 @@ local function collection_projection_hydrate(views, omit_invalid)
   if #views == 0 then return end
 
   local author_dids, seen_authors = {}, {}
-  local location_refs, seen_locations = {}, {}
-  local tag_refs, seen_tags = {}, {}
+  local location_uris, seen_locations = {}, {}
+  local tag_uris, seen_tags = {}, {}
   for _, view in ipairs(views) do
     collection_projection_add_unique(author_dids, seen_authors, view.did)
     if view.record.location ~= nil then
       local reference = collection_projection_reference(view.record.location, "location", COLLECTION_PROJECTION_LOCATION, omit_invalid)
       if reference and reference.matches_collection then
-        local key = collection_projection_ref_key(reference.uri, reference.cid)
-        if not seen_locations[key] then
-          seen_locations[key] = true
-          location_refs[#location_refs + 1] = reference
-        end
+        collection_projection_add_unique(location_uris, seen_locations, reference.uri)
       end
     end
     if view.record.tags ~= nil then
@@ -120,12 +109,7 @@ local function collection_projection_hydrate(views, omit_invalid)
       for _, source in ipairs(view.record.tags) do
         local reference = collection_projection_reference(source, "tag", COLLECTION_PROJECTION_TAG, omit_invalid)
         if reference and reference.matches_collection then
-          local key = collection_projection_ref_key(reference.uri, reference.cid)
-          if not seen_tags[key] then
-            seen_tags[key] = true
-            reference.key = key
-            tag_refs[#tag_refs + 1] = reference
-          end
+          collection_projection_add_unique(tag_uris, seen_tags, reference.uri)
         end
       end
     end
@@ -133,8 +117,8 @@ local function collection_projection_hydrate(views, omit_invalid)
 
   local profiles = collection_projection_load_actor_records(COLLECTION_PROJECTION_PROFILE, author_dids)
   local organizations = collection_projection_load_actor_records(COLLECTION_PROJECTION_ORGANIZATION, author_dids)
-  local locations = collection_projection_load_exact_refs(COLLECTION_PROJECTION_LOCATION, location_refs)
-  local tags = collection_projection_load_exact_refs(COLLECTION_PROJECTION_TAG, tag_refs)
+  local locations = collection_projection_load_by_uri(COLLECTION_PROJECTION_LOCATION, location_uris)
+  local tags = collection_projection_load_by_uri(COLLECTION_PROJECTION_TAG, tag_uris)
 
   for _, view in ipairs(views) do
     view.author.profile = profiles[view.did] and record_view(profiles[view.did]) or COLLECTION_PROJECTION_NULL
@@ -143,8 +127,7 @@ local function collection_projection_hydrate(views, omit_invalid)
     local source_location = view.record.location ~= nil and
       collection_projection_reference(view.record.location, "location", COLLECTION_PROJECTION_LOCATION, omit_invalid) or nil
     if source_location ~= nil then
-      local key = collection_projection_ref_key(source_location.uri, source_location.cid)
-      local row = locations[key]
+      local row = locations[source_location.uri]
       view.location = {
         uri = source_location.uri,
         cid = source_location.cid,
@@ -158,7 +141,7 @@ local function collection_projection_hydrate(views, omit_invalid)
       for _, source in ipairs(source_tags) do
         local reference = collection_projection_reference(source, "tag", COLLECTION_PROJECTION_TAG, omit_invalid)
         if reference then
-          local row = tags[collection_projection_ref_key(reference.uri, reference.cid)]
+          local row = tags[reference.uri]
           projected_tags[#projected_tags + 1] = {
             uri = reference.uri,
             cid = reference.cid,

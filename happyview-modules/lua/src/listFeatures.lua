@@ -26,16 +26,6 @@ local function feature_add_types(where, values, binds)
     "feature.record::jsonb ->> 'type' IN (" .. table.concat(placeholders, ", ") .. "))"
 end
 
-local function feature_parse_organization_filter(params)
-  local value = params.hasOrganizationRecord
-  if value == nil then return nil end
-  if type(value) == "boolean" then return value end
-  value = scalar(params, "hasOrganizationRecord")
-  if value == "true" then return true end
-  if value == "false" then return false end
-  invalid("hasOrganizationRecord must be true or false")
-end
-
 local function feature_query_rows(sql, binds)
   if db.backend() ~= "postgres" then error("FeatureQueryFailed: feature API requires PostgreSQL", 0) end
   local ok, rows = pcall(db.raw, sql, binds)
@@ -55,75 +45,50 @@ local function feature_hydrate(views)
 end
 
 local function feature_list_rows(filters, limit, cursor, direction)
-  local where, binds = { "feature.collection = $1" }, { FEATURE_COLLECTION }
+  local where, binds = { "feature.collection = " .. collection_literal(FEATURE_COLLECTION) }, {}
+  local uris = record_uri_values(params, FEATURE_COLLECTION)
+  if uris then add_in(where, binds, "feature.uri", uris) end
   if filters.authors then add_in(where, binds, "feature.did", filters.authors) end
   feature_add_types(where, filters.types, binds)
-  if filters.hasOrganizationRecord ~= nil then
-    local predicate = filters.hasOrganizationRecord and "EXISTS" or "NOT EXISTS"
-    where[#where + 1] = predicate .. " (SELECT 1 FROM " .. visible_records("organization") .. " " ..
-      "WHERE organization.collection = 'app.certified.actor.organization' " ..
-      "AND organization.rkey = 'self' AND organization.did = feature.did)"
-  end
-  if cursor then
-    binds[#binds + 1] = cursor.t
-    local time = "$" .. #binds
-    binds[#binds + 1] = cursor.u
-    local uri = "$" .. #binds
-    local operator = direction == "asc" and ">" or "<"
-    where[#where + 1] = "(sorted.sort_at, feature.uri) " .. operator .. " ((" .. time .. ")::timestamptz, " .. uri .. ")"
-  end
-
-  binds[#binds + 1] = limit + 1
-  local ordering = direction == "asc" and "ASC" or "DESC"
-  local created_at = "feature.record::jsonb ->> 'createdAt'"
-  local zoned_datetime = "^[0-9]{4}-[0-9]{2}-[0-9]{2}T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]([.][0-9]+)?(Z|[+-]([01][0-9]|2[0-3]):[0-5][0-9])$"
-  local sort_key = "CASE WHEN jsonb_typeof(feature.record::jsonb -> 'createdAt') = 'string' AND " ..
-    created_at .. " ~ '" .. zoned_datetime .. "' AND " .. created_at .. " !~ '-00:00$' AND " ..
-    "pg_input_is_valid(" .. created_at .. ", 'timestamptz') THEN (" .. created_at .. ")::timestamptz " ..
-    "ELSE COALESCE(feature.indexed_at::timestamptz, feature.created_at::timestamptz) END"
-  local sql = "SELECT feature.uri, feature.did, feature.cid, feature.indexed_at::text AS indexed_at, " ..
-    "feature.record::text AS record, to_char(sorted.sort_at AT TIME ZONE 'UTC', " ..
-    "'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS sort_timestamp " ..
-    "FROM " .. visible_records("feature") .. " CROSS JOIN LATERAL (SELECT " .. sort_key .. " AS sort_at) AS sorted " ..
-    "WHERE " .. table.concat(where, " AND ") .. " ORDER BY sorted.sort_at " .. ordering ..
-    ", feature.uri " .. ordering .. " LIMIT $" .. #binds
-  return feature_query_rows(sql, binds)
+  add_organization_record_filter(where, filters.hasOrganizationRecord, "feature.did")
+  return query_record_page({
+    query = feature_query_rows, failure = "FeatureQueryFailed",
+    alias = "feature", sort_key = created_at_sort("feature"), where = where, values = binds,
+    limit = limit, cursor = cursor, direction = direction, include_total = parse_include_total(params),
+  })
 end
 
 local function list_features()
   keys_only(params, {
+    uris = true,
     authors = true,
     hasOrganizationRecord = true,
     types = true,
     sortDirection = true,
     limit = true,
+    includeTotal = true,
     cursor = true,
   })
   local authors = feature_filter_values(params, "authors", valid_did, "valid DIDs")
   local types = feature_filter_values(params, "types", nil, nil, 64)
-  local has_organization_record = feature_parse_organization_filter(params)
+  local has_organization_record = parse_optional_flag(params, "hasOrganizationRecord")
   local limit = parse_list_limit(params)
   local direction = parse_sort_direction(params)
   local cursor_value = params.cursor
   if cursor_value ~= nil and type(cursor_value) ~= "string" then invalid("cursor must occur once as a string") end
   local cursor = decode_record_cursor(cursor_value, direction, feature_valid_uri)
-  local rows = feature_list_rows({
+  local rows, next_cursor, total_count = feature_list_rows({
     authors = authors,
     hasOrganizationRecord = has_organization_record,
     types = types,
   }, limit, cursor, direction)
 
-  local more = #rows > limit
-  if more then rows[#rows] = nil end
   local views = {}
   for _, row in ipairs(rows) do views[#views + 1] = feature_make_view(row) end
   feature_hydrate(views)
 
-  local response = { features = toarray(views) }
-  if more then
-    local last = rows[#rows]
-    response.cursor = cursor_encode({ v = 1, d = direction, t = last.sort_timestamp, u = last.uri })
-  end
+  local response = { features = toarray(views), totalCount = total_count }
+  if next_cursor then response.cursor = next_cursor end
   return response
 end
 

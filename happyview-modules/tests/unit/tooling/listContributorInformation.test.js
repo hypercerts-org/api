@@ -12,6 +12,7 @@ test("listContributorInformation filters repeated authors and resumes in the sel
   const sources = await Promise.all([
     read("lua/shared/query.lua"),
     read("lua/shared/recordVisibility.lua"),
+    read("lua/shared/collectionLiteral.lua"),
     read("lua/shared/queryArray.lua"),
     read("lua/shared/didValidation.lua"),
     read("lua/shared/recordIdentifier.lua"),
@@ -24,6 +25,12 @@ test("listContributorInformation filters repeated authors and resumes in the sel
     read("lua/shared/listQuery.lua"),
     read("lua/shared/listWhere.lua"),
     read("lua/shared/createdAtSort.lua"),
+    read("lua/shared/queryFlag.lua"),
+    read("lua/shared/includeTotal.lua"),
+    read("lua/shared/rankedKeyset.lua"),
+    read("lua/shared/parsedRecords.lua"),
+    read("lua/shared/recordListPage.lua"),
+    read("lua/shared/recordUriFilter.lua"),
     read("lua/src/listContributorInformation.lua"),
   ]);
   const program = `JSON_NULL = {}
@@ -55,16 +62,16 @@ local record_queries = {}
 db = {
   backend = function() return "postgres" end,
   raw = function(sql, values)
-    if values[1] == "org.hypercerts.claim.contributorInformation" then
+    if sql:find("collection = 'org.hypercerts.claim.contributorInformation'", 1, true) then
       page = page + 1
       record_queries[page] = { sql = sql, values = values }
       if page == 1 then return { first, second } end
       if page == 2 then return { second } end
       return {}
     end
-    if values[1] == "app.certified.actor.profile" then return { profile } end
-    if values[1] == "app.certified.actor.organization" then return {} end
-    error("unexpected query collection: " .. tostring(values[1]))
+    if sql:find("collection = 'app.certified.actor.profile'", 1, true) then return { profile } end
+    if sql:find("collection = 'app.certified.actor.organization'", 1, true) then return {} end
+    error("unexpected query: " .. sql)
   end,
 }
 toarray = function(values) return values end
@@ -79,33 +86,33 @@ assert(first_view.author.profile.indexedAt == JSON_NULL, "a missing profile inde
 assert(first_view.author.organization == JSON_NULL)
 assert(type(first_page.cursor) == "string" and #first_page.cursor > 0)
 local first_query = record_queries[1]
-assert(first_query.values[1] == "org.hypercerts.claim.contributorInformation")
-assert(first_query.values[2] == "did:plc:publisher" and first_query.values[3] == "did:plc:other")
-assert(first_query.values[4] == 2)
-assert(first_query.sql:find("contributor.did IN ($2, $3)", 1, true) ~= nil)
+assert(first_query.sql:find("contributor.collection = 'org.hypercerts.claim.contributorInformation'", 1, true) ~= nil)
+assert(first_query.values[1] == "did:plc:publisher" and first_query.values[2] == "did:plc:other")
+assert(first_query.values[3] == 2)
+assert(first_query.sql:find("contributor.did IN ($1, $2)", 1, true) ~= nil)
 assert(first_query.sql:find("ORDER BY sorted.sort_at ASC, contributor.uri ASC", 1, true) ~= nil)
-assert(first_query.sql:find("LIMIT $4", 1, true) ~= nil)
+assert(first_query.sql:find("LIMIT $3", 1, true) ~= nil)
 
 params = { authors = { "did:plc:publisher", "did:plc:other" }, sortDirection = "asc", limit = "1", cursor = first_page.cursor }
 local second_page = handle()
 assert(#second_page.contributorInformation == 1 and second_page.contributorInformation[1].uri == second_uri, "second page returned " .. tostring(#second_page.contributorInformation) .. " row(s): " .. tostring(second_page.contributorInformation[1] and second_page.contributorInformation[1].uri))
 assert(second_page.cursor == nil)
 local second_query = record_queries[2]
-assert(second_query.values[4] == "2026-01-01T00:00:00.000000Z" and second_query.values[5] == first_uri)
-assert(second_query.values[6] == 2)
-assert(second_query.sql:find("(sorted.sort_at, contributor.uri) > (($4)::timestamptz, $5)", 1, true) ~= nil)
+assert(second_query.values[3] == "2026-01-01T00:00:00.000000Z" and second_query.values[4] == first_uri)
+assert(second_query.values[5] == 2)
+assert(second_query.sql:find("(sorted.sort_at, contributor.uri) > (($3)::timestamptz, $4)", 1, true) ~= nil)
 assert(first_query.sql:find("COALESCE(contributor.indexed_at::timestamptz, contributor.created_at::timestamptz)", 1, true) ~= nil)
 local completed_pages = page
 params = { authors = { "did:plc:publisher%GG" } }
 local broad_author_result = handle()
 assert(#broad_author_result.contributorInformation == 0)
-assert(page == completed_pages + 1 and record_queries[page].values[2] == "did:plc:publisher%GG",
+assert(page == completed_pages + 1 and record_queries[page].values[1] == "did:plc:publisher%GG",
   "opaque percent sequences in a DID must reach the list query unchanged")
 completed_pages = page
 params = { authors = { "did:plc:publisher%2Fid" } }
 local escaped_author_result = handle()
 assert(#escaped_author_result.contributorInformation == 0)
-assert(page == completed_pages + 1 and record_queries[page].values[2] == "did:plc:publisher%2Fid",
+assert(page == completed_pages + 1 and record_queries[page].values[1] == "did:plc:publisher%2Fid",
   "percent-escaped characters in a DID must remain accepted")
 completed_pages = page
 for _, invalid_author in ipairs({ "alice.example", "did:plc:publisher%" }) do
@@ -119,7 +126,7 @@ JSON_VALUES.cursor = { v = 1, d = "asc", t = "2026-01-03T00:00:00Z", u = broad_c
 params = { sortDirection = "asc", limit = "1", cursor = "637572736f72" }
 local broad_cursor_result = handle()
 assert(#broad_cursor_result.contributorInformation == 0)
-assert(page == completed_pages + 1 and record_queries[page].values[3] == broad_cursor_uri,
+assert(page == completed_pages + 1 and record_queries[page].values[2] == broad_cursor_uri,
   "broad DID cursor URI must reach the list query unchanged")
 completed_pages = page
 params = { limit = "101" }

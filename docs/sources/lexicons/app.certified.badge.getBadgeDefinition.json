@@ -15,6 +15,11 @@
             "type": "string",
             "format": "at-uri",
             "description": "AT-URI of a badge definition with a DID authority; lookup matches the URI, not a record CID."
+          },
+          "includeAwardCount": {
+            "type": "boolean",
+            "default": false,
+            "description": "When true, set awardCount on each returned badge definition."
           }
         }
       },
@@ -86,6 +91,11 @@
         "record": {
           "type": "ref",
           "ref": "app.certified.badge.definition"
+        },
+        "awardCount": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Awards of this definition a client sees as held: what listBadgeAwards returns for the definition's URI with responses accepted and unanswered, and with the definition's allowedIssuers as authors when it lists any. Counts awards, not distinct recipients. Present only when the request sets includeAwardCount."
         }
       }
     }

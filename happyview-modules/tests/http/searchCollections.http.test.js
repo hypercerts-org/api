@@ -9,6 +9,9 @@ const collectionUris = {
   overview: `at://${authorA}/org.hypercerts.collection/3jzfcijpj2z2b`,
   watershed: `at://${authorA}/org.hypercerts.collection/3jzfcijpj2z2c`,
 };
+const activityUri =
+  "at://did:web:collections-author-b.example/org.hypercerts.claim.activity/3jzfcijpj2z2b";
+const restorationTag = `at://${authorA}/org.hypercerts.vocab.tag/outcome-class.restoration`;
 
 async function searchCollections(params) {
   const url = contractUrl(requireContractTarget(), endpoint, params);
@@ -55,6 +58,18 @@ test("searchCollections trims and matches text while paginating tied createdAt v
   assert.equal(Object.hasOwn(second.body, "cursor"), false);
 });
 
+test("searchCollections matches inline descriptions but skips the same text in Leaflet", async () => {
+  const { response, body } = await searchCollections({
+    search: "  western KENYA  ",
+    types: ["project"],
+  });
+  assert.equal(response.status, 200, JSON.stringify(body));
+  assert.deepEqual(
+    body.collections.map(({ uri }) => uri),
+    [collectionUris.overview],
+  );
+});
+
 test("searchCollections matches collection shortDescription as well as title", async () => {
   const { response, body } = await searchCollections({ search: "COASTAL" });
   assert.equal(response.status, 200, JSON.stringify(body));
@@ -71,4 +86,24 @@ test("searchCollections matches title text that does not occur in shortDescripti
     body.collections.map(({ uri }) => uri),
     [collectionUris.main],
   );
+});
+
+test("searchCollections combines the search term with item and tag filters", async () => {
+  for (const [filters, expected] of [
+    [{ tagUris: [restorationTag] }, [collectionUris.main, collectionUris.watershed]],
+    [{ tagUris: [restorationTag], itemUris: [activityUri] }, [collectionUris.main]],
+    [{ itemUris: [activityUri], search: "watershed" }, []],
+  ]) {
+    const { response, body } = await searchCollections({
+      search: "restoration",
+      sortDirection: "asc",
+      ...filters,
+    });
+    assert.equal(response.status, 200, JSON.stringify(body));
+    assert.deepEqual(
+      body.collections.map(({ uri }) => uri),
+      expected,
+      JSON.stringify(filters),
+    );
+  }
 });

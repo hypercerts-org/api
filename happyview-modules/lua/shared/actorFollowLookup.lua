@@ -1,7 +1,7 @@
 local function query_follow(actor, subject)
   local rows = query(
-    "SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record FROM " .. visible_records() .. " CROSS JOIN LATERAL (SELECT " .. created_at_sort() .. " AS sort_at) sorted WHERE collection = $1 AND did = $2 AND record::jsonb->>'subject' = $3 AND " .. account_follow_filter_sql() .. " ORDER BY sorted.sort_at ASC, uri ASC LIMIT 1",
-    { FOLLOW, actor, subject })
+    "SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record FROM " .. visible_records() .. " CROSS JOIN LATERAL (SELECT " .. created_at_sort() .. " AS sort_at) sorted WHERE collection = " .. collection_literal(FOLLOW) .. " AND did = $1 AND record::jsonb->>'subject' = $2 AND " .. account_follow_filter_sql() .. " ORDER BY sorted.sort_at ASC, uri ASC LIMIT 1",
+    { actor, subject })
   if #rows == 0 then return NULL end
   return record_view(rows[1])
 end

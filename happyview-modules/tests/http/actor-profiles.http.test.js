@@ -97,16 +97,20 @@ test("listProfiles paginates tied createdAt keys in both directions without repe
     const expectedUris = expectedUrisByDirection[direction];
     const expectedUriSet = new Set(expectedUris);
     const actorUris = [];
+    const totals = new Set();
+    let walked = 0;
     let cursor;
     let actorPages = 0;
 
     for (let pageNumber = 0; pageNumber < 50; pageNumber += 1) {
-      const params = { sortDirection: direction, limit: 2, ...(cursor ? { cursor } : {}) };
+      const params = { sortDirection: direction, limit: 2, includeTotal: true, cursor };
       const { response, body } = await requestActorEndpoint(
         "app.certified.actor.listProfiles",
         params,
       );
       assert.equal(response.status, 200, JSON.stringify(body));
+      walked += body.profiles.length;
+      totals.add(body.totalCount);
       const pageActorProfiles = body.profiles.filter(({ uri }) => expectedUriSet.has(uri));
       if (pageActorProfiles.length > 0) actorPages += 1;
       assert.ok(
@@ -118,6 +122,7 @@ test("listProfiles paginates tied createdAt keys in both directions without repe
       assert.ok(pageNumber < 49, "profile pagination did not terminate");
     }
 
+    assert.deepEqual([...totals], [walked]);
     assert.deepEqual(actorUris, expectedUris);
     assert.equal(new Set(actorUris).size, expectedUris.length);
     assert.ok(actorPages > 1, `${direction} tied actor profiles must cross a page boundary`);
@@ -146,4 +151,75 @@ test("searchProfiles combines literal text with the actor filter", async () => {
     [actorFixtureDids.forest],
   );
   assert.equal(literal.body.profiles[0].record.displayName, "Forest %_ Commons");
+});
+
+// Every visible profile DID, across pages.
+async function allProfileDids(params = {}) {
+  const found = [];
+  let cursor;
+  do {
+    const { response, body } = await requestActorEndpoint("app.certified.actor.listProfiles", {
+      ...params,
+      limit: 100,
+      ...(cursor && { cursor }),
+    });
+    assert.equal(response.status, 200, JSON.stringify(body));
+    found.push(...body.profiles.map((profile) => profile.did));
+    cursor = body.cursor;
+  } while (cursor);
+  return found.sort();
+}
+
+test("hasOrganizationRecord and excludeUnlisted match Explore's in-app account filtering", async () => {
+  const profiles = await allProfileDids();
+  // What Explore does today: look the organization records up, then filter.
+  const organizations = new Map();
+  for (let start = 0; start < profiles.length; start += 100) {
+    const { response, body } = await requestActorEndpoint("app.certified.actor.getOrganizations", {
+      actors: profiles.slice(start, start + 100),
+    });
+    assert.equal(response.status, 200, JSON.stringify(body));
+    for (const { actor, organization } of body.organizations) {
+      if (organization) organizations.set(actor, organization);
+    }
+  }
+  const unlisted = (did) => organizations.get(did)?.organization?.record.visibility === "unlisted";
+  const people = profiles.filter((did) => !organizations.has(did));
+  const listed = profiles.filter((did) => !unlisted(did));
+  assert.ok(people.length > 0 && organizations.size > 0, "fixtures must include both kinds");
+  assert.ok(
+    listed.length < profiles.length,
+    "fixtures must include an unlisted organization profile",
+  );
+
+  assert.deepEqual(await allProfileDids({ hasOrganizationRecord: false }), people);
+  assert.deepEqual(
+    await allProfileDids({ hasOrganizationRecord: true }),
+    profiles.filter((did) => organizations.has(did)),
+  );
+  assert.deepEqual(await allProfileDids({ excludeUnlisted: true }), listed);
+
+  const counted = await requestActorEndpoint("app.certified.actor.listProfiles", {
+    hasOrganizationRecord: false,
+    includeTotal: true,
+    limit: 1,
+  });
+  assert.equal(counted.response.status, 200, JSON.stringify(counted.body));
+  assert.equal(counted.body.totalCount, people.length);
+
+  const organizationsListed = await requestActorEndpoint("app.certified.actor.listOrganizations", {
+    excludeUnlisted: true,
+    limit: 100,
+  });
+  assert.equal(organizationsListed.response.status, 200, JSON.stringify(organizationsListed.body));
+  assert.ok(
+    organizationsListed.body.actors.every(
+      (actor) => actor.organization?.record.visibility !== "unlisted",
+    ),
+  );
+  const contradiction = await requestActorEndpoint("app.certified.actor.listOrganizations", {
+    excludeUnlisted: true,
+    visibility: "unlisted",
+  });
+  assert.notEqual(contradiction.response.status, 200);
 });

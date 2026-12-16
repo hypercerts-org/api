@@ -1,5 +1,6 @@
 import { encode } from "@atcute/cbor";
 import * as CID from "@atcute/cid";
+import { collectionFixtures } from "./collections.fixture.js";
 
 const accountFollow = "app.certified.graph.follow";
 const entityFollow = "app.certified.graph.entityFollow";
@@ -10,6 +11,7 @@ const indexedAt = "2025-03-01T00:00:00.000Z";
 const tiedCreatedAt = "2025-02-10T00:00:00.000Z";
 
 export const graphDids = {
+  projectFollower: "did:web:project-follower.example",
   publisher: "did:plc:uuuuuuuuuuuuuuuuuuuuuuuu",
   secondPublisher: "did:plc:vvvvvvvvvvvvvvvvvvvvvvvv",
   primarySubject: "did:plc:wwwwwwwwwwwwwwwwwwwwwwww",
@@ -209,10 +211,48 @@ const features = [
   }),
 ];
 
-export const seedRows = await Promise.all([
+// No createdAt: exercise the indexedAt fallback and ties, outside the recent feed.
+const { overviewCollection, watershedProject, riverProgram, activity, mainCollection } =
+  collectionFixtures;
+const hiddenProject = await seedRow("org.hypercerts.collection", graphDids.entityAuthor, "hidden", {
+  type: "project",
+  title: "Hidden project",
+  items: [],
+  createdAt: indexedAt,
+});
+const projectFollows = await Promise.all(
+  [
+    overviewCollection.uri,
+    overviewCollection.uri,
+    riverProgram.uri,
+    activity.uri,
+    `at://${graphDids.entityAuthor}/org.hypercerts.collection/missing`,
+    watershedProject.uri,
+    hiddenProject.uri,
+    `at://${graphDids.entityAuthor}/org.example.unsupported/other`,
+    `at://${graphDids.entityAuthor}/org.hypercerts.collection/..`,
+    "at://did:web:bad%/org.hypercerts.collection/bad",
+    "not-an-at-uri",
+    mainCollection.uri,
+  ].map((uri, i) =>
+    seedRow(entityFollow, graphDids.projectFollower, `follow-${i}`, {
+      subject: { $type: "app.certified.defs#recordSubject", uri },
+    }),
+  ),
+);
+
+export const invalidRecords = [hiddenProject, projectFollows.at(-1)].map((row) => ({
+  uri: row.uri,
+  cid: row.cid,
+  collection: row.collection,
+}));
+
+const graphRows = await Promise.all([
   ...accountFollows,
   ...legacyProjectFollows,
   ...entityFollows,
   ...actorSidecars,
   ...features,
 ]);
+
+export const seedRows = [...projectFollows, hiddenProject, ...graphRows];

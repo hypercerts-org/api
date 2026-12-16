@@ -119,7 +119,7 @@ db = {
   raw = function(sql, values)
     calls[#calls + 1] = { sql = sql, values = values }
     if ${queryFailure ? "true" : "false"} then error('fixture database failure') end
-    if values[1] == '${followCollection}' then
+    if sql:find("collection = '${followCollection}'", 1, true) then
       if not sql:find('total_count', 1, true) then return rows end
       if #rows == 0 then return { { total_count = totalCount } } end
       local countedRows = {}
@@ -131,9 +131,9 @@ db = {
       end
       return countedRows
     end
-    if values[1] == '${profileCollection}' then return profiles end
-    if values[1] == '${organizationCollection}' then return organizations end
-    error('unexpected collection ' .. tostring(values[1]))
+    if sql:find("collection = '${profileCollection}'", 1, true) then return profiles end
+    if sql:find("collection = '${organizationCollection}'", 1, true) then return organizations end
+    error('unexpected query ' .. sql)
   end,
 }
 dofile('${endpointPath}')
@@ -225,12 +225,14 @@ test("actor-follow query Lexicons validate the endpoint inputs, nullable lookup,
   assert.deepEqual(Object.keys(followers.defs.main.parameters.properties).sort(), [
     "actor",
     "cursor",
+    "includeTotal",
     "limit",
     "sortDirection",
   ]);
   assert.deepEqual(Object.keys(following.defs.main.parameters.properties).sort(), [
     "actor",
     "cursor",
+    "includeTotal",
     "limit",
     "sortDirection",
   ]);
@@ -316,7 +318,7 @@ assert(result.follow.cid == '${earliest.cid}' and result.follow.indexedAt == '${
 assert(result.follow.did == '${actor}' and result.follow.record.createdAt == '2025-01-01T00:00:00Z')
 assert(result.follow.record.via.uri == 'at://did:plc:list/app.certified.list/one')
 assert(#calls == 1)
-assert(calls[1].values[1] == '${followCollection}' and calls[1].values[2] == '${actor}' and calls[1].values[3] == '${subject}')
+assert(calls[1].sql:find("collection = '${followCollection}'", 1, true) and calls[1].values[1] == '${actor}' and calls[1].values[2] == '${subject}')
 assert(calls[1].sql:find('ORDER BY sorted.sort_at ASC, uri ASC LIMIT 1', 1, true))
 assert(result.follow.via == nil, 'via stays inside the unchanged raw record')
 `,
@@ -439,8 +441,8 @@ assert(result.followers[1].organization.record.visibility == 'public')
 assert(result.followers[2].profile == NULL_VALUE and result.followers[2].organization == NULL_VALUE)
 assert(result.cursor ~= nil)
 local sql = calls[1].sql
-assert(sql:find("record::jsonb->>'subject' = $2", 1, true))
-assert(not sql:find('did = $2', 1, true), 'followers are selected by subject, not publisher')
+assert(sql:find("record::jsonb->>'subject' = $1", 1, true))
+assert(not sql:find('did = $1', 1, true), 'followers are selected by subject, not publisher')
 assert(sql:find('ROW_NUMBER() OVER', 1, true))
 assert(sql:find("PARTITION BY did, record::jsonb->>'subject'", 1, true))
 assert(sql:find('ORDER BY sorted.sort_at ASC, uri ASC', 1, true))
@@ -449,11 +451,11 @@ local cursorFilter = assert(sql:find('(sort_at, uri) <', 1, true))
 assert(representativeFilter < cursorFilter, 'collapse duplicate relationships before applying the page cursor')
 assert(sql:find('ORDER BY sort_at DESC, uri DESC', 1, true))
 assert(#calls == 3)
-assert(calls[1].values[5] == 3, 'fetch one lookahead row after the two-item page')
-assert(calls[2].values[1] == '${profileCollection}' and calls[2].values[2] == '${follower}' and calls[2].values[3] == '${subject}')
-assert(calls[2].values[4] == nil, 'do not hydrate the lookahead row')
-assert(calls[3].values[1] == '${organizationCollection}' and calls[3].values[2] == '${follower}' and calls[3].values[3] == '${subject}')
-assert(calls[3].values[4] == nil, 'do not hydrate the lookahead row')
+assert(calls[1].values[4] == 3, 'fetch one lookahead row after the two-item page')
+assert(calls[2].sql:find("collection = '${profileCollection}'", 1, true) and calls[2].values[1] == '${follower}' and calls[2].values[2] == '${subject}')
+assert(calls[2].values[3] == nil, 'do not hydrate the lookahead row')
+assert(calls[3].sql:find("collection = '${organizationCollection}'", 1, true) and calls[3].values[1] == '${follower}' and calls[3].values[2] == '${subject}')
+assert(calls[3].values[3] == nil, 'do not hydrate the lookahead row')
 local tokenJson = result.cursor:gsub('..', function(pair) return string.char(tonumber(pair, 16)) end)
 local token = decode_cursor(tokenJson)
 assert(token.v == 1 and token.d == 'desc' and token.t == '2025-01-04T00:00:00.000000Z')
@@ -480,8 +482,8 @@ assert(#result.following == 1 and result.following[1].did == '${subject}')
 assert(result.following[1].follow.did == '${actor}' and result.following[1].follow.uri == '${row.uri}')
 assert(result.following[1].profile.uri == '${profile.uri}' and result.following[1].organization == NULL_VALUE)
 assert(result.cursor == nil)
-assert(calls[1].values[1] == '${followCollection}' and calls[1].values[2] == '${actor}')
-assert(calls[1].sql:find('did = $2', 1, true) and calls[1].sql:find('subject_did AS actor_did', 1, true))
+assert(calls[1].sql:find("collection = '${followCollection}'", 1, true) and calls[1].values[1] == '${actor}')
+assert(calls[1].sql:find('did = $1', 1, true) and calls[1].sql:find('subject_did AS actor_did', 1, true))
 assert(calls[1].sql:find("ORDER BY sort_at ASC, uri ASC", 1, true))
 `,
   });
@@ -549,7 +551,7 @@ test("actor-follow listing defaults to 25, allows 100, and returns empty arrays 
     rows: [],
     assertions: `
 assert(#result.followers == 0 and result.cursor == nil)
-assert(calls[1].values[3] == 26)
+assert(calls[1].values[2] == 26)
 assert(calls[1].sql:find('ORDER BY sort_at DESC, uri DESC', 1, true))
 `,
   });
@@ -557,7 +559,7 @@ assert(calls[1].sql:find('ORDER BY sort_at DESC, uri DESC', 1, true))
     endpoint: "listActorFollowing",
     params: { actor, limit: "100" },
     rows: [],
-    assertions: "assert(#result.following == 0 and calls[1].values[3] == 101)",
+    assertions: "assert(#result.following == 0 and calls[1].values[2] == 101)",
   });
 });
 
@@ -610,9 +612,9 @@ assert(result.results[4].subject == '${subject}' and result.results[4].follow.ur
 assert(result.results[1].follow.did == '${actor}' and result.results[1].follow.record.subject == '${subject}')
 assert(result.results[1].follow.profile == nil, 'batch checks return the raw existing follow view without enrichment')
 assert(#calls == 1, 'all distinct targets must be looked up in one database query')
-assert(calls[1].values[1] == '${followCollection}' and calls[1].values[2] == '${actor}')
-assert(#calls[1].values == 5 and calls[1].values[3] == '${subject}' and calls[1].values[4] == '${otherSubject}' and calls[1].values[5] == '${follower}', 'duplicates are removed only from bound lookup targets')
-assert(calls[1].sql:find('WITH requested(target) AS (VALUES ($3::text), ($4::text), ($5::text))', 1, true))
+assert(calls[1].sql:find("collection = '${followCollection}'", 1, true) and calls[1].values[1] == '${actor}')
+assert(#calls[1].values == 4 and calls[1].values[2] == '${subject}' and calls[1].values[3] == '${otherSubject}' and calls[1].values[4] == '${follower}', 'duplicates are removed only from bound lookup targets')
+assert(calls[1].sql:find('WITH requested(target) AS (VALUES ($2::text), ($3::text), ($4::text))', 1, true))
 assert(calls[1].sql:find('DISTINCT ON (requested.target)', 1, true))
 assert(calls[1].sql:find('ORDER BY requested.target, sorted.sort_at ASC, uri ASC', 1, true))
 `,

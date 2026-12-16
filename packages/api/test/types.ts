@@ -31,8 +31,9 @@ export async function awards() {
 
 export async function actorViews(did: l.DidString): Promise<org.hypercerts.api.defs.ActorView[]> {
   const { actor } = await api.call(app.certified.actor.getActor, { actor: did });
+  const byHandle = await api.call(app.certified.actor.getActor, { actor: "alice.example" });
   const { actors } = await api.call(app.certified.actor.getActors, { actors: [did, did] });
-  return [actor, ...actors];
+  return [actor, byHandle.actor, ...actors];
 }
 
 export async function organizationRecordFromActor(did: l.DidString) {
