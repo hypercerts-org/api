@@ -95,6 +95,7 @@ function listCase(arrayKey, seedKey, extra) {
   return {
     phase: 1,
     params: LIST_PARAMS,
+    check: (json) => ("totalCount" in json ? ["unexpected totalCount without includeTotal"] : []),
     collect: (json) => ({
       [seedKey]: json[arrayKey]?.[0]?.uri,
       ...extra?.(json[arrayKey] ?? []),
@@ -258,6 +259,19 @@ export const SMOKE_CASES = {
     (s) => ({ search: need(s.orgTerm) }),
     nonEmpty("actors"),
   ),
+  // A profile's display name, or else an organization's legal name: one view per account.
+  [`${NS.actor}.searchActors`]: withSeed(
+    (s) => ({ search: s.profileTerm ?? need(s.orgTerm), limit: 100 }),
+    (json) => {
+      const actors = json.actors ?? [];
+      const errors = nonEmpty("actors")(json);
+      if (new Set(actors.map((actor) => actor?.did)).size !== actors.length)
+        errors.push("an account appeared more than once");
+      for (const actor of actors)
+        errors.push(...checkActorProjection(actor, actor?.did, { handleAllowed: false }));
+      return errors;
+    },
+  ),
   [`${NS.badge}.searchBadgeDefinitions`]: withSeed(
     (s) => ({ search: need(s.badgeTerm) }),
     nonEmpty("badgeDefinitions"),
@@ -293,6 +307,8 @@ export const SMOKE_CASES = {
   })),
   [`${NS.graph}.listEntityFollowing`]: withSeed((s) => ({
     actor: need(s.entityFollower ?? s.follower),
+    includeTotal: "true",
+    collectionTypes: ["project"],
     limit: 5,
   })),
   [`${NS.graph}.getEntityFollow`]: withSeed((s) => ({

@@ -26,7 +26,7 @@ async function listCollectionItems(params) {
   return { response, body };
 }
 
-test("listCollectionItems preserves source order and resolves exact targets across pages", async () => {
+test("listCollectionItems preserves source order and resolves current targets by URI across pages", async () => {
   const first = await listCollectionItems({ collection: collectionUri, limit: 2 });
   assert.equal(first.response.status, 200, JSON.stringify(first.body));
   assert.deepEqual(
@@ -69,10 +69,14 @@ test("listCollectionItems preserves source order and resolves exact targets acro
   );
   assert.equal(second.body.items[0].record.title, "River monitoring program");
   assert.equal(
-    second.body.items[1].record,
-    null,
-    "a matching URI with a different CID must remain unresolved",
+    second.body.items[1].record.$type,
+    "org.hypercerts.claim.getActivity#activityView",
+    "a matching URI with a different pinned CID resolves the current indexed record",
   );
+  assert.equal(second.body.items[1].record.uri, activityUri);
+  assert.equal(second.body.items[1].record.cid, first.body.items[0].record.cid);
+  assert.equal(second.body.items[1].record.record.title, "Community mangrove planting");
+  assert.notEqual(second.body.items[1].itemIdentifier.cid, second.body.items[1].record.cid);
   assert.notEqual(second.body.items[1].itemIdentifier.cid, first.body.items[0].itemIdentifier.cid);
   assert.equal(Object.hasOwn(second.body, "cursor"), false);
 });

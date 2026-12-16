@@ -59,16 +59,16 @@
         "tags": [
           "app.certified.actor"
         ],
-        "description": "Projects one actor's indexed profile, organization and primary location by DID. Makes one best-effort handle lookup against the configured resolver; the handle is omitted when it fails. An empty projection is not proof that an account exists. Authentication is not required.",
+        "description": "Projects one actor's indexed profile, organization and primary location by DID or handle. Uses one resolveMiniDoc lookup on the configured resolver (default Slingshot). Handle input requires successful resolution. For DID input, the handle is omitted if lookup fails. An empty projection is not proof that an account exists. Authentication is not required.",
         "parameters": [
           {
             "name": "actor",
             "in": "query",
             "required": true,
-            "description": "DID of the actor to look up. Handles are not accepted.",
+            "description": "DID or handle of the actor to look up.",
             "schema": {
               "type": "string",
-              "format": "did"
+              "format": "at-identifier"
             }
           }
         ],
@@ -92,7 +92,15 @@
         "x-lexicon-errors": [
           {
             "name": "InvalidRequest",
-            "description": "An actor DID or query parameter is invalid."
+            "description": "The actor is not a valid DID or handle, or an unsupported parameter was supplied."
+          },
+          {
+            "name": "HandleResolverConfigError",
+            "description": "HYPERCERTS_HANDLE_RESOLVER_URL is set but is not a valid HTTPS origin."
+          },
+          {
+            "name": "HandleResolutionFailed",
+            "description": "The resolver did not return a valid DID and matching handle."
           },
           {
             "name": "ActorQueryFailed",
@@ -162,16 +170,16 @@
         "tags": [
           "app.certified.actor"
         ],
-        "description": "Gets an actor's indexed organization sidecar, associated profile and location by DID. Authentication is not required.",
+        "description": "Gets an actor's indexed organization sidecar, associated profile and location by DID or handle. A handle costs one blue.microcosm.identity.resolveMiniDoc lookup on the configured resolver, or on https://slingshot.microcosm.blue when none is configured, which must return a valid DID together with the same handle, as for getActor and getProfile. A DID makes no resolver call. The response is the one for the resolved DID and omits handle. Authentication is not required.",
         "parameters": [
           {
             "name": "actor",
             "in": "query",
             "required": true,
-            "description": "DID of the actor to look up.",
+            "description": "DID or handle of the actor to look up.",
             "schema": {
               "type": "string",
-              "format": "did"
+              "format": "at-identifier"
             }
           }
         ],
@@ -195,11 +203,19 @@
         "x-lexicon-errors": [
           {
             "name": "InvalidRequest",
-            "description": "The actor DID is invalid or an unsupported parameter was supplied."
+            "description": "The actor is not a valid DID or handle, or an unsupported parameter was supplied."
+          },
+          {
+            "name": "HandleResolverConfigError",
+            "description": "HYPERCERTS_HANDLE_RESOLVER_URL is set but is not a valid HTTPS origin."
+          },
+          {
+            "name": "HandleResolutionFailed",
+            "description": "The resolver did not return a valid DID and matching handle."
           },
           {
             "name": "RecordNotFound",
-            "description": "No indexed organization sidecar exists for this DID."
+            "description": "No indexed organization sidecar exists for the actor's DID."
           },
           {
             "name": "OrganizationQueryFailed",
@@ -269,7 +285,7 @@
         "tags": [
           "app.certified.actor"
         ],
-        "description": "Gets an indexed Certified profile by DID or handle. Handles resolve to a DID through com.atproto.identity.resolveHandle on the configured resolver, or on https://slingshot.microcosm.blue when none is configured; no DID document is fetched for independent verification. Authentication is not required.",
+        "description": "Gets an indexed Certified profile by DID or handle. A handle costs one blue.microcosm.identity.resolveMiniDoc lookup on the configured resolver, or on https://slingshot.microcosm.blue when none is configured, which must return a valid DID together with the same handle; a handle that resolves to a DID one way only is rejected. A DID makes no resolver call. No DID document is fetched for independent verification. Authentication is not required.",
         "parameters": [
           {
             "name": "actor",
@@ -310,7 +326,7 @@
           },
           {
             "name": "HandleResolutionFailed",
-            "description": "The handle could not be resolved to a valid DID."
+            "description": "The resolver did not return a valid DID and matching handle."
           },
           {
             "name": "RecordNotFound",
@@ -412,6 +428,16 @@
             }
           },
           {
+            "name": "includeTotal",
+            "in": "query",
+            "required": false,
+            "description": "When true, include totalCount: the exact number of visible records matching all filters, before cursor and limit, also on an empty page. Omit or set to false to skip counting. Organizations without a profile count too.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
             "name": "sortDirection",
             "in": "query",
             "required": false,
@@ -438,12 +464,23 @@
             }
           },
           {
+            "name": "excludeUnlisted",
+            "in": "query",
+            "required": false,
+            "description": "When true, leave out organizations whose visibility is unlisted. Organizations with another or no visibility stay. Cannot be combined with visibility=unlisted.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
             "name": "cursor",
             "in": "query",
             "required": false,
             "description": "Opaque cursor bound to sortDirection; keep other parameters unchanged between pages.",
             "schema": {
-              "type": "string"
+              "type": "string",
+              "maxLength": 8192
             }
           }
         ],
@@ -485,6 +522,16 @@
         "description": "Lists indexed Certified profiles with pagination. Authentication is not required.",
         "parameters": [
           {
+            "name": "includeTotal",
+            "in": "query",
+            "required": false,
+            "description": "When true, include totalCount: the exact number of visible records matching all filters, before cursor and limit, also on an empty page. Omit or set to false to skip counting. Accounts that also have an organization record count too.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
             "name": "sortDirection",
             "in": "query",
             "required": false,
@@ -511,12 +558,32 @@
             }
           },
           {
+            "name": "hasOrganizationRecord",
+            "in": "query",
+            "required": false,
+            "description": "Filter by whether the account has an app.certified.actor.organization/self record. false keeps accounts without one, regardless of profile presence; it does not prove the account is a person.",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "excludeUnlisted",
+            "in": "query",
+            "required": false,
+            "description": "When true, leave out accounts whose organization record has visibility unlisted. Accounts without an organization record, and organizations with another or no visibility, stay.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
             "name": "cursor",
             "in": "query",
             "required": false,
             "description": "Opaque cursor bound to sortDirection; keep parameters unchanged between pages. Pages are not a snapshot.",
             "schema": {
-              "type": "string"
+              "type": "string",
+              "maxLength": 8192
             }
           }
         ],
@@ -540,11 +607,153 @@
         "x-lexicon-errors": [
           {
             "name": "InvalidRequest",
-            "description": "A pagination parameter is invalid, repeated where scalar, or unsupported."
+            "description": "A parameter is invalid, repeated or unsupported."
           },
           {
             "name": "ProfileQueryFailed",
             "description": "The indexed profiles could not be queried."
+          }
+        ]
+      }
+    },
+    "/xrpc/app.certified.actor.searchActors": {
+      "get": {
+        "operationId": "app_certified_actor_searchActors",
+        "tags": [
+          "app.certified.actor"
+        ],
+        "description": "Searches accounts by name: the account profile's displayName and the organization record's legalName. Returns one actor view per account, even when both names match, so people and organizations come back in one shape. Any account with a visible profile or organization record can match, including an organization without a profile. Descriptions, handles and DIDs are not searched. Search and other filters combine with AND; values within each array filter combine with OR, and duplicate values are ignored. Known gaps: no accent folding (atolye does not find Atölye), no Turkish dotless i (KADIN does not find Kadın), and a + in the query string is a literal plus, so send spaces as %20. Authentication is not required.",
+        "parameters": [
+          {
+            "name": "search",
+            "in": "query",
+            "required": true,
+            "description": "Literal, case-insensitive substring of the account profile's displayName or of the organization's legalName; accounts without one of the two records match on the other alone. Surrounding whitespace is trimmed, blank input applies no text filter, and a multi-word term matches as one phrase.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "actors",
+            "in": "query",
+            "required": false,
+            "description": "Account DIDs to include, up to 100; an account matches any of them, and handles are not resolved. Each result is an account, so this filter replaces the authors and uris filters of record searches.",
+            "schema": {
+              "type": "array",
+              "maxItems": 100,
+              "items": {
+                "type": "string",
+                "format": "did"
+              }
+            },
+            "style": "form",
+            "explode": true
+          },
+          {
+            "name": "hasOrganizationRecord",
+            "in": "query",
+            "required": false,
+            "description": "Filter by whether the account has an app.certified.actor.organization/self record. false keeps accounts without one, regardless of profile presence; it does not prove the account is a person.",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "excludeUnlisted",
+            "in": "query",
+            "required": false,
+            "description": "When true, leave out accounts whose organization record has visibility unlisted. Accounts without an organization record, and organizations with another or no visibility, stay.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
+            "name": "sortBy",
+            "in": "query",
+            "required": false,
+            "description": "createdAt orders by creation time, then DID, following sortDirection. relevance puts the best matches first, scoring the better of the two names: name equal to the search term, then name starting with it, then a word in the name starting with it, then the name containing it. Ties keep the createdAt order, so a blank search term returns the createdAt order. Cursors are bound to sortBy.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "createdAt",
+                "relevance"
+              ],
+              "default": "createdAt"
+            }
+          },
+          {
+            "name": "sortDirection",
+            "in": "query",
+            "required": false,
+            "description": "Order of createdAt, then DID, and with sortBy=relevance of ties within a rank; defaults to desc. An account's createdAt is the earlier of its profile's and its organization record's: each record's valid zoned createdAt, otherwise indexedAt, falling back to row creation time.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "default": "desc"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Maximum accounts per page; defaults to 25.",
+            "schema": {
+              "type": "integer",
+              "default": 25,
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          {
+            "name": "includeTotal",
+            "in": "query",
+            "required": false,
+            "description": "When true, include totalCount: the exact number of accounts matching the search and all filters, before cursor and limit, also on an empty page. Omit or set to false to skip counting. A total reads every match, so a broad term, or one without three consecutive letters or digits, costs more.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "Opaque next-page cursor bound to sortBy and sortDirection; keep all other query parameters unchanged between pages.",
+            "schema": {
+              "type": "string",
+              "maxLength": 8192
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/app.certified.actor.searchActors.output"
+                }
+              }
+            }
+          }
+        },
+        "x-lexicon-id": "app.certified.actor.searchActors",
+        "x-hypercerts-coverage": "manifest-registered",
+        "x-hypercerts-source": {
+          "module": "modules/actor/manifest.json"
+        },
+        "x-lexicon-errors": [
+          {
+            "name": "InvalidRequest",
+            "description": "A filter or pagination parameter is invalid, repeated where scalar, or unsupported."
+          },
+          {
+            "name": "ActorQueryFailed",
+            "description": "The indexed profiles, organizations or primary locations could not be queried."
           }
         ]
       }
@@ -555,13 +764,13 @@
         "tags": [
           "app.certified.actor"
         ],
-        "description": "Searches organizations by legal name, profile text and optional filters. Filters combine with AND, and values within each array filter are ORed. Authentication is not required.",
+        "description": "Searches organizations by legalName or by their account profile's displayName or description. Search and other filters combine with AND; values within each array filter combine with OR, and duplicate values are ignored. Authentication is not required.",
         "parameters": [
           {
             "name": "search",
             "in": "query",
             "required": true,
-            "description": "Trimmed text is matched literally and case-insensitively as a substring in the organization's legalName or in the associated profile's displayName or description. Organizations without a profile match on legalName alone. Blank text is unrestricted.",
+            "description": "Literal, case-insensitive substring of the organization's legalName or of its account profile's displayName or description; organizations without a profile match on legalName alone. Surrounding whitespace is trimmed, blank input applies no text filter, and a multi-word term matches as one phrase.",
             "schema": {
               "type": "string"
             }
@@ -570,7 +779,7 @@
             "name": "actors",
             "in": "query",
             "required": false,
-            "description": "Actor DIDs to include; values are ORed and handles are not resolved.",
+            "description": "Account DIDs to include, up to 100; an account matches any of them, and handles are not resolved. An account has at most one organization record, so this filter replaces the authors and uris filters of record searches.",
             "schema": {
               "type": "array",
               "maxItems": 100,
@@ -611,7 +820,7 @@
             "name": "sortDirection",
             "in": "query",
             "required": false,
-            "description": "Sort by a valid zoned createdAt, otherwise indexedAt, falling back to row creation time; URI breaks ties. Default desc.",
+            "description": "Order of createdAt, then URI, and with sortBy=relevance of ties within a rank; defaults to desc. createdAt is the record's valid zoned createdAt, otherwise indexedAt, falling back to row creation time.",
             "schema": {
               "type": "string",
               "enum": [
@@ -625,7 +834,7 @@
             "name": "limit",
             "in": "query",
             "required": false,
-            "description": "Page size; default 25.",
+            "description": "Maximum organizations per page; defaults to 25.",
             "schema": {
               "type": "integer",
               "default": 25,
@@ -634,12 +843,47 @@
             }
           },
           {
+            "name": "includeTotal",
+            "in": "query",
+            "required": false,
+            "description": "When true, include totalCount: the exact number of visible records matching the search and all filters, before cursor and limit, also on an empty page. Omit or set to false to skip counting. A total reads every match, so a broad term, or one without three consecutive letters or digits, costs more. Organizations without a profile count too.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
+            "name": "excludeUnlisted",
+            "in": "query",
+            "required": false,
+            "description": "When true, leave out organizations whose visibility is unlisted. Organizations with another or no visibility stay. Cannot be combined with visibility=unlisted.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
+            "name": "sortBy",
+            "in": "query",
+            "required": false,
+            "description": "createdAt orders by creation time, then AT-URI, following sortDirection. relevance puts the best matches first: name equal to the search term, then name starting with it, then a word in the name starting with it, then the name containing it, then a match elsewhere (such as the description). Ties keep the createdAt order, so a blank search term returns the createdAt order. Cursors are bound to sortBy.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "createdAt",
+                "relevance"
+              ],
+              "default": "createdAt"
+            }
+          },
+          {
             "name": "cursor",
             "in": "query",
             "required": false,
-            "description": "Opaque cursor bound to sortDirection; keep other parameters unchanged between pages.",
+            "description": "Opaque next-page cursor bound to sortBy and sortDirection; keep all other query parameters unchanged between pages.",
             "schema": {
-              "type": "string"
+              "type": "string",
+              "maxLength": 8192
             }
           }
         ],
@@ -678,13 +922,13 @@
         "tags": [
           "app.certified.actor"
         ],
-        "description": "Searches indexed Certified profiles by text, optionally restricted to actor DIDs. Filters combine with AND; values in the actor array are ORed. Authentication is not required.",
+        "description": "Searches indexed Certified profiles by displayName or description. Search and other filters combine with AND; values within each array filter combine with OR, and duplicate values are ignored. Authentication is not required.",
         "parameters": [
           {
             "name": "search",
             "in": "query",
             "required": true,
-            "description": "Trimmed text is matched literally and case-insensitively as a substring in displayName or description. Blank text is unrestricted.",
+            "description": "Literal, case-insensitive substring of displayName or description; surrounding whitespace is trimmed, blank input applies no text filter, and a multi-word term matches as one phrase.",
             "schema": {
               "type": "string"
             }
@@ -693,7 +937,7 @@
             "name": "sortDirection",
             "in": "query",
             "required": false,
-            "description": "Sort by a valid zoned createdAt, otherwise indexedAt, falling back to row creation time; URI breaks ties. Default desc.",
+            "description": "Order of createdAt, then URI, and with sortBy=relevance of ties within a rank; defaults to desc. createdAt is the record's valid zoned createdAt, otherwise indexedAt, falling back to row creation time.",
             "schema": {
               "type": "string",
               "enum": [
@@ -707,7 +951,7 @@
             "name": "actors",
             "in": "query",
             "required": false,
-            "description": "Actor DIDs to include; values are ORed and handles are not resolved.",
+            "description": "Account DIDs to include, up to 100; an account matches any of them, and handles are not resolved. An account has at most one profile record, so this filter replaces the authors and uris filters of record searches.",
             "schema": {
               "type": "array",
               "maxItems": 100,
@@ -723,7 +967,7 @@
             "name": "limit",
             "in": "query",
             "required": false,
-            "description": "Page size; default 25.",
+            "description": "Maximum profiles per page; defaults to 25.",
             "schema": {
               "type": "integer",
               "default": 25,
@@ -732,12 +976,56 @@
             }
           },
           {
+            "name": "includeTotal",
+            "in": "query",
+            "required": false,
+            "description": "When true, include totalCount: the exact number of visible records matching the search and all filters, before cursor and limit, also on an empty page. Omit or set to false to skip counting. A total reads every match, so a broad term, or one without three consecutive letters or digits, costs more.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
+            "name": "hasOrganizationRecord",
+            "in": "query",
+            "required": false,
+            "description": "Filter by whether the account has an app.certified.actor.organization/self record. false keeps accounts without one, regardless of profile presence; it does not prove the account is a person.",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "excludeUnlisted",
+            "in": "query",
+            "required": false,
+            "description": "When true, leave out accounts whose organization record has visibility unlisted. Accounts without an organization record, and organizations with another or no visibility, stay.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
+            "name": "sortBy",
+            "in": "query",
+            "required": false,
+            "description": "createdAt orders by creation time, then AT-URI, following sortDirection. relevance puts the best matches first: name equal to the search term, then name starting with it, then a word in the name starting with it, then the name containing it, then a match elsewhere (such as the description). Ties keep the createdAt order, so a blank search term returns the createdAt order. Cursors are bound to sortBy.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "createdAt",
+                "relevance"
+              ],
+              "default": "createdAt"
+            }
+          },
+          {
             "name": "cursor",
             "in": "query",
             "required": false,
-            "description": "Opaque cursor bound to sortDirection; keep parameters unchanged between pages. Pages are not a snapshot.",
+            "description": "Opaque next-page cursor bound to sortBy and sortDirection; keep all other query parameters unchanged between pages.",
             "schema": {
-              "type": "string"
+              "type": "string",
+              "maxLength": 8192
             }
           }
         ],
@@ -839,6 +1127,16 @@
               "type": "string",
               "format": "at-uri"
             }
+          },
+          {
+            "name": "includeAwardCount",
+            "in": "query",
+            "required": false,
+            "description": "When true, set awardCount on each returned badge definition.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
           }
         ],
         "responses": {
@@ -934,7 +1232,7 @@
             "name": "authors",
             "in": "query",
             "required": false,
-            "description": "DIDs of repositories that published the awards.",
+            "description": "DIDs of the repositories that published the records, up to 100; a record matches any of them.",
             "schema": {
               "type": "array",
               "maxItems": 100,
@@ -1045,14 +1343,31 @@
             "required": false,
             "description": "Opaque cursor from the previous page.",
             "schema": {
-              "type": "string"
+              "type": "string",
+              "maxLength": 8192
             }
+          },
+          {
+            "name": "uris",
+            "in": "query",
+            "required": false,
+            "description": "Select these app.certified.badge.award records by AT-URI with a DID authority, up to 100. Matching uses the URI, not a CID version. Results follow the list's sort order, not input order. Use badgeUris to select awards by their definition.",
+            "schema": {
+              "type": "array",
+              "maxItems": 100,
+              "items": {
+                "type": "string",
+                "format": "at-uri"
+              }
+            },
+            "style": "form",
+            "explode": true
           },
           {
             "name": "includeTotal",
             "in": "query",
             "required": false,
-            "description": "When true, the output includes totalCount.",
+            "description": "When true, include totalCount: the exact number of visible records matching all filters, before cursor and limit, also on an empty page. Omit or set to false to skip counting.",
             "schema": {
               "type": "boolean",
               "default": false
@@ -1100,7 +1415,7 @@
             "name": "authors",
             "in": "query",
             "required": false,
-            "description": "Publisher DIDs to include.",
+            "description": "DIDs of the repositories that published the records, up to 100; a record matches any of them.",
             "schema": {
               "type": "array",
               "maxItems": 100,
@@ -1127,6 +1442,42 @@
             },
             "style": "form",
             "explode": true
+          },
+          {
+            "name": "uris",
+            "in": "query",
+            "required": false,
+            "description": "Select these app.certified.badge.definition records by AT-URI with a DID authority, up to 100. Matching uses the URI, not a CID version. Results follow the list's sort order, not input order.",
+            "schema": {
+              "type": "array",
+              "maxItems": 100,
+              "items": {
+                "type": "string",
+                "format": "at-uri"
+              }
+            },
+            "style": "form",
+            "explode": true
+          },
+          {
+            "name": "includeTotal",
+            "in": "query",
+            "required": false,
+            "description": "When true, include totalCount: the exact number of visible records matching all filters, before cursor and limit, also on an empty page. Omit or set to false to skip counting.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
+            "name": "includeAwardCount",
+            "in": "query",
+            "required": false,
+            "description": "When true, set awardCount on each returned badge definition.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
           },
           {
             "name": "sortDirection",
@@ -1160,7 +1511,8 @@
             "required": false,
             "description": "Opaque cursor from the previous page, bound to sortDirection. Keep other query parameters unchanged between pages.",
             "schema": {
-              "type": "string"
+              "type": "string",
+              "maxLength": 8192
             }
           }
         ],
@@ -1208,6 +1560,32 @@
             }
           },
           {
+            "name": "uris",
+            "in": "query",
+            "required": false,
+            "description": "Select these app.certified.badge.response records by AT-URI with a DID authority, up to 100. Matching uses the URI, not a CID version. Results follow the list's sort order, not input order.",
+            "schema": {
+              "type": "array",
+              "maxItems": 100,
+              "items": {
+                "type": "string",
+                "format": "at-uri"
+              }
+            },
+            "style": "form",
+            "explode": true
+          },
+          {
+            "name": "includeTotal",
+            "in": "query",
+            "required": false,
+            "description": "When true, include totalCount: the exact number of visible records matching all filters, before cursor and limit, also on an empty page. Omit or set to false to skip counting.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
             "name": "sortDirection",
             "in": "query",
             "required": false,
@@ -1239,7 +1617,8 @@
             "required": false,
             "description": "Opaque cursor from the previous page.",
             "schema": {
-              "type": "string"
+              "type": "string",
+              "maxLength": 8192
             }
           }
         ],
@@ -1278,13 +1657,13 @@
         "tags": [
           "app.certified.badge"
         ],
-        "description": "Searches badge definitions by title or description without authentication.",
+        "description": "Searches badge definitions by title or description. Search and other filters combine with AND; values within each array filter combine with OR, and duplicate values are ignored. Authentication is not required.",
         "parameters": [
           {
             "name": "search",
             "in": "query",
             "required": true,
-            "description": "Text matched against definition titles and descriptions.",
+            "description": "Literal, case-insensitive substring of title or description; surrounding whitespace is trimmed, blank input applies no text filter, and a multi-word term matches as one phrase.",
             "schema": {
               "type": "string"
             }
@@ -1293,7 +1672,7 @@
             "name": "authors",
             "in": "query",
             "required": false,
-            "description": "DIDs of repositories that published the definitions.",
+            "description": "DIDs of the repositories that published the records, up to 100; a record matches any of them.",
             "schema": {
               "type": "array",
               "maxItems": 100,
@@ -1322,10 +1701,26 @@
             "explode": true
           },
           {
+            "name": "uris",
+            "in": "query",
+            "required": false,
+            "description": "Select these app.certified.badge.definition records by AT-URI with a DID authority, up to 100. Matching uses the URI, not a CID version. Results follow the list's sort order, not input order.",
+            "schema": {
+              "type": "array",
+              "maxItems": 100,
+              "items": {
+                "type": "string",
+                "format": "at-uri"
+              }
+            },
+            "style": "form",
+            "explode": true
+          },
+          {
             "name": "sortDirection",
             "in": "query",
             "required": false,
-            "description": "Sort direction for (createdAt, uri).",
+            "description": "Order of createdAt, then URI, and with sortBy=relevance of ties within a rank; defaults to desc. createdAt is the record's valid zoned createdAt, otherwise indexedAt, falling back to row creation time.",
             "schema": {
               "type": "string",
               "enum": [
@@ -1339,7 +1734,7 @@
             "name": "limit",
             "in": "query",
             "required": false,
-            "description": "Maximum definitions returned.",
+            "description": "Maximum badge definitions per page; defaults to 25.",
             "schema": {
               "type": "integer",
               "default": 25,
@@ -1348,12 +1743,47 @@
             }
           },
           {
+            "name": "includeTotal",
+            "in": "query",
+            "required": false,
+            "description": "When true, include totalCount: the exact number of visible records matching the search and all filters, before cursor and limit, also on an empty page. Omit or set to false to skip counting. A total reads every match, so a broad term, or one without three consecutive letters or digits, costs more.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
+            "name": "includeAwardCount",
+            "in": "query",
+            "required": false,
+            "description": "When true, set awardCount on each returned badge definition.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
+            "name": "sortBy",
+            "in": "query",
+            "required": false,
+            "description": "createdAt orders by creation time, then AT-URI, following sortDirection. relevance puts the best matches first: name equal to the search term, then name starting with it, then a word in the name starting with it, then the name containing it, then a match elsewhere (such as the description). Ties keep the createdAt order, so a blank search term returns the createdAt order. Cursors are bound to sortBy.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "createdAt",
+                "relevance"
+              ],
+              "default": "createdAt"
+            }
+          },
+          {
             "name": "cursor",
             "in": "query",
             "required": false,
-            "description": "Opaque cursor from the previous page.",
+            "description": "Opaque next-page cursor bound to sortBy and sortDirection; keep all other query parameters unchanged between pages.",
             "schema": {
-              "type": "string"
+              "type": "string",
+              "maxLength": 8192
             }
           }
         ],
@@ -1405,6 +1835,16 @@
             }
           },
           {
+            "name": "includeTotal",
+            "in": "query",
+            "required": false,
+            "description": "When true, include totalCount: the exact number of matching relationships (one per liked subject URI), before cursor and limit, also on an empty page. Omit or set to false to skip counting.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
             "name": "sortDirection",
             "in": "query",
             "required": false,
@@ -1436,7 +1876,8 @@
             "required": false,
             "description": "Opaque next-page cursor bound to sortDirection; keep all other parameters unchanged between pages.",
             "schema": {
-              "type": "string"
+              "type": "string",
+              "maxLength": 8192
             }
           }
         ],
@@ -1553,6 +1994,16 @@
             }
           },
           {
+            "name": "includeTotal",
+            "in": "query",
+            "required": false,
+            "description": "When true, include totalCount: the exact number of matching relationships (one per reposted subject URI), before cursor and limit, also on an empty page. Omit or set to false to skip counting.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
             "name": "sortDirection",
             "in": "query",
             "required": false,
@@ -1584,7 +2035,8 @@
             "required": false,
             "description": "Opaque next-page cursor bound to sortDirection; keep all other parameters unchanged between pages.",
             "schema": {
-              "type": "string"
+              "type": "string",
+              "maxLength": 8192
             }
           }
         ],
@@ -1636,6 +2088,16 @@
             }
           },
           {
+            "name": "includeTotal",
+            "in": "query",
+            "required": false,
+            "description": "Accepted so clients can send the same parameters to every list; this list always returns likeCount, also when false. likeCount is the exact number of relationships after duplicates are collapsed, before cursor and limit, also on an empty page.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
             "name": "sortDirection",
             "in": "query",
             "required": false,
@@ -1667,7 +2129,8 @@
             "required": false,
             "description": "Opaque next-page cursor bound to sortDirection; keep all other parameters unchanged between pages.",
             "schema": {
-              "type": "string"
+              "type": "string",
+              "maxLength": 8192
             }
           }
         ],
@@ -1774,6 +2237,16 @@
             }
           },
           {
+            "name": "includeTotal",
+            "in": "query",
+            "required": false,
+            "description": "Accepted so clients can send the same parameters to every list; this list always returns repostCount, also when false. repostCount is the exact number of relationships after duplicates are collapsed, before cursor and limit, also on an empty page.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
             "name": "sortDirection",
             "in": "query",
             "required": false,
@@ -1805,7 +2278,8 @@
             "required": false,
             "description": "Opaque next-page cursor bound to sortDirection; keep all other parameters unchanged between pages.",
             "schema": {
-              "type": "string"
+              "type": "string",
+              "maxLength": 8192
             }
           }
         ],
@@ -2155,6 +2629,16 @@
             }
           },
           {
+            "name": "includeTotal",
+            "in": "query",
+            "required": false,
+            "description": "Accepted so clients can send the same parameters to every list; this list always returns totalCount, also when false. totalCount is the exact number of relationships after duplicates are collapsed, before cursor and limit, also on an empty page.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
             "name": "sortDirection",
             "in": "query",
             "required": false,
@@ -2186,7 +2670,8 @@
             "required": false,
             "description": "Opaque next-page cursor bound to sortDirection; keep the other query parameters unchanged between pages.",
             "schema": {
-              "type": "string"
+              "type": "string",
+              "maxLength": 8192
             }
           }
         ],
@@ -2234,6 +2719,16 @@
             }
           },
           {
+            "name": "includeTotal",
+            "in": "query",
+            "required": false,
+            "description": "Accepted so clients can send the same parameters to every list; this list always returns totalCount, also when false. totalCount is the exact number of relationships after duplicates are collapsed, before cursor and limit, also on an empty page.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
             "name": "sortDirection",
             "in": "query",
             "required": false,
@@ -2265,7 +2760,8 @@
             "required": false,
             "description": "Opaque next-page cursor bound to sortDirection; keep the other query parameters unchanged between pages.",
             "schema": {
-              "type": "string"
+              "type": "string",
+              "maxLength": 8192
             }
           }
         ],
@@ -2313,6 +2809,16 @@
             }
           },
           {
+            "name": "includeTotal",
+            "in": "query",
+            "required": false,
+            "description": "Accepted so clients can send the same parameters to every list; this list always returns totalCount, also when false. totalCount is the exact number of relationships after duplicates are collapsed, before cursor and limit, also on an empty page.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
             "name": "sortDirection",
             "in": "query",
             "required": false,
@@ -2344,7 +2850,8 @@
             "required": false,
             "description": "Opaque next-page cursor bound to sortDirection; keep the other query parameters unchanged between pages.",
             "schema": {
-              "type": "string"
+              "type": "string",
+              "maxLength": 8192
             }
           }
         ],
@@ -2392,6 +2899,33 @@
             }
           },
           {
+            "name": "collectionTypes",
+            "in": "query",
+            "required": false,
+            "description": "Only follow targets that resolve by URI to a visible org.hypercerts.collection with any of these exact type values (for example, project). Repeat up to 100 times, 1–64 UTF-8 bytes each.",
+            "schema": {
+              "type": "array",
+              "maxItems": 100,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              }
+            },
+            "style": "form",
+            "explode": true
+          },
+          {
+            "name": "includeTotal",
+            "in": "query",
+            "required": false,
+            "description": "When true, include totalCount: the exact number of matching relationships (one per followed record), before cursor and limit, also on an empty page. Omit or set to false to skip counting.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
             "name": "sortDirection",
             "in": "query",
             "required": false,
@@ -2423,7 +2957,8 @@
             "required": false,
             "description": "Opaque next-page cursor bound to sortDirection; keep the other query parameters unchanged between pages.",
             "schema": {
-              "type": "string"
+              "type": "string",
+              "maxLength": 8192
             }
           }
         ],
@@ -2458,7 +2993,7 @@
         "tags": [
           "app.certified.graph"
         ],
-        "description": "Beta query for raw account- and entity-follow records from any publisher. No authentication is required; duplicates are preserved, and before is an exclusive bound on publisher-declared createdAt. Pages are not a snapshot, so late indexing or concurrent changes may cause records to be missed.",
+        "description": "Beta query for raw account- and entity-follow records from any publisher. No authentication is required; duplicates are preserved, and before is an exclusive bound on publisher-declared createdAt. Pages are not a snapshot, so late indexing or concurrent changes may cause records to be missed. Unlike the relationship lists, this is a raw feed: it keeps duplicates, sorts newest first only and returns no total, so it has no sortDirection or includeTotal.",
         "parameters": [
           {
             "name": "before",
@@ -2607,6 +3142,32 @@
             "explode": true
           },
           {
+            "name": "uris",
+            "in": "query",
+            "required": false,
+            "description": "Select these app.certified.link.evm records by AT-URI with a DID authority, up to 100. Matching uses the URI, not a CID version. Results follow the list's sort order, not input order.",
+            "schema": {
+              "type": "array",
+              "maxItems": 100,
+              "items": {
+                "type": "string",
+                "format": "at-uri"
+              }
+            },
+            "style": "form",
+            "explode": true
+          },
+          {
+            "name": "includeTotal",
+            "in": "query",
+            "required": false,
+            "description": "When true, include totalCount: the exact number of visible records matching all filters, before cursor and limit, also on an empty page. Omit or set to false to skip counting.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
             "name": "sortDirection",
             "in": "query",
             "required": false,
@@ -2638,7 +3199,8 @@
             "required": false,
             "description": "Opaque cursor from a previous page, bound to sortDirection.",
             "schema": {
-              "type": "string"
+              "type": "string",
+              "maxLength": 8192
             }
           }
         ],
@@ -2727,7 +3289,7 @@
             "name": "authors",
             "in": "query",
             "required": false,
-            "description": "Filter by author DID.",
+            "description": "DIDs of the repositories that published the records, up to 100; a record matches any of them.",
             "schema": {
               "type": "array",
               "maxItems": 100,
@@ -2743,7 +3305,7 @@
             "name": "uris",
             "in": "query",
             "required": false,
-            "description": "Filter by full location AT-URI with a DID authority; matching uses the URI, not a CID.",
+            "description": "Select these app.certified.location records by AT-URI with a DID authority, up to 100. Matching uses the URI, not a CID version. Results follow the list's sort order, not input order.",
             "schema": {
               "type": "array",
               "maxItems": 100,
@@ -2789,7 +3351,18 @@
             "required": false,
             "description": "Opaque keyset cursor; keep all other parameters unchanged between pages. The cursor is bound to sortDirection, and pagination is not snapshot-isolated.",
             "schema": {
-              "type": "string"
+              "type": "string",
+              "maxLength": 8192
+            }
+          },
+          {
+            "name": "includeTotal",
+            "in": "query",
+            "required": false,
+            "description": "When true, include totalCount: the exact number of visible records matching all filters, before cursor and limit, also on an empty page. Omit or set to false to skip counting.",
+            "schema": {
+              "type": "boolean",
+              "default": false
             }
           },
           {
@@ -3048,7 +3621,7 @@
             "name": "authors",
             "in": "query",
             "required": false,
-            "description": "Filter by activity repository-owner DID.",
+            "description": "DIDs of the repositories that published the records, up to 100; a record matches any of them.",
             "schema": {
               "type": "array",
               "maxItems": 100,
@@ -3064,7 +3637,7 @@
             "name": "hasOrganizationRecord",
             "in": "query",
             "required": false,
-            "description": "Filter by whether the activity author has an app.certified.actor.organization/self record, regardless of profile presence.",
+            "description": "Filter by whether the record's publisher has an app.certified.actor.organization/self record. false keeps records whose publisher has none, regardless of profile presence.",
             "schema": {
               "type": "boolean"
             }
@@ -3073,7 +3646,7 @@
             "name": "contributors",
             "in": "query",
             "required": false,
-            "description": "Filter by contributor DID, including inline identities and the exact referenced contributor-information version.",
+            "description": "Filter by contributor DID, including inline identities and the current indexed contributor-information record at the referenced AT-URI.",
             "schema": {
               "type": "array",
               "maxItems": 100,
@@ -3105,7 +3678,7 @@
             "name": "uris",
             "in": "query",
             "required": false,
-            "description": "Filter by exact activity AT-URI; results follow the selected sort order, not input order.",
+            "description": "Select these org.hypercerts.claim.activity records by AT-URI with a DID authority, up to 100. Matching uses the URI, not a CID version. Results follow the list's sort order, not input order.",
             "schema": {
               "type": "array",
               "maxItems": 100,
@@ -3121,7 +3694,7 @@
             "name": "includeTotal",
             "in": "query",
             "required": false,
-            "description": "When true, include the exact number of matching activity records across all filters, before cursor and limit.",
+            "description": "When true, include totalCount: the exact number of visible records matching all filters, before cursor and limit, also on an empty page. Omit or set to false to skip counting.",
             "schema": {
               "type": "boolean",
               "default": false
@@ -3159,7 +3732,8 @@
             "required": false,
             "description": "Opaque cursor for the next page, bound to sortDirection. Keep all other query parameters unchanged between pages.",
             "schema": {
-              "type": "string"
+              "type": "string",
+              "maxLength": 8192
             }
           }
         ],
@@ -3204,7 +3778,7 @@
             "name": "authors",
             "in": "query",
             "required": false,
-            "description": "Repeated unbracketed publisher DIDs are ORed; use at most 100 values.",
+            "description": "DIDs of the repositories that published the records, up to 100; a record matches any of them.",
             "schema": {
               "type": "array",
               "maxItems": 100,
@@ -3215,6 +3789,32 @@
             },
             "style": "form",
             "explode": true
+          },
+          {
+            "name": "uris",
+            "in": "query",
+            "required": false,
+            "description": "Select these org.hypercerts.claim.contribution records by AT-URI with a DID authority, up to 100. Matching uses the URI, not a CID version. Results follow the list's sort order, not input order.",
+            "schema": {
+              "type": "array",
+              "maxItems": 100,
+              "items": {
+                "type": "string",
+                "format": "at-uri"
+              }
+            },
+            "style": "form",
+            "explode": true
+          },
+          {
+            "name": "includeTotal",
+            "in": "query",
+            "required": false,
+            "description": "When true, include totalCount: the exact number of visible records matching all filters, before cursor and limit, also on an empty page. Omit or set to false to skip counting.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
           },
           {
             "name": "sortDirection",
@@ -3248,7 +3848,8 @@
             "required": false,
             "description": "Opaque cursor bound to sortDirection; keep filters unchanged between pages.",
             "schema": {
-              "type": "string"
+              "type": "string",
+              "maxLength": 8192
             }
           }
         ],
@@ -3293,7 +3894,7 @@
             "name": "authors",
             "in": "query",
             "required": false,
-            "description": "Publisher repository DIDs; values use OR.",
+            "description": "DIDs of the repositories that published the records, up to 100; a record matches any of them.",
             "schema": {
               "type": "array",
               "maxItems": 100,
@@ -3304,6 +3905,32 @@
             },
             "style": "form",
             "explode": true
+          },
+          {
+            "name": "uris",
+            "in": "query",
+            "required": false,
+            "description": "Select these org.hypercerts.claim.contributorInformation records by AT-URI with a DID authority, up to 100. Matching uses the URI, not a CID version. Results follow the list's sort order, not input order.",
+            "schema": {
+              "type": "array",
+              "maxItems": 100,
+              "items": {
+                "type": "string",
+                "format": "at-uri"
+              }
+            },
+            "style": "form",
+            "explode": true
+          },
+          {
+            "name": "includeTotal",
+            "in": "query",
+            "required": false,
+            "description": "When true, include totalCount: the exact number of visible records matching all filters, before cursor and limit, also on an empty page. Omit or set to false to skip counting.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
           },
           {
             "name": "sortDirection",
@@ -3337,7 +3964,8 @@
             "required": false,
             "description": "Opaque cursor bound to sortDirection; keep other parameters unchanged between pages.",
             "schema": {
-              "type": "string"
+              "type": "string",
+              "maxLength": 8192
             }
           }
         ],
@@ -3382,7 +4010,7 @@
             "name": "authors",
             "in": "query",
             "required": false,
-            "description": "Publisher DIDs; repeat the unbracketed key for multiple authors. Values use OR.",
+            "description": "DIDs of the repositories that published the records, up to 100; a record matches any of them.",
             "schema": {
               "type": "array",
               "maxItems": 100,
@@ -3393,6 +4021,32 @@
             },
             "style": "form",
             "explode": true
+          },
+          {
+            "name": "uris",
+            "in": "query",
+            "required": false,
+            "description": "Select these org.hypercerts.claim.rights records by AT-URI with a DID authority, up to 100. Matching uses the URI, not a CID version. Results follow the list's sort order, not input order.",
+            "schema": {
+              "type": "array",
+              "maxItems": 100,
+              "items": {
+                "type": "string",
+                "format": "at-uri"
+              }
+            },
+            "style": "form",
+            "explode": true
+          },
+          {
+            "name": "includeTotal",
+            "in": "query",
+            "required": false,
+            "description": "When true, include totalCount: the exact number of visible records matching all filters, before cursor and limit, also on an empty page. Omit or set to false to skip counting.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
           },
           {
             "name": "sortDirection",
@@ -3426,7 +4080,8 @@
             "required": false,
             "description": "Opaque cursor from a previous page; keep the sort direction unchanged.",
             "schema": {
-              "type": "string"
+              "type": "string",
+              "maxLength": 8192
             }
           }
         ],
@@ -3467,7 +4122,7 @@
             "name": "search",
             "in": "query",
             "required": true,
-            "description": "Literal, case-insensitive substring of title, shortDescription or description.value (plain text or Markdown); surrounding whitespace is trimmed, and blank input applies no text filter.",
+            "description": "Literal, case-insensitive substring of title, shortDescription or description.value (plain text or Markdown); surrounding whitespace is trimmed, blank input applies no text filter, and a multi-word term matches as one phrase.",
             "schema": {
               "type": "string"
             }
@@ -3476,7 +4131,7 @@
             "name": "authors",
             "in": "query",
             "required": false,
-            "description": "Filter by activity repository-owner DID.",
+            "description": "DIDs of the repositories that published the records, up to 100; a record matches any of them.",
             "schema": {
               "type": "array",
               "maxItems": 100,
@@ -3492,7 +4147,7 @@
             "name": "hasOrganizationRecord",
             "in": "query",
             "required": false,
-            "description": "Filter by whether the activity author has an app.certified.actor.organization/self record, regardless of profile presence.",
+            "description": "Filter by whether the record's publisher has an app.certified.actor.organization/self record. false keeps records whose publisher has none, regardless of profile presence.",
             "schema": {
               "type": "boolean"
             }
@@ -3501,7 +4156,7 @@
             "name": "contributors",
             "in": "query",
             "required": false,
-            "description": "Filter by contributor DID, including inline identities and the exact referenced contributor-information version.",
+            "description": "Filter by contributor DID, including inline identities and the current indexed contributor-information record at the referenced AT-URI.",
             "schema": {
               "type": "array",
               "maxItems": 100,
@@ -3533,7 +4188,7 @@
             "name": "uris",
             "in": "query",
             "required": false,
-            "description": "Filter by exact activity AT-URI; results follow the selected sort order, not input order.",
+            "description": "Select these org.hypercerts.claim.activity records by AT-URI with a DID authority, up to 100. Matching uses the URI, not a CID version. Results follow the list's sort order, not input order.",
             "schema": {
               "type": "array",
               "maxItems": 100,
@@ -3549,7 +4204,7 @@
             "name": "sortDirection",
             "in": "query",
             "required": false,
-            "description": "Sort by activity createdAt, then URI; defaults to desc.",
+            "description": "Order of createdAt, then URI, and with sortBy=relevance of ties within a rank; defaults to desc. createdAt is the record's valid zoned createdAt, otherwise indexedAt, falling back to row creation time.",
             "schema": {
               "type": "string",
               "enum": [
@@ -3572,12 +4227,37 @@
             }
           },
           {
+            "name": "includeTotal",
+            "in": "query",
+            "required": false,
+            "description": "When true, include totalCount: the exact number of visible records matching the search and all filters, before cursor and limit, also on an empty page. Omit or set to false to skip counting. A total reads every match, so a broad term, or one without three consecutive letters or digits, costs more.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
+            "name": "sortBy",
+            "in": "query",
+            "required": false,
+            "description": "createdAt orders by creation time, then AT-URI, following sortDirection. relevance puts the best matches first: name equal to the search term, then name starting with it, then a word in the name starting with it, then the name containing it, then a match elsewhere (such as the description). Ties keep the createdAt order, so a blank search term returns the createdAt order. Cursors are bound to sortBy.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "createdAt",
+                "relevance"
+              ],
+              "default": "createdAt"
+            }
+          },
+          {
             "name": "cursor",
             "in": "query",
             "required": false,
-            "description": "Opaque cursor for the next page, bound to sortDirection. Keep all other query parameters unchanged between pages.",
+            "description": "Opaque next-page cursor bound to sortBy and sortDirection; keep all other query parameters unchanged between pages.",
             "schema": {
-              "type": "string"
+              "type": "string",
+              "maxLength": 8192
             }
           }
         ],
@@ -3616,7 +4296,7 @@
         "tags": [
           "org.hypercerts.collection"
         ],
-        "description": "Looks up one indexed collection by exact AT-URI. Hydrates its author and exact-version location and tag sibling projections; the original collection record remains unchanged. Missing related target versions are null without hiding the collection. Authentication is not required.",
+        "description": "Looks up one indexed collection by exact AT-URI. Hydrates its author and current indexed location and tag sibling projections matched by AT-URI while preserving each reference's pinned CID; the original collection record remains unchanged. Unindexed related targets are null without hiding the collection. Authentication is not required.",
         "parameters": [
           {
             "name": "uri",
@@ -3664,7 +4344,7 @@
         "tags": [
           "org.hypercerts.collection"
         ],
-        "description": "Resolves one collection's embedded items in source order, one level only. Each target must match the item's exact strong-reference URI+CID; nested collections are summaries, and unavailable versions or unsupported kinds return record null. Pagination follows the latest indexed collection at the same URI across pages, even after collection changes; no version-change error or restart is required. Item additions, removals, or reordering may cause skipped or repeated results. There is no sortDirection parameter. Authentication is not required.",
+        "description": "Resolves one collection's embedded items in source order, one level only. Each item matches the current indexed record at itemIdentifier.uri while preserving the original itemIdentifier.cid so callers can detect version changes; nested collections are summaries, and unindexed or unsupported targets return record null. Pagination follows the latest indexed collection at the same URI across pages, even after collection changes; no version-change error or restart is required. Item additions, removals, or reordering may cause skipped or repeated results. Results follow the publisher's array order with a position cursor and are not deduplicated, so there is no sortDirection, includeTotal or totalCount. Authentication is not required.",
         "parameters": [
           {
             "name": "collection",
@@ -3694,7 +4374,8 @@
             "required": false,
             "description": "Opaque item-pagination cursor. Continue with the same collection URI; it is not bound to a collection version.",
             "schema": {
-              "type": "string"
+              "type": "string",
+              "maxLength": 8192
             }
           }
         ],
@@ -3739,7 +4420,7 @@
             "name": "authors",
             "in": "query",
             "required": false,
-            "description": "Repository-owner DID to match.",
+            "description": "DIDs of the repositories that published the records, up to 100; a record matches any of them.",
             "schema": {
               "type": "array",
               "maxItems": 100,
@@ -3755,7 +4436,7 @@
             "name": "hasOrganizationRecord",
             "in": "query",
             "required": false,
-            "description": "Filter by the author's organization/self record; false matches absence regardless of profile presence.",
+            "description": "Filter by whether the record's publisher has an app.certified.actor.organization/self record. false keeps records whose publisher has none, regardless of profile presence.",
             "schema": {
               "type": "boolean"
             }
@@ -3780,7 +4461,7 @@
             "name": "uris",
             "in": "query",
             "required": false,
-            "description": "Match by collection record AT-URI; this does not select a CID version.",
+            "description": "Select these org.hypercerts.collection records by AT-URI with a DID authority, up to 100. Matching uses the URI, not a CID version. Results follow the list's sort order, not input order.",
             "schema": {
               "type": "array",
               "maxItems": 100,
@@ -3828,7 +4509,7 @@
             "name": "includeTotal",
             "in": "query",
             "required": false,
-            "description": "When true, include the exact number of matching collection records across all filters, before cursor and limit.",
+            "description": "When true, include totalCount: the exact number of visible records matching all filters, before cursor and limit, also on an empty page. Omit or set to false to skip counting.",
             "schema": {
               "type": "boolean",
               "default": false
@@ -3866,7 +4547,8 @@
             "required": false,
             "description": "Opaque cursor from a previous response; use the same sortDirection.",
             "schema": {
-              "type": "string"
+              "type": "string",
+              "maxLength": 8192
             }
           }
         ],
@@ -3907,7 +4589,7 @@
             "name": "search",
             "in": "query",
             "required": true,
-            "description": "Literal, case-insensitive substring of title, shortDescription or description.value (plain text or Markdown); surrounding whitespace is trimmed, and blank input applies no text filter.",
+            "description": "Literal, case-insensitive substring of title, shortDescription or description.value (plain text or Markdown); surrounding whitespace is trimmed, blank input applies no text filter, and a multi-word term matches as one phrase.",
             "schema": {
               "type": "string"
             }
@@ -3916,7 +4598,7 @@
             "name": "authors",
             "in": "query",
             "required": false,
-            "description": "Repository-owner DID to match.",
+            "description": "DIDs of the repositories that published the records, up to 100; a record matches any of them.",
             "schema": {
               "type": "array",
               "maxItems": 100,
@@ -3932,7 +4614,7 @@
             "name": "hasOrganizationRecord",
             "in": "query",
             "required": false,
-            "description": "Filter by the author's organization/self record; false matches absence regardless of profile presence.",
+            "description": "Filter by whether the record's publisher has an app.certified.actor.organization/self record. false keeps records whose publisher has none, regardless of profile presence.",
             "schema": {
               "type": "boolean"
             }
@@ -3957,7 +4639,7 @@
             "name": "uris",
             "in": "query",
             "required": false,
-            "description": "Match by collection record AT-URI; this does not select a CID version.",
+            "description": "Select these org.hypercerts.collection records by AT-URI with a DID authority, up to 100. Matching uses the URI, not a CID version. Results follow the list's sort order, not input order.",
             "schema": {
               "type": "array",
               "maxItems": 100,
@@ -4005,7 +4687,7 @@
             "name": "sortDirection",
             "in": "query",
             "required": false,
-            "description": "Direction for (createdAt, uri) ordering; defaults to desc.",
+            "description": "Order of createdAt, then URI, and with sortBy=relevance of ties within a rank; defaults to desc. createdAt is the record's valid zoned createdAt, otherwise indexedAt, falling back to row creation time.",
             "schema": {
               "type": "string",
               "enum": [
@@ -4028,12 +4710,37 @@
             }
           },
           {
+            "name": "includeTotal",
+            "in": "query",
+            "required": false,
+            "description": "When true, include totalCount: the exact number of visible records matching the search and all filters, before cursor and limit, also on an empty page. Omit or set to false to skip counting. A total reads every match, so a broad term, or one without three consecutive letters or digits, costs more.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
+            "name": "sortBy",
+            "in": "query",
+            "required": false,
+            "description": "createdAt orders by creation time, then AT-URI, following sortDirection. relevance puts the best matches first: name equal to the search term, then name starting with it, then a word in the name starting with it, then the name containing it, then a match elsewhere (such as the description). Ties keep the createdAt order, so a blank search term returns the createdAt order. Cursors are bound to sortBy.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "createdAt",
+                "relevance"
+              ],
+              "default": "createdAt"
+            }
+          },
+          {
             "name": "cursor",
             "in": "query",
             "required": false,
-            "description": "Opaque cursor from a previous response; use the same sortDirection.",
+            "description": "Opaque next-page cursor bound to sortBy and sortDirection; keep all other query parameters unchanged between pages.",
             "schema": {
-              "type": "string"
+              "type": "string",
+              "maxLength": 8192
             }
           }
         ],
@@ -4330,7 +5037,7 @@
             "name": "authors",
             "in": "query",
             "required": false,
-            "description": "Publisher DIDs; OR within this filter.",
+            "description": "DIDs of the repositories that published the records, up to 100; a record matches any of them.",
             "schema": {
               "type": "array",
               "maxItems": 100,
@@ -4357,6 +5064,32 @@
             },
             "style": "form",
             "explode": true
+          },
+          {
+            "name": "uris",
+            "in": "query",
+            "required": false,
+            "description": "Select these org.hypercerts.context.acknowledgement records by AT-URI with a DID authority, up to 100. Matching uses the URI, not a CID version. Results follow the list's sort order, not input order.",
+            "schema": {
+              "type": "array",
+              "maxItems": 100,
+              "items": {
+                "type": "string",
+                "format": "at-uri"
+              }
+            },
+            "style": "form",
+            "explode": true
+          },
+          {
+            "name": "includeTotal",
+            "in": "query",
+            "required": false,
+            "description": "When true, include totalCount: the exact number of visible records matching all filters, before cursor and limit, also on an empty page. Omit or set to false to skip counting.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
           },
           {
             "name": "sortDirection",
@@ -4390,7 +5123,8 @@
             "required": false,
             "description": "Opaque next-page cursor bound to sortDirection; keep other parameters unchanged.",
             "schema": {
-              "type": "string"
+              "type": "string",
+              "maxLength": 8192
             }
           }
         ],
@@ -4435,7 +5169,7 @@
             "name": "authors",
             "in": "query",
             "required": false,
-            "description": "Publisher repository DIDs to match.",
+            "description": "DIDs of the repositories that published the records, up to 100; a record matches any of them.",
             "schema": {
               "type": "array",
               "maxItems": 100,
@@ -4451,7 +5185,7 @@
             "name": "uris",
             "in": "query",
             "required": false,
-            "description": "Attachment AT-URIs with DID authorities to include; matching uses URI only, not CID/version. Results follow sort order, not input order.",
+            "description": "Select these org.hypercerts.context.attachment records by AT-URI with a DID authority, up to 100. Matching uses the URI, not a CID version. Results follow the list's sort order, not input order.",
             "schema": {
               "type": "array",
               "maxItems": 100,
@@ -4495,6 +5229,16 @@
             "explode": true
           },
           {
+            "name": "includeTotal",
+            "in": "query",
+            "required": false,
+            "description": "When true, include totalCount: the exact number of visible records matching all filters, before cursor and limit, also on an empty page. Omit or set to false to skip counting.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
             "name": "sortDirection",
             "in": "query",
             "required": false,
@@ -4526,7 +5270,8 @@
             "required": false,
             "description": "Opaque cursor tied to sortDirection; keep all other parameters unchanged between pages.",
             "schema": {
-              "type": "string"
+              "type": "string",
+              "maxLength": 8192
             }
           }
         ],
@@ -4571,7 +5316,7 @@
             "name": "authors",
             "in": "query",
             "required": false,
-            "description": "Publisher repository DIDs to match.",
+            "description": "DIDs of the repositories that published the records, up to 100; a record matches any of them.",
             "schema": {
               "type": "array",
               "maxItems": 100,
@@ -4616,6 +5361,32 @@
             "explode": true
           },
           {
+            "name": "uris",
+            "in": "query",
+            "required": false,
+            "description": "Select these org.hypercerts.context.evaluation records by AT-URI with a DID authority, up to 100. Matching uses the URI, not a CID version. Results follow the list's sort order, not input order.",
+            "schema": {
+              "type": "array",
+              "maxItems": 100,
+              "items": {
+                "type": "string",
+                "format": "at-uri"
+              }
+            },
+            "style": "form",
+            "explode": true
+          },
+          {
+            "name": "includeTotal",
+            "in": "query",
+            "required": false,
+            "description": "When true, include totalCount: the exact number of visible records matching all filters, before cursor and limit, also on an empty page. Omit or set to false to skip counting. Records over the 1,000-evaluator limit are not listed and do not count.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
             "name": "sortDirection",
             "in": "query",
             "required": false,
@@ -4647,7 +5418,8 @@
             "required": false,
             "description": "Opaque cursor tied to sortDirection; keep all other parameters unchanged between pages.",
             "schema": {
-              "type": "string"
+              "type": "string",
+              "maxLength": 8192
             }
           }
         ],
@@ -4688,7 +5460,7 @@
             "name": "authors",
             "in": "query",
             "required": false,
-            "description": "Publisher repository DIDs, not record.measurers.",
+            "description": "DIDs of the repositories that published the records, up to 100; a record matches any of them. This is the publisher, not record.measurers.",
             "schema": {
               "type": "array",
               "maxItems": 100,
@@ -4715,6 +5487,32 @@
             },
             "style": "form",
             "explode": true
+          },
+          {
+            "name": "uris",
+            "in": "query",
+            "required": false,
+            "description": "Select these org.hypercerts.context.measurement records by AT-URI with a DID authority, up to 100. Matching uses the URI, not a CID version. Results follow the list's sort order, not input order.",
+            "schema": {
+              "type": "array",
+              "maxItems": 100,
+              "items": {
+                "type": "string",
+                "format": "at-uri"
+              }
+            },
+            "style": "form",
+            "explode": true
+          },
+          {
+            "name": "includeTotal",
+            "in": "query",
+            "required": false,
+            "description": "When true, include totalCount: the exact number of visible records matching all filters, before cursor and limit, also on an empty page. Omit or set to false to skip counting.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
           },
           {
             "name": "sortDirection",
@@ -4838,7 +5636,7 @@
             "name": "authors",
             "in": "query",
             "required": false,
-            "description": "Repository-owner DIDs; values combine with OR.",
+            "description": "DIDs of the repositories that published the records, up to 100; a record matches any of them.",
             "schema": {
               "type": "array",
               "maxItems": 100,
@@ -4854,7 +5652,7 @@
             "name": "hasOrganizationRecord",
             "in": "query",
             "required": false,
-            "description": "Whether the author has an organization self record; false is independent of profile presence.",
+            "description": "Filter by whether the record's publisher has an app.certified.actor.organization/self record. false keeps records whose publisher has none, regardless of profile presence.",
             "schema": {
               "type": "boolean"
             }
@@ -4875,6 +5673,32 @@
             },
             "style": "form",
             "explode": true
+          },
+          {
+            "name": "uris",
+            "in": "query",
+            "required": false,
+            "description": "Select these org.hypercerts.entity.feature records by AT-URI with a DID authority, up to 100. Matching uses the URI, not a CID version. Results follow the list's sort order, not input order.",
+            "schema": {
+              "type": "array",
+              "maxItems": 100,
+              "items": {
+                "type": "string",
+                "format": "at-uri"
+              }
+            },
+            "style": "form",
+            "explode": true
+          },
+          {
+            "name": "includeTotal",
+            "in": "query",
+            "required": false,
+            "description": "When true, include totalCount: the exact number of visible records matching all filters, before cursor and limit, also on an empty page. Omit or set to false to skip counting.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
           },
           {
             "name": "sortDirection",
@@ -5002,7 +5826,7 @@
             "name": "authors",
             "in": "query",
             "required": false,
-            "description": "Publisher repository DIDs, including facilitator, personal, and group repositories.",
+            "description": "DIDs of the repositories that published the records, up to 100; a record matches any of them. Includes facilitator, personal and group repositories.",
             "schema": {
               "type": "array",
               "maxItems": 100,
@@ -5018,7 +5842,7 @@
             "name": "uris",
             "in": "query",
             "required": false,
-            "description": "Funding-receipt AT-URIs with a DID authority, matched by URI only, not CID.",
+            "description": "Select these org.hypercerts.funding.receipt records by AT-URI with a DID authority, up to 100. Matching uses the URI, not a CID version. Results follow the list's sort order, not input order.",
             "schema": {
               "type": "array",
               "maxItems": 100,
@@ -5095,9 +5919,10 @@
             "name": "includeTotal",
             "in": "query",
             "required": false,
-            "description": "When true, include the exact number of indexed receipts matching all filters before cursor and limit. Omit or set to false to skip counting.",
+            "description": "When true, include totalCount: the exact number of visible records matching all filters, before cursor and limit, also on an empty page. Omit or set to false to skip counting.",
             "schema": {
-              "type": "boolean"
+              "type": "boolean",
+              "default": false
             }
           },
           {
@@ -5132,7 +5957,8 @@
             "required": false,
             "description": "Opaque cursor bound to sortDirection; keep all other parameters unchanged between pages.",
             "schema": {
-              "type": "string"
+              "type": "string",
+              "maxLength": 8192
             }
           }
         ],
@@ -5229,7 +6055,7 @@
             "name": "authors",
             "in": "query",
             "required": false,
-            "description": "Publisher repository DIDs; values are ORed.",
+            "description": "DIDs of the repositories that published the records, up to 100; a record matches any of them.",
             "schema": {
               "type": "array",
               "maxItems": 100,
@@ -5240,6 +6066,32 @@
             },
             "style": "form",
             "explode": true
+          },
+          {
+            "name": "uris",
+            "in": "query",
+            "required": false,
+            "description": "Select these org.hypercerts.vocab.tag records by AT-URI with a DID authority, up to 100. Matching uses the URI, not a CID version. Results follow the list's sort order, not input order.",
+            "schema": {
+              "type": "array",
+              "maxItems": 100,
+              "items": {
+                "type": "string",
+                "format": "at-uri"
+              }
+            },
+            "style": "form",
+            "explode": true
+          },
+          {
+            "name": "includeTotal",
+            "in": "query",
+            "required": false,
+            "description": "When true, include totalCount: the exact number of visible records matching all filters, before cursor and limit, also on an empty page. Omit or set to false to skip counting.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
           },
           {
             "name": "sortDirection",
@@ -5370,7 +6222,7 @@
             "name": "authors",
             "in": "query",
             "required": false,
-            "description": "Publisher repository DIDs; repeat this key for OR matching, up to 100 values.",
+            "description": "DIDs of the repositories that published the records, up to 100; a record matches any of them.",
             "schema": {
               "type": "array",
               "maxItems": 100,
@@ -5381,6 +6233,32 @@
             },
             "style": "form",
             "explode": true
+          },
+          {
+            "name": "uris",
+            "in": "query",
+            "required": false,
+            "description": "Select these org.hypercerts.workscope.tag records by AT-URI with a DID authority, up to 100. Matching uses the URI, not a CID version. Results follow the list's sort order, not input order.",
+            "schema": {
+              "type": "array",
+              "maxItems": 100,
+              "items": {
+                "type": "string",
+                "format": "at-uri"
+              }
+            },
+            "style": "form",
+            "explode": true
+          },
+          {
+            "name": "includeTotal",
+            "in": "query",
+            "required": false,
+            "description": "When true, include totalCount: the exact number of visible records matching all filters, before cursor and limit, also on an empty page. Omit or set to false to skip counting.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
           },
           {
             "name": "sortDirection",
@@ -5597,7 +6475,7 @@
             "anyOf": [
               {
                 "type": "string",
-                "description": "Resolved handle, populated only by getActor when a best-effort lookup succeeds. Omitted by every other endpoint; null is accepted for older responses.",
+                "description": "Resolved handle, populated only by getActor when resolution succeeds. Omitted by every other endpoint; null is accepted for older responses.",
                 "format": "handle"
               },
               {
@@ -5778,6 +6656,11 @@
           "cursor": {
             "type": "string",
             "description": "Opaque cursor for the next page; omitted when there is no next page."
+          },
+          "totalCount": {
+            "type": "integer",
+            "description": "Exact number of visible indexed organization records matching all filters before cursor and limit. Present only when includeTotal is true, even on an empty page.",
+            "minimum": 0
           }
         }
       },
@@ -5796,6 +6679,35 @@
           "cursor": {
             "type": "string",
             "description": "Opaque cursor for the next page; omitted when pagination is complete."
+          },
+          "totalCount": {
+            "type": "integer",
+            "description": "Exact number of visible indexed profiles before cursor and limit. Present only when includeTotal is true, even on an empty page.",
+            "minimum": 0
+          }
+        }
+      },
+      "app.certified.actor.searchActors.output": {
+        "type": "object",
+        "required": [
+          "actors"
+        ],
+        "properties": {
+          "actors": {
+            "type": "array",
+            "description": "One view per matching account, as getActors returns it: handles are omitted, and the profile, organization and primary location are nullable.",
+            "items": {
+              "$ref": "#/components/schemas/org.hypercerts.api.defs.actorView"
+            }
+          },
+          "cursor": {
+            "type": "string",
+            "description": "Next-page cursor; omitted when pagination is complete."
+          },
+          "totalCount": {
+            "type": "integer",
+            "description": "Exact number of accounts matching the search and all filters before pagination. Present only when includeTotal is true, even on an empty page.",
+            "minimum": 0
           }
         }
       },
@@ -5813,7 +6725,12 @@
           },
           "cursor": {
             "type": "string",
-            "description": "Opaque cursor for the next page; omitted when there is no next page."
+            "description": "Next-page cursor; omitted when pagination is complete."
+          },
+          "totalCount": {
+            "type": "integer",
+            "description": "Exact number of visible records matching the search and all filters before pagination. Present only when includeTotal is true, even on an empty page.",
+            "minimum": 0
           }
         }
       },
@@ -5831,7 +6748,12 @@
           },
           "cursor": {
             "type": "string",
-            "description": "Opaque cursor for the next page; omitted when pagination is complete."
+            "description": "Next-page cursor; omitted when pagination is complete."
+          },
+          "totalCount": {
+            "type": "integer",
+            "description": "Exact number of visible records matching the search and all filters before pagination. Present only when includeTotal is true, even on an empty page.",
+            "minimum": 0
           }
         }
       },
@@ -6051,6 +6973,11 @@
           },
           "record": {
             "$ref": "#/components/schemas/app.certified.badge.definition.main"
+          },
+          "awardCount": {
+            "type": "integer",
+            "description": "Awards of this definition a client sees as held: what listBadgeAwards returns for the definition's URI with responses accepted and unanswered, and with the definition's allowedIssuers as authors when it lists any. Counts awards, not distinct recipients. Present only when the request sets includeAwardCount.",
+            "minimum": 0
           }
         }
       },
@@ -6154,6 +7081,11 @@
               "$ref": "#/components/schemas/app.certified.badge.getBadgeDefinition.badgeDefinitionView"
             }
           },
+          "totalCount": {
+            "type": "integer",
+            "description": "Exact number of visible records matching all filters before pagination. Present only when includeTotal is true, even on an empty page.",
+            "minimum": 0
+          },
           "cursor": {
             "type": "string",
             "description": "Cursor for the next page; omitted when there are no more results."
@@ -6171,6 +7103,11 @@
             "items": {
               "$ref": "#/components/schemas/app.certified.badge.getBadgeResponse.badgeResponseView"
             }
+          },
+          "totalCount": {
+            "type": "integer",
+            "description": "Exact number of visible records matching all filters before pagination. Present only when includeTotal is true, even on an empty page.",
+            "minimum": 0
           },
           "cursor": {
             "type": "string",
@@ -6218,6 +7155,11 @@
           },
           "record": {
             "$ref": "#/components/schemas/app.certified.badge.definition.main"
+          },
+          "awardCount": {
+            "type": "integer",
+            "description": "Awards of this definition a client sees as held: what listBadgeAwards returns for the definition's URI with responses accepted and unanswered, and with the definition's allowedIssuers as authors when it lists any. Counts awards, not distinct recipients. Present only when the request sets includeAwardCount.",
+            "minimum": 0
           }
         }
       },
@@ -6235,7 +7177,12 @@
           },
           "cursor": {
             "type": "string",
-            "description": "Opaque cursor for the next page; omitted when pagination is complete."
+            "description": "Next-page cursor; omitted when pagination is complete."
+          },
+          "totalCount": {
+            "type": "integer",
+            "description": "Exact number of visible records matching the search and all filters before pagination. Present only when includeTotal is true, even on an empty page.",
+            "minimum": 0
           }
         }
       },
@@ -6294,6 +7241,11 @@
             "items": {
               "$ref": "#/components/schemas/app.certified.feed.getLikes.likeRecordView"
             }
+          },
+          "totalCount": {
+            "type": "integer",
+            "description": "Distinct subject URIs among the actor's visible likes, even on an empty page. Only returned with includeTotal=true.",
+            "minimum": 0
           },
           "cursor": {
             "type": "string",
@@ -6406,6 +7358,11 @@
             "items": {
               "$ref": "#/components/schemas/app.certified.feed.getReposts.repostRecordView"
             }
+          },
+          "totalCount": {
+            "type": "integer",
+            "description": "Distinct subject URIs among the actor's visible reposts, even on an empty page. Only returned with includeTotal=true.",
+            "minimum": 0
           },
           "cursor": {
             "type": "string",
@@ -7023,7 +7980,7 @@
       },
       "org.hypercerts.claim.getActivity.contributorInformationView": {
         "type": "object",
-        "description": "Contributor-information record matched by the source reference's URI and CID; newer versions are not substituted.",
+        "description": "Current indexed contributor-information record matched by the source reference's AT-URI; its cid may differ from contributorIdentity.cid if the record was edited.",
         "required": [
           "uri",
           "cid",
@@ -7308,7 +8265,7 @@
       },
       "org.hypercerts.collection.getCollection.locationRecordView": {
         "type": "object",
-        "description": "Raw location record view with metadata and no author hydration, used for exact-version collection reference projections.",
+        "description": "Raw location record view with metadata and no author hydration, matched by AT-URI for collection reference projections.",
         "required": [
           "uri",
           "cid",
@@ -7347,7 +8304,7 @@
       },
       "org.hypercerts.collection.getCollection.collectionLocationView": {
         "type": "object",
-        "description": "Original strong-reference URI and CID plus the exact referenced location record view, or null when that version is unavailable.",
+        "description": "Original strong-reference URI and CID plus the current indexed location record view at that URI (record.cid may differ from cid if the location was edited), or null when unindexed.",
         "required": [
           "uri",
           "cid",
@@ -7380,7 +8337,7 @@
       },
       "org.hypercerts.collection.getCollection.vocabTagRecordView": {
         "type": "object",
-        "description": "Raw vocabulary-tag record view with metadata and no author hydration, used for exact-version collection reference projections.",
+        "description": "Raw vocabulary-tag record view with metadata and no author hydration, matched by AT-URI for collection reference projections.",
         "required": [
           "uri",
           "cid",
@@ -7419,7 +8376,7 @@
       },
       "org.hypercerts.collection.getCollection.collectionTagView": {
         "type": "object",
-        "description": "Original strong-reference URI and CID plus the exact referenced vocabulary-tag record view, or null when that version is unavailable.",
+        "description": "Original strong-reference URI and CID plus the current indexed vocabulary-tag record view at that URI (record.cid may differ from cid if the tag was edited), or null when unindexed.",
         "required": [
           "uri",
           "cid",
@@ -7448,7 +8405,7 @@
       },
       "org.hypercerts.collection.getCollection.collectionView": {
         "type": "object",
-        "description": "Collection record with hydrated author and exact-version location and tag projections. Missing author sidecars are null; unavailable referenced versions retain their source URI and CID with a null record. The original record is unchanged.",
+        "description": "Collection record with hydrated author and URI-matched location and tag projections. Missing author sidecars are null; location and tag projections retain their source URI and pinned CID alongside the current indexed record (or null when unindexed). The original record is unchanged.",
         "required": [
           "uri",
           "cid",
@@ -7599,6 +8556,11 @@
               "$ref": "#/components/schemas/app.certified.graph.listEntityFollowing.entityFollowingItem"
             }
           },
+          "totalCount": {
+            "type": "integer",
+            "description": "Distinct valid subject URIs among visible matching follows, even on an empty page. Includes unresolved targets unless collectionTypes is supplied. Only returned with includeTotal=true.",
+            "minimum": 0
+          },
           "cursor": {
             "type": "string",
             "description": "Next-page cursor; omitted when no more results are available."
@@ -7746,6 +8708,11 @@
               "$ref": "#/components/schemas/app.certified.link.getEvmLink.evmLinkView"
             }
           },
+          "totalCount": {
+            "type": "integer",
+            "description": "Exact number of visible records matching all filters before pagination. Present only when includeTotal is true, even on an empty page.",
+            "minimum": 0
+          },
           "cursor": {
             "type": "string",
             "description": "Opaque cursor for the next page; omitted when there is no next page."
@@ -7818,6 +8785,11 @@
             "items": {
               "$ref": "#/components/schemas/app.certified.location.getLocation.locationView"
             }
+          },
+          "totalCount": {
+            "type": "integer",
+            "description": "Exact number of visible records matching all filters before pagination. Present only when includeTotal is true, even on an empty page.",
+            "minimum": 0
           },
           "cursor": {
             "type": "string",
@@ -8041,6 +9013,11 @@
               "$ref": "#/components/schemas/org.hypercerts.claim.getContribution.contributionView"
             }
           },
+          "totalCount": {
+            "type": "integer",
+            "description": "Exact number of visible records matching all filters before pagination. Present only when includeTotal is true, even on an empty page.",
+            "minimum": 0
+          },
           "cursor": {
             "type": "string",
             "description": "Opaque cursor for the next page; omitted after the last page."
@@ -8059,6 +9036,11 @@
               "$ref": "#/components/schemas/org.hypercerts.claim.getContributorInformation.contributorInformationView"
             }
           },
+          "totalCount": {
+            "type": "integer",
+            "description": "Exact number of visible records matching all filters before pagination. Present only when includeTotal is true, even on an empty page.",
+            "minimum": 0
+          },
           "cursor": {
             "type": "string",
             "description": "Opaque cursor for the next page; omitted when there is no next page."
@@ -8076,6 +9058,11 @@
             "items": {
               "$ref": "#/components/schemas/org.hypercerts.claim.getRights.rightsView"
             }
+          },
+          "totalCount": {
+            "type": "integer",
+            "description": "Exact number of visible records matching all filters before pagination. Present only when includeTotal is true, even on an empty page.",
+            "minimum": 0
           },
           "cursor": {
             "type": "string",
@@ -8097,7 +9084,12 @@
           },
           "cursor": {
             "type": "string",
-            "description": "Next-page cursor; absent when pagination is complete."
+            "description": "Next-page cursor; omitted when pagination is complete."
+          },
+          "totalCount": {
+            "type": "integer",
+            "description": "Exact number of visible records matching the search and all filters before pagination. Present only when includeTotal is true, even on an empty page.",
+            "minimum": 0
           }
         }
       },
@@ -8152,7 +9144,7 @@
       },
       "org.hypercerts.collection.listCollectionItems.collectionItemView": {
         "type": "object",
-        "description": "One embedded collection item in source order, retaining its original strong reference and optional weight. Resolve only an exact URI+CID target one level deep; nested collections use a summary, and unavailable versions or unsupported kinds produce record null.",
+        "description": "One embedded collection item in source order, retaining its original strong reference and optional weight. Resolves the current indexed record at itemIdentifier.uri one level deep, so record.cid may differ from itemIdentifier.cid when the target was edited; nested collections use a summary, and unindexed or unsupported kinds produce record null.",
         "required": [
           "itemIdentifier",
           "record"
@@ -8179,7 +9171,7 @@
                     "$ref": "#/components/schemas/org.hypercerts.collection.listCollectionItems.featureView"
                   }
                 ],
-                "description": "Resolved ActivityView, CollectionSummaryView, or FeatureView using the item strong reference's exact URI+CID; otherwise null."
+                "description": "Resolved ActivityView, CollectionSummaryView, or FeatureView matched by itemIdentifier.uri (its cid may differ from itemIdentifier.cid if the target was edited); otherwise null."
               },
               {
                 "type": "null"
@@ -8243,7 +9235,12 @@
           },
           "cursor": {
             "type": "string",
-            "description": "Cursor for the next page; omitted when there is no next page."
+            "description": "Next-page cursor; omitted when pagination is complete."
+          },
+          "totalCount": {
+            "type": "integer",
+            "description": "Exact number of visible records matching the search and all filters before pagination. Present only when includeTotal is true, even on an empty page.",
+            "minimum": 0
           }
         }
       },
@@ -8553,6 +9550,11 @@
               "$ref": "#/components/schemas/org.hypercerts.api.defs.acknowledgementView"
             }
           },
+          "totalCount": {
+            "type": "integer",
+            "description": "Exact number of visible records matching all filters before pagination. Present only when includeTotal is true, even on an empty page.",
+            "minimum": 0
+          },
           "cursor": {
             "type": "string",
             "description": "Omitted when there is no next page."
@@ -8570,6 +9572,11 @@
             "items": {
               "$ref": "#/components/schemas/org.hypercerts.context.getAttachment.attachmentView"
             }
+          },
+          "totalCount": {
+            "type": "integer",
+            "description": "Exact number of visible records matching all filters before pagination. Present only when includeTotal is true, even on an empty page.",
+            "minimum": 0
           },
           "cursor": {
             "type": "string",
@@ -8589,6 +9596,11 @@
               "$ref": "#/components/schemas/org.hypercerts.context.getEvaluation.evaluationView"
             }
           },
+          "totalCount": {
+            "type": "integer",
+            "description": "Exact number of visible representable evaluation records (excluding records over the 1,000-evaluator limit) matching all filters before pagination. Present only when includeTotal is true, even on an empty page.",
+            "minimum": 0
+          },
           "cursor": {
             "type": "string",
             "description": "Opaque cursor for the next page; omitted when there is no next page."
@@ -8606,6 +9618,11 @@
             "items": {
               "$ref": "#/components/schemas/org.hypercerts.context.getMeasurement.measurementView"
             }
+          },
+          "totalCount": {
+            "type": "integer",
+            "description": "Exact number of visible records matching all filters before pagination. Present only when includeTotal is true, even on an empty page.",
+            "minimum": 0
           },
           "cursor": {
             "type": "string",
@@ -8679,6 +9696,11 @@
             "items": {
               "$ref": "#/components/schemas/org.hypercerts.entity.defs.featureView"
             }
+          },
+          "totalCount": {
+            "type": "integer",
+            "description": "Exact number of visible records matching all filters before pagination. Present only when includeTotal is true, even on an empty page.",
+            "minimum": 0
           },
           "cursor": {
             "type": "string",
@@ -8833,6 +9855,11 @@
               "$ref": "#/components/schemas/org.hypercerts.vocab.getVocabTag.vocabTagView"
             }
           },
+          "totalCount": {
+            "type": "integer",
+            "description": "Exact number of visible records matching all filters before pagination. Present only when includeTotal is true, even on an empty page.",
+            "minimum": 0
+          },
           "cursor": {
             "type": "string",
             "description": "Opaque cursor for the next page; omitted when pagination is complete."
@@ -8909,6 +9936,11 @@
             "items": {
               "$ref": "#/components/schemas/org.hypercerts.workscope.getWorkscopeTag.workscopeTagView"
             }
+          },
+          "totalCount": {
+            "type": "integer",
+            "description": "Exact number of visible records matching all filters before pagination. Present only when includeTotal is true, even on an empty page.",
+            "minimum": 0
           },
           "cursor": {
             "type": "string",

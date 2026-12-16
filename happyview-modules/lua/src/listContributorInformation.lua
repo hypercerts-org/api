@@ -31,31 +31,16 @@ local function preserve_contributor_author_timestamps(author)
 end
 
 local function query_contributor_information(authors, limit, cursor, direction)
-  local where, values = { "contributor.collection = $1" }, { CONTRIBUTOR_INFORMATION_COLLECTION }
+  local where, values = { "contributor.collection = " .. collection_literal(CONTRIBUTOR_INFORMATION_COLLECTION) }, {}
+  local uris = record_uri_values(params, CONTRIBUTOR_INFORMATION_COLLECTION)
+  if uris then add_in(where, values, "contributor.uri", uris) end
   if authors then add_in(where, values, "contributor.did", authors) end
 
-  if cursor then
-    values[#values + 1] = cursor.t
-    local timestamp = "$" .. #values
-    values[#values + 1] = cursor.u
-    local uri = "$" .. #values
-    local operator = direction == "asc" and ">" or "<"
-    where[#where + 1] = "(sorted.sort_at, contributor.uri) " .. operator ..
-      " ((" .. timestamp .. ")::timestamptz, " .. uri .. ")"
-  end
-
-  values[#values + 1] = limit + 1
-  local ordering = direction == "asc" and "ASC" or "DESC"
-  local sort_key = created_at_sort("contributor")
-  local sql = "SELECT contributor.uri, contributor.did, contributor.cid, " ..
-    "contributor.indexed_at::text AS indexed_at, contributor.record::text AS record, " ..
-    "to_char(sorted.sort_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS sort_timestamp " ..
-    "FROM " .. visible_records("contributor") .. " CROSS JOIN LATERAL (SELECT " .. sort_key .. " AS sort_at) AS sorted " ..
-    "WHERE " .. table.concat(where, " AND ") .. " ORDER BY sorted.sort_at " .. ordering ..
-    ", contributor.uri " .. ordering .. " LIMIT $" .. #values
-  local rows = contributor_information_query(sql, values)
-  local more = #rows > limit
-  if more then rows[#rows] = nil end
+  local rows, next_cursor, total_count = query_record_page({
+    query = contributor_information_query, failure = "ContributorInformationQueryFailed",
+    alias = "contributor", sort_key = created_at_sort("contributor"), where = where, values = values,
+    limit = limit, cursor = cursor, direction = direction, include_total = parse_include_total(params),
+  })
 
   local views, authors_to_hydrate = {}, {}
   for _, row in ipairs(rows) do
@@ -68,27 +53,24 @@ local function query_contributor_information(authors, limit, cursor, direction)
   hydrate_actor_views(authors_to_hydrate, contributor_information_query)
   for _, author in ipairs(authors_to_hydrate) do preserve_contributor_author_timestamps(author) end
 
-  local next_cursor
-  if more then
-    local last = rows[#rows]
-    next_cursor = cursor_encode({ v = 1, d = direction, t = last.sort_timestamp, u = last.uri })
-  end
-  return views, next_cursor
+  return views, next_cursor, total_count
 end
 
 function handle()
   keys_only(params, {
+    uris = true,
     authors = true,
     sortDirection = true,
     limit = true,
+    includeTotal = true,
     cursor = true,
   })
   local authors = contributor_information_filter_values(params, "authors", valid_did, "valid DIDs")
   local limit = parse_list_limit(params)
   local direction = parse_sort_direction(params)
   local cursor = decode_record_cursor(scalar(params, "cursor"), direction, contributor_information_uri)
-  local views, next_cursor = query_contributor_information(authors, limit, cursor, direction)
-  local response = { contributorInformation = toarray(views) }
+  local views, next_cursor, total_count = query_contributor_information(authors, limit, cursor, direction)
+  local response = { contributorInformation = toarray(views), totalCount = total_count }
   if next_cursor then response.cursor = next_cursor end
   return response
 end

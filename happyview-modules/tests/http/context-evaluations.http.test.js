@@ -140,6 +140,32 @@ test("listEvaluations applies each filter, ORs repeated values, and ANDs distinc
   }
 });
 
+test("listEvaluations matches any requested evaluator object, once per evaluation", async () => {
+  const evaluatorC = "did:web:context-evaluator-c.invalid";
+  for (const [evaluators, expectedUris] of [
+    [[evaluatorD], [evaluationUris.e]],
+    [
+      [evaluatorD, evaluatorC, evaluatorD],
+      [evaluationUris.e, evaluationUris.f, evaluationUris.d],
+    ],
+    [[legacyEvaluatorDid], []],
+    [["did:web:context-evaluator-missing.invalid"], []],
+  ]) {
+    const { response, body } = await request(listEndpoint, {
+      evaluators,
+      includeTotal: true,
+      sortDirection: "asc",
+    });
+    assert.equal(response.status, 200, JSON.stringify(body));
+    assert.deepEqual(
+      body.evaluations.map(({ uri }) => uri),
+      expectedUris,
+      JSON.stringify(evaluators),
+    );
+    assert.equal(body.totalCount, expectedUris.length);
+  }
+});
+
 test("listEvaluations paginates the complete feed across tied createdAt timestamps", async () => {
   const expected = [evaluationUris.a, evaluationUris.b, evaluationUris.c, evaluationUris.d];
   const authors = [authorA, "did:web:context-evaluation-b.invalid"];

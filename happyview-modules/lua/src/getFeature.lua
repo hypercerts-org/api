@@ -6,8 +6,8 @@ local function feature_lookup(uri)
   end
   local ok, rows = pcall(db.raw,
     "SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record " ..
-      "FROM " .. visible_records() .. " WHERE collection = $1 AND uri = $2 LIMIT 1",
-    { FEATURE_COLLECTION, uri })
+      "FROM " .. visible_records() .. " WHERE collection = " .. collection_literal(FEATURE_COLLECTION) .. " AND uri = $1 LIMIT 1",
+    { uri })
   if not ok or type(rows) ~= "table" then
     error("FeatureQueryFailed: feature lookup failed", 0)
   end

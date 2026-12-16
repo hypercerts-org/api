@@ -95,6 +95,10 @@
       "path": "lexicons/app.certified.actor.getActors.json"
     },
     {
+      "id": "app.certified.actor.searchActors",
+      "path": "lexicons/app.certified.actor.searchActors.json"
+    },
+    {
       "id": "app.certified.actor.getProfile",
       "path": "lexicons/app.certified.actor.getProfile.json"
     },

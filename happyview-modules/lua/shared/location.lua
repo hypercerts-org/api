@@ -1,7 +1,7 @@
 local COLLECTION = "app.certified.location"
 
 local function valid_location_uri(value)
-  local valid, collection = valid_record_uri(value)
+  local valid, collection = valid_bounded_record_uri(value)
   return valid and collection == COLLECTION
 end
 

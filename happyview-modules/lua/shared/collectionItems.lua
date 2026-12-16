@@ -28,32 +28,26 @@ local function collection_items_query(sql, values)
   return result
 end
 
-local function collection_items_key(uri, cid)
-  return uri .. "\0" .. cid
-end
-
-local function collection_items_bind_exact(collection, references)
-  local rows_by_version = {}
-  for first = 1, #references, 300 do
-    local values, predicates = { collection }, {}
-    local last = math.min(first + 299, #references)
+-- Match embedded item references by AT-URI: HappyView indexes only the current
+-- version at each URI, while itemIdentifier retains the pinned CID.
+local function collection_items_load_by_uri(collection, uris)
+  local rows_by_uri = {}
+  for first = 1, #uris, 300 do
+    local values, placeholders = {}, {}
+    local last = math.min(first + 299, #uris)
     for index = first, last do
-      local reference = references[index]
-      values[#values + 1] = reference.uri
-      local uri_parameter = "$" .. #values
-      values[#values + 1] = reference.cid
-      local cid_parameter = "$" .. #values
-      predicates[#predicates + 1] = "(uri = " .. uri_parameter .. " AND cid = " .. cid_parameter .. ")"
+      values[#values + 1] = uris[index]
+      placeholders[#placeholders + 1] = "$" .. #values
     end
     local rows = collection_items_query(
       "SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record " ..
-        "FROM " .. visible_records() .. " WHERE collection = $1 AND (" .. table.concat(predicates, " OR ") .. ")",
+        "FROM " .. visible_records() .. " WHERE collection = " .. collection_literal(collection) .. " AND uri IN (" .. table.concat(placeholders, ", ") .. ")",
       values)
     for _, row in ipairs(rows) do
-      rows_by_version[collection_items_key(row.uri, row.cid)] = row
+      rows_by_uri[row.uri] = row
     end
   end
-  return rows_by_version
+  return rows_by_uri
 end
 
 local function collection_items_feature_view(row)
@@ -79,7 +73,7 @@ local function collection_items_summary(row)
 end
 
 local function collection_items_resolve(items)
-  local references = {
+  local uris = {
     [ITEM_ACTIVITY] = {},
     [ITEM_COLLECTION] = {},
     [ITEM_FEATURE] = {},
@@ -91,23 +85,20 @@ local function collection_items_resolve(items)
       error("CollectionQueryFailed: indexed collection item has an invalid strong reference", 0)
     end
     local valid, target_collection = valid_record_uri(source.uri)
-    if valid and references[target_collection] then
-      local key = collection_items_key(source.uri, source.cid)
-      if not seen[target_collection][key] then
-        seen[target_collection][key] = true
-        references[target_collection][#references[target_collection] + 1] = { uri = source.uri, cid = source.cid }
-      end
+    if valid and uris[target_collection] and not seen[target_collection][source.uri] then
+      seen[target_collection][source.uri] = true
+      uris[target_collection][#uris[target_collection] + 1] = source.uri
     end
   end
 
-  local activity_rows = collection_items_bind_exact(ITEM_ACTIVITY, references[ITEM_ACTIVITY])
-  local collection_rows = collection_items_bind_exact(ITEM_COLLECTION, references[ITEM_COLLECTION])
-  local feature_rows = collection_items_bind_exact(ITEM_FEATURE, references[ITEM_FEATURE])
+  local activity_rows = collection_items_load_by_uri(ITEM_ACTIVITY, uris[ITEM_ACTIVITY])
+  local collection_rows = collection_items_load_by_uri(ITEM_COLLECTION, uris[ITEM_COLLECTION])
+  local feature_rows = collection_items_load_by_uri(ITEM_FEATURE, uris[ITEM_FEATURE])
 
   local activities, activity_views = {}, {}
-  for key, row in pairs(activity_rows) do
+  for uri, row in pairs(activity_rows) do
     local view = activity_projection_view(row)
-    activities[key] = view
+    activities[uri] = view
     activity_views[#activity_views + 1] = view
   end
   activity_projection_hydrate_views(activity_views)
@@ -116,17 +107,17 @@ local function collection_items_resolve(items)
   end
 
   local features, feature_views = {}, {}
-  for key, row in pairs(feature_rows) do
+  for uri, row in pairs(feature_rows) do
     local view = collection_items_feature_view(row)
-    features[key] = view
+    features[uri] = view
     feature_views[#feature_views + 1] = view
   end
   collection_items_hydrate_features(feature_views)
 
   local resolved = {}
-  for key, view in pairs(activities) do resolved[key] = view end
-  for key, row in pairs(collection_rows) do resolved[key] = collection_items_summary(row) end
-  for key, view in pairs(features) do resolved[key] = view end
+  for uri, view in pairs(activities) do resolved[uri] = view end
+  for uri, row in pairs(collection_rows) do resolved[uri] = collection_items_summary(row) end
+  for uri, view in pairs(features) do resolved[uri] = view end
   return resolved
 end
 
@@ -142,8 +133,8 @@ local function collection_items_response()
 
   local collection_rows = collection_items_query(
     "SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record " ..
-      "FROM " .. visible_records() .. " WHERE collection = $1 AND uri = $2 LIMIT 1",
-    { ITEM_COLLECTION, collection_uri })
+      "FROM " .. visible_records() .. " WHERE collection = " .. collection_literal(ITEM_COLLECTION) .. " AND uri = $1 LIMIT 1",
+    { collection_uri })
   if #collection_rows == 0 then error("RecordNotFound: collection record is not indexed", 0) end
 
   local record = json.decode(collection_rows[1].record)
@@ -172,7 +163,7 @@ local function collection_items_response()
   local resolved = collection_items_resolve(page_sources)
   for index, source in ipairs(page_sources) do
     local reference = source.itemIdentifier
-    page[index].record = resolved[collection_items_key(reference.uri, reference.cid)] or ITEM_NULL
+    page[index].record = resolved[reference.uri] or ITEM_NULL
   end
 
   local response = { items = toarray(page) }
