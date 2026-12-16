@@ -71,11 +71,12 @@ export async function hideRecords(db, invalidRecords) {
  * query Lexicon's declared type.
  */
 export function queryParams(search, parameters) {
-  const params = {};
-  for (const key of new Set(search.keys())) {
-    const values = search.getAll(key);
-    params[key] = values.length === 1 ? values[0] : values;
-  }
+  const params = Object.fromEntries(
+    [...new Set(search.keys())].map((key) => {
+      const values = search.getAll(key);
+      return [key, values.length === 1 ? values[0] : values];
+    }),
+  );
   for (const [key, { type }] of Object.entries(parameters?.properties ?? {})) {
     const value = params[key];
     if (type === "integer" && /^[+-]?\d+$/.test(value)) params[key] = Number(value);
