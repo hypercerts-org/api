@@ -4,15 +4,15 @@
   "defs": {
     "main": {
       "type": "query",
-      "description": "Gets an actor's indexed organization sidecar, associated profile and location by DID. Authentication is not required.",
+      "description": "Gets an actor's indexed organization sidecar, associated profile and location by DID or handle. A handle costs one blue.microcosm.identity.resolveMiniDoc lookup on the configured resolver, or on https://slingshot.microcosm.blue when none is configured, which must return a valid DID together with the same handle, as for getActor and getProfile. A DID makes no resolver call. The response is the one for the resolved DID and omits handle. Authentication is not required.",
       "parameters": {
         "type": "params",
         "required": ["actor"],
         "properties": {
           "actor": {
             "type": "string",
-            "format": "did",
-            "description": "DID of the actor to look up."
+            "format": "at-identifier",
+            "description": "DID or handle of the actor to look up."
           }
         }
       },
@@ -21,8 +21,10 @@
         "schema": { "type": "ref", "ref": "#output" }
       },
       "errors": [
-        { "name": "InvalidRequest", "description": "The actor DID is invalid or an unsupported parameter was supplied." },
-        { "name": "RecordNotFound", "description": "No indexed organization sidecar exists for this DID." },
+        { "name": "InvalidRequest", "description": "The actor is not a valid DID or handle, or an unsupported parameter was supplied." },
+        { "name": "HandleResolverConfigError", "description": "HYPERCERTS_HANDLE_RESOLVER_URL is set but is not a valid HTTPS origin." },
+        { "name": "HandleResolutionFailed", "description": "The resolver did not return a valid DID and matching handle." },
+        { "name": "RecordNotFound", "description": "No indexed organization sidecar exists for the actor's DID." },
         { "name": "OrganizationQueryFailed", "description": "The indexed organization sidecar, associated profile or location could not be queried." }
       ]
     },

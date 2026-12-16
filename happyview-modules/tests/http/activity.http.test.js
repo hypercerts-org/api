@@ -251,7 +251,7 @@ function encodeCursor(value) {
   return Buffer.from(JSON.stringify(value), "utf8").toString("hex");
 }
 
-test("listActivities makes totals opt-in and rejects invalid or search totals", async () => {
+test("listActivities makes totals opt-in and rejects invalid totals; searches accept them", async () => {
   const omitted = await requestActivityEndpoint("org.hypercerts.claim.listActivities", {
     authors: [httpActivityAuthorDid],
   });
@@ -272,8 +272,15 @@ test("listActivities makes totals opt-in and rejects invalid or search totals", 
   });
   await assertInvalidRequest("org.hypercerts.claim.searchActivities", {
     search: "river",
+    includeTotal: "sometimes",
+  });
+  const searched = await requestActivityEndpoint("org.hypercerts.claim.searchActivities", {
+    search: "river",
+    authors: [httpActivityAuthorDid],
     includeTotal: true,
   });
+  assert.equal(searched.response.status, 200, JSON.stringify(searched.body));
+  assert.equal(searched.body.totalCount, searched.body.activities.length);
 });
 
 test("getActivity returns the CBOR-addressed fixture and hydrated nullable sidecars over HTTP", async () => {

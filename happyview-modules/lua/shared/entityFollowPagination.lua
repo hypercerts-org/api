@@ -15,15 +15,8 @@ local function entity_follow_query_page(mode, identity, limit, cursor, direction
     subject_column = subject_uri .. " AS subject_uri, "
     eligibility = " AND " .. subject_filter(values)
   end
-  local cursor_filter = ""
-  if cursor then
-    values[#values + 1] = cursor.t
-    local timestamp = "$" .. #values .. "::timestamptz"
-    values[#values + 1] = cursor.u
-    local uri = "$" .. #values
-    local operator = direction == "asc" and ">" or "<"
-    cursor_filter = " WHERE (sort_at, uri) " .. operator .. " (" .. timestamp .. ", " .. uri .. ")"
-  end
+  local after = keyset_after_sql(values, cursor, direction)
+  local cursor_filter = after and " WHERE " .. after or ""
 
   values[#values + 1] = limit + 1
   local ordering = direction == "asc" and "ASC" or "DESC"
@@ -44,22 +37,12 @@ local function entity_follow_query_page(mode, identity, limit, cursor, direction
   local rows = entity_follow_query(sql, values)
   local total_count
   if include_total then
-    total_count = rows[1] and tonumber(rows[1].total_count)
-    if not total_count or total_count < 0 or total_count > 9007199254740991 or total_count % 1 ~= 0 then
-      error("EntityFollowQueryFailed: entity-follow count unavailable", 0)
-    end
-    if rows[1].uri == nil then rows = {} end
+    rows, total_count = counted_page_rows(rows, "EntityFollowQueryFailed: entity-follow count unavailable")
   end
   local more = #rows > limit
   if more then rows[#rows] = nil end
 
   local next_cursor
-  if more then
-    local last = rows[#rows]
-    if not last or type(last.sort_timestamp) ~= "string" or type(last.uri) ~= "string" then
-      error("EntityFollowQueryFailed: next-page cursor fields unavailable", 0)
-    end
-    next_cursor = cursor_encode({ v = 1, d = direction, t = last.sort_timestamp, u = last.uri })
-  end
+  if more then next_cursor = next_page_cursor(direction, rows[#rows], "EntityFollowQueryFailed") end
   return rows, next_cursor, total_count
 end

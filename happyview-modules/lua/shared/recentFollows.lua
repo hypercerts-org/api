@@ -75,13 +75,8 @@ local function recent_follows_response()
     values[#values + 1] = before
     predicates[#predicates + 1] = "sort_at < $" .. #values .. "::timestamptz"
   end
-  if cursor then
-    values[#values + 1] = cursor.t
-    local timestamp = "$" .. #values .. "::timestamptz"
-    values[#values + 1] = cursor.u
-    local uri = "$" .. #values
-    predicates[#predicates + 1] = "(sort_at, uri) < (" .. timestamp .. ", " .. uri .. ")"
-  end
+  -- Newest first only: the cursor continues with earlier records.
+  if cursor then predicates[#predicates + 1] = keyset_after_sql(values, cursor, "desc") end
   values[#values + 1] = limit + 1
 
   local account_follow = collection_literal(ACCOUNT_FOLLOW)

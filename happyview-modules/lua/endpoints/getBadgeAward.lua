@@ -208,7 +208,6 @@ local function get_badge_award(uri)
     "FROM " .. visible_records("award") .. " " ..
     "LEFT JOIN " .. visible_records("badge") .. " ON badge.collection = " .. collection_literal(DEFINITION) .. " " ..
     "AND badge.uri = award.record::jsonb->'badge'->>'uri' " ..
-    "AND badge.cid = award.record::jsonb->'badge'->>'cid' " ..
     badge_award_recipient_response_join() .. " " ..
     "WHERE award.collection = " .. collection_literal(AWARD) .. " AND award.uri = $1 LIMIT 1"
   local rows = query(sql, { uri })
