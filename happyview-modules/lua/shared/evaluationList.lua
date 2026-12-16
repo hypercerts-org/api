@@ -13,35 +13,16 @@ local function evaluation_filter_values(key, format)
   end)
 end
 
-local function bind_evaluation_values(values, items)
-  local placeholders = {}
-  for _, item in ipairs(items) do
-    values[#values + 1] = item
-    placeholders[#placeholders + 1] = "$" .. #values
-  end
-  return placeholders
-end
-
-local function evaluation_evaluator_match(values, dids)
-  local marks = bind_evaluation_values(values, dids)
-  local source = "CASE WHEN jsonb_typeof(evaluation.record::jsonb->'evaluators') = 'array' " ..
-    "THEN evaluation.record::jsonb->'evaluators' ELSE '[]'::jsonb END"
-  return "EXISTS (SELECT 1 FROM jsonb_array_elements(" .. source .. ") AS evaluator(value) " ..
-    "WHERE evaluator.value->>'did' IN (" .. table.concat(marks, ", ") .. "))"
-end
-
 local function evaluation_list_filters(authors, evaluators, subjects)
   local where, values = { "evaluation.collection = " .. collection_literal(EVALUATION) }, {}
   local uris = record_uri_values(params, EVALUATION)
   if uris then add_in(where, values, "evaluation.uri", uris) end
   if authors then add_in(where, values, "evaluation.did", authors) end
   if evaluators then
-    if #evaluators == 0 then
-      where[#where + 1] = "FALSE"
-    else
-      where[#where + 1] = evaluation_evaluator_match(values, evaluators)
-    end
+    -- hc_evaluation_evaluators indexes this array expression; keep it identical.
+    add_array_contains_any(where, values, "evaluation.record::jsonb->'evaluators'", { "did" }, evaluators)
   end
+  -- hc_evaluation_subject_uri indexes this expression; keep it identical.
   if subjects then add_in(where, values, "evaluation.record::jsonb->'subject'->>'uri'", subjects) end
   return where, values
 end

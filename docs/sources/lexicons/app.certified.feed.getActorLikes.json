@@ -16,6 +16,11 @@
             "format": "did",
             "description": "Repository-owner DID of the actor whose likes to list."
           },
+          "includeTotal": {
+            "type": "boolean",
+            "default": false,
+            "description": "When true, include totalCount: the exact number of matching relationships (one per liked subject URI), before cursor and limit, also on an empty page. Omit or set to false to skip counting."
+          },
           "sortDirection": {
             "type": "string",
             "default": "desc",
@@ -69,6 +74,11 @@
             "type": "ref",
             "ref": "app.certified.feed.getLikes#likeRecordView"
           }
+        },
+        "totalCount": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Distinct subject URIs among the actor's visible likes, even on an empty page. Only returned with includeTotal=true."
         },
         "cursor": {
           "type": "string",

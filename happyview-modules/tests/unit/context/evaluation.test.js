@@ -482,7 +482,8 @@ test("listEvaluations accepts 100 entries per filter and a 100-record page", () 
 assert(#result.evaluations == 0 and result.cursor == nil)
 assert(#calls[1].values == 4 and calls[1].values[4] == 101)
 assert(calls[1].sql:find('evaluation.did IN ($1)', 1, true))
-assert(calls[1].sql:find("evaluator.value->>'did' IN ($2)", 1, true))
+assert(calls[1].sql:find("evaluation.record::jsonb->'evaluators' @> ANY (ARRAY(SELECT jsonb_build_array(jsonb_build_object('did', wanted.value)) " ..
+  "FROM unnest(ARRAY[$2::text]) AS wanted(value)))", 1, true))
 assert(calls[1].sql:find("evaluation.record::jsonb->'subject'->>'uri' IN ($3)", 1, true))
 `,
   });
@@ -511,8 +512,9 @@ assert(result.evaluations[1].evaluators[101].did == '${omittedDid}')
 assert(result.evaluations[1].evaluators[101].profile == nil and result.evaluations[1].evaluators[101].organization == nil)
 local sql = calls[1].sql
 assert(sql:find('evaluation.did IN ($1, $2)', 1, true), 'authors use OR and duplicate input DIDs are removed')
-assert(sql:find('jsonb_array_elements(', 1, true) and sql:find("evaluator.value->>'did' IN ($3, $4)", 1, true),
-  'evaluator filtering inspects every original DID object, not only hydrated positions')
+assert(sql:find("evaluation.record::jsonb->'evaluators' @> ANY (ARRAY(SELECT jsonb_build_array(jsonb_build_object('did', wanted.value)) " ..
+  "FROM unnest(ARRAY[$3::text, $4::text]) AS wanted(value)))", 1, true),
+  'evaluator filtering matches every original DID object, not only hydrated positions')
 assert(sql:find("evaluation.record::jsonb->'subject'->>'uri' IN ($5, $6)", 1, true),
   'subjects match their original strong-reference URI values')
 assert(sql:find(' AND ', 1, true), 'different filters combine with AND')
