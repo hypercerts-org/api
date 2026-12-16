@@ -122,8 +122,8 @@ const tagRow = {
   indexed_at: "2025-02-01T00:00:01.000Z",
   record: "tag-record",
 };
-// The sort key every chronological list orders by (lua/shared/createdAtSort.lua); vocab tags use no alias.
-const SORT = "hc_record_sort_at(record::jsonb->>'createdAt', indexed_at, created_at)";
+// The indexed sort key a plain page orders by (sortIndexFilters.lua record_sort_key); vocab tags use no alias.
+const SORT = "hc_record_sort_at(record, indexed_at, created_at)";
 const firstAuthor = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
 const secondAuthor = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
 const pageTimestamp = "2025-02-01T00:00:00.000000Z";
@@ -301,9 +301,9 @@ assert(result.vocabTags[1].author.did == '${firstAuthor}')
 assert(result.vocabTags[1].author.profile.record.displayName == 'Vocabulary publisher')
 assert(result.vocabTags[1].author.organization == NULL)
 assert(calls[1].sql:find('did IN ($1,$2)', 1, true))
-assert(calls[1].sql:find("ORDER BY ${SORT} ASC, happyview_records.uri ASC LIMIT 2", 1, true))
+assert(calls[1].sql:find('ORDER BY sorted.sort_at ASC, candidate.uri ASC', 1, true))
 assert(calls[1].sql:find("collection = 'org.hypercerts.vocab.tag'", 1, true))
-assert(calls[1].values[1] == '${firstAuthor}' and calls[1].values[2] == '${secondAuthor}' and #calls[1].values == 2)
+assert(calls[1].values[1] == '${firstAuthor}' and calls[1].values[2] == '${secondAuthor}' and calls[1].values[3] == 2)
 assert(calls[2].sql:find("collection = 'app.certified.actor.profile'", 1, true) and calls[2].values[1] == '${firstAuthor}')
 assert(calls[3].sql:find("collection = 'app.certified.actor.organization'", 1, true) and calls[3].values[1] == '${firstAuthor}')
 local token = json.decode(result.cursor:gsub('..', function(pair) return string.char(tonumber(pair, 16)) end))
@@ -384,11 +384,11 @@ test("listVocabTags resumes with the same author filter and direction-bound keys
     queryResults: [[next], [], []],
     assertions: `
 assert(#result.vocabTags == 1 and result.vocabTags[1].uri == '${secondUri}' and result.cursor == nil)
-assert(calls[1].sql:find("(${SORT}, happyview_records.uri) > (($3)::timestamptz, $4)", 1, true))
+assert(calls[1].sql:find('(sorted.sort_at, candidate.uri) > (($3)::timestamptz, $4)', 1, true))
 assert(calls[1].sql:find("collection = 'org.hypercerts.vocab.tag'", 1, true))
 assert(calls[1].values[1] == '${firstAuthor}' and calls[1].values[2] == '${secondAuthor}')
 assert(calls[1].values[3] == '${pageTimestamp}' and calls[1].values[4] == 'at://${firstAuthor}/org.hypercerts.vocab.tag/prior')
-assert(#calls[1].values == 4 and calls[1].sql:find(" LIMIT 2) AS page", 1, true))
+assert(calls[1].values[5] == 2)
 `,
   });
 });

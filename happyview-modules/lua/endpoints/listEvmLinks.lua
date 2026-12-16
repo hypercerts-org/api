@@ -375,31 +375,35 @@ local function ranked_cursor_sql(values, cursor, keyset_sql)
   return "(ranked.search_rank < " .. rank .. " OR (ranked.search_rank = " .. rank .. " AND " .. keyset_sql .. "))"
 end
 
+local CREATED_AT_SORT_PATTERN = "^[0-9]{4}-[0-9]{2}-[0-9]{2}T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]([.][0-9]+)?(Z|[+-]([01][0-9]|2[0-3]):[0-5][0-9])$"
+
 -- Sort key for a happyview_records row: the record's own createdAt when it is a
--- valid zoned timestamp, otherwise the row's indexed_at, then its created_at.
--- The rule lives in the SQL function hc_record_sort_at (record validator
--- migration 012). On a stored row (record is text) this expression is exactly
--- the one the hc_record_sort index (migration 013) is built on, so a page that
--- orders by it on the stored row reads the index instead of sorting the
--- collection. On a parsed row (record is jsonb) the cast is a no-op and the
--- value is the same. `alias` is the table alias; nil selects unqualified columns.
+-- valid timestamp, otherwise COALESCE(indexed_at, created_at). `alias` is the
+-- table alias; nil selects unqualified columns.
 local function created_at_sort(alias)
   local prefix = alias and (alias .. ".") or ""
-  return "hc_record_sort_at(" .. prefix .. "record::jsonb->>'createdAt', " .. prefix .. "indexed_at, " ..
-    prefix .. "created_at)"
+  local record, indexed_at, created_at = prefix .. "record", prefix .. "indexed_at", prefix .. "created_at"
+  local created = record .. "::jsonb->>'createdAt'"
+  return "CASE WHEN jsonb_typeof(" .. record .. "::jsonb->'createdAt') = 'string' AND " .. created ..
+    " ~ '" .. CREATED_AT_SORT_PATTERN .. "' AND " .. created .. " !~ '-00:00$' AND pg_input_is_valid(" .. created ..
+    ", 'timestamptz') THEN (" .. created .. ")::timestamptz ELSE COALESCE(" .. indexed_at ..
+    "::timestamptz, " .. created_at .. "::timestamptz) END"
 end
 
--- Filters PostgreSQL has real statistics for: the collection, rkey, author DID
--- and record URI columns. With only these, a page may walk the sort index and
--- stop after limit + 1 rows. Any other filter (a JSON field, an EXISTS, a
--- text search) has a guessed selectivity, and a page that walked the sort
--- index testing it could read the whole collection to find a rare match; such
--- pages keep the parsed path, where the filter's own index narrows the rows
--- before they are sorted.
+-- Filters with which a page may walk the sort index and stop after limit + 1
+-- rows: the collection, an rkey and a list of record URIs (at most a page of
+-- rows). Any other filter keeps the parsed path, where the filter's own index
+-- narrows the rows before they are sorted:
+-- - a JSON field, an EXISTS or a text search has a guessed selectivity, and a
+--   page that walked the sort index testing it could read the whole
+--   collection to find a rare match;
+-- - an author DID can match most of a collection, and a generic plan, which
+--   does not see the value, reads that author's rows by the author index and
+--   sorts them, computing the indexed sort key for each one; the parsed path
+--   does the same sort more cheaply.
 local SORT_INDEX_FILTERS = {
   "^collection = '[^']*'$",
   "^rkey = '[^']*'$",
-  "^did IN %([%$%d, ]+%)$",
   "^uri IN %([%$%d, ]+%)$",
   "^FALSE$",
 }
@@ -428,6 +432,18 @@ local function sort_index_limit(limit)
   return "LIMIT " .. string.format("%d", limit + 1)
 end
 
+-- The sort key read from the stored row (record is text), as the SQL function
+-- hc_record_sort_at (record validator migration 012). This is exactly the
+-- expression the hc_record_sort index (migration 013) is built on, so a page
+-- that orders the stored rows by it reads the index instead of sorting the
+-- collection. It returns the same value as created_at_sort, which is cheaper
+-- per row where the index cannot serve the order. `alias` is the table alias;
+-- nil selects unqualified columns.
+local function record_sort_key(alias)
+  local prefix = alias and (alias .. ".") or ""
+  return "hc_record_sort_at(" .. prefix .. "record, " .. prefix .. "indexed_at, " .. prefix .. "created_at)"
+end
+
 -- Standard record lists use the same (timestamp, URI) keyset. The caller
 -- supplies its filters, timestamp fallback and error-mapping query function.
 -- page.rank_sql, for searches sorted by relevance, puts a rank ahead of the
@@ -437,8 +453,9 @@ local TIMESTAMP_FORMAT = "'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'"
 
 -- A chronological page without a rank: filter, order and cut the stored rows,
 -- so the (collection, sort timestamp, URI) index serves the order and cursor
--- and the page reads about limit + 1 rows. page.sort_key must read the stored
--- row (created_at_sort(alias)); nothing else here parses the record. A total
+-- and the page reads about limit + 1 rows. The order is record_sort_key on the
+-- stored row, the same value as created_at_sort; nothing else here parses the
+-- record. A total
 -- counts the same filters without the cursor, and the left join keeps it on an
 -- empty page.
 local function keyset_page_rows(page)
@@ -446,7 +463,7 @@ local function keyset_page_rows(page)
   local alias = page.alias or "happyview_records"
   local source = visible_records(page.alias)
   local values = page.values
-  local sort, uri = page.sort_key, alias .. ".uri"
+  local sort, uri = record_sort_key(page.alias), alias .. ".uri"
   local where = table.concat(page.where, " AND ")
   local filters = { where }
   if page.cursor then
@@ -479,7 +496,10 @@ end
 
 local function record_page_rows(page)
   local rank = page.rank_sql
-  if not rank and sort_index_filters(page.where) then return keyset_page_rows(page) end
+  -- The index serves only the standard order, and only filters it can trust.
+  if not rank and page.sort_key == created_at_sort(page.alias) and sort_index_filters(page.where) then
+    return keyset_page_rows(page)
+  end
   local alias = page.alias or "candidate"
   -- Filters read the stored row; the sort key and rank read the parsed record.
   local candidates = parsed_records(visible_records(page.alias), table.concat(page.where, " AND "), alias)

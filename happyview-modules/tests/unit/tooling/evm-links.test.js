@@ -319,7 +319,7 @@ assert(result.evmLinks[2].indexedAt == null, 'SQL NULL indexed_at must be explic
 local sql = list_queries[1].sql
 -- hc_record_sort_at (migration 012) falls back from an invalid or missing
 -- createdAt to indexed_at, then the row's created_at, without dropping the row.
-assert(sql:find("ORDER BY hc_record_sort_at(link.record::jsonb->>'createdAt', link.indexed_at, link.created_at) ASC, link.uri ASC LIMIT 3", 1, true), sql)
+assert(sql:find("ORDER BY hc_record_sort_at(link.record, link.indexed_at, link.created_at) ASC, link.uri ASC LIMIT 3", 1, true), sql)
 assert(sql:find('ORDER BY page.sort_at ASC, page.uri ASC', 1, true))
 assert(not sql:find('sort_at IS NOT NULL', 1, true), 'records without a valid createdAt must not be dropped')
 `,

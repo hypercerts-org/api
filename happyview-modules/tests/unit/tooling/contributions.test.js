@@ -12,9 +12,9 @@ const publisherDid = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
 const secondPublisherDid = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
 const contributorDid = "did:plc:cccccccccccccccccccccccc";
 const indexedAt = "2025-01-02T03:04:05.000Z";
-// The sort key every chronological list orders by (lua/shared/createdAtSort.lua).
+// The indexed sort key a plain page orders by (sortIndexFilters.lua record_sort_key).
 const SORT =
-  "hc_record_sort_at(contribution.record::jsonb->>'createdAt', contribution.indexed_at, contribution.created_at)";
+  "hc_record_sort_at(contribution.record, contribution.indexed_at, contribution.created_at)";
 const contributionUri = `at://${publisherDid}/${CONTRIBUTION}/3jzfcijpj2z2a`;
 
 function row({
@@ -289,11 +289,11 @@ assert(result.activities == nil, 'listing contributions must not expand referrin
 assert(#calls == 3)
 local sql = calls[1].sql
 assert(sql:find('contribution.did IN ($1, $2)', 1, true), 'publisher DIDs must use OR semantics')
-assert(sql:find(${lua(`ORDER BY ${SORT} ASC, contribution.uri ASC LIMIT 2`)}, 1, true), 'sort by the record createdAt; URI must break ties in the same direction; one lookahead row')
-assert(sql:find('ORDER BY page.sort_at ASC, page.uri ASC', 1, true), 'the page keeps that order')
+assert(sql:find("contribution.record::jsonb->>'createdAt'", 1, true), 'sort by the record createdAt')
+assert(sql:find('ORDER BY sorted.sort_at ASC, contribution.uri ASC', 1, true), 'URI must break createdAt ties in the same direction')
 assert(calls[1].sql:find("contribution.collection = '" .. ${lua(CONTRIBUTION)} .. "'", 1, true))
 assert(calls[1].values[1] == ${lua(publisherDid)} and calls[1].values[2] == ${lua(secondPublisherDid)})
-assert(#calls[1].values == 2, 'only the publisher DIDs are bound; the limit is written into the SQL')
+assert(calls[1].values[3] == 2, 'fetch one lookahead row')
 assert(not table.concat(calls[2].values, '|'):find(${lua(secondPublisherDid)}, 1, true), 'do not hydrate the lookahead publisher profile')
 assert(not table.concat(calls[3].values, '|'):find(${lua(secondPublisherDid)}, 1, true), 'do not hydrate the lookahead publisher organization')
 `,
@@ -368,12 +368,12 @@ test("listContributions resumes with unchanged author filters and returns null s
 assert(#result.contributions == 1 and result.contributions[1].uri == ${lua(nextUri)})
 assert(result.cursor == nil)
 assert(result.contributions[1].author.profile == NULL and result.contributions[1].author.organization == NULL)
-assert(calls[1].sql:find(${lua(`(${SORT}, contribution.uri) < (($3)::timestamptz, $4)`)}, 1, true), 'descending cursor uses the previous tuple')
-assert(calls[1].sql:find(${lua(`ORDER BY ${SORT} DESC, contribution.uri DESC LIMIT 3`)}, 1, true))
+assert(calls[1].sql:find('(sorted.sort_at, contribution.uri) <', 1, true), 'descending cursor uses the previous tuple')
+assert(calls[1].sql:find('ORDER BY sorted.sort_at DESC, contribution.uri DESC', 1, true))
 assert(calls[1].sql:find('contribution.did IN ($1, $2)', 1, true), 'the author filter remains active on later pages')
 assert(calls[1].values[1] == ${lua(publisherDid)} and calls[1].values[2] == ${lua(secondPublisherDid)})
 assert(calls[1].values[3] == ${lua(cursorValue.t)} and calls[1].values[4] == ${lua(previousUri)})
-assert(#calls[1].values == 4, 'the limit is written into the SQL, not bound')
+assert(calls[1].values[5] == 3)
 `,
   });
   assert.equal(result.status, 0, `${result.stderr}${result.stdout}`);

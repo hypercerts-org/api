@@ -12,8 +12,8 @@ const root = fileURLToPath(new URL("../../../", import.meta.url));
 const collection = "app.certified.actor.profile";
 const actor = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
 const secondActor = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
-// The sort key every chronological list orders by (lua/shared/createdAtSort.lua); profiles use no alias.
-const SORT = "hc_record_sort_at(record::jsonb->>'createdAt', indexed_at, created_at)";
+// The indexed sort key a plain profile page orders by (sortIndexFilters.lua record_sort_key).
+const SORT = "hc_record_sort_at(record, indexed_at, created_at)";
 const indexedAt = "2025-01-02T03:04:05.000Z";
 
 function profileRow(did, id, record, createdAt) {
@@ -742,7 +742,6 @@ test("listProfiles and searchProfiles apply the same direction-bound keyset curs
     // A text search keeps the parsed path (bound limit); the plain list walks the sort index.
     const keyset = searchEnabled
       ? `assert(calls[1].sql:find('(sorted.sort_at, candidate.uri) >', 1, true))
-assert(calls[1].sql:find("CROSS JOIN LATERAL (SELECT ${SORT} AS sort_at)", 1, true))
 assert(calls[1].sql:find('ORDER BY sorted.sort_at ASC, candidate.uri ASC', 1, true))
 assert(calls[1].values[${cursorIndex + 2}] == 2)`
       : `assert(calls[1].sql:find("(${SORT}, happyview_records.uri) > (($1)::timestamptz, $2)", 1, true))

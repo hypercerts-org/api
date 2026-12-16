@@ -7,6 +7,11 @@
 -- explicit zone (Z or a numeric offset; -00:00, "unknown offset", is refused),
 -- and otherwise by the row's indexed_at, then its created_at.
 --
+-- It takes the stored record text, not its createdAt, and never raises: a
+-- record that is not valid jsonb (HappyView stores records as text, and JSON
+-- with a \u0000 escape is valid JSON but not jsonb) sorts by its fallback
+-- instead of failing the write that maintains the index.
+--
 -- IMMUTABLE is safe because the result never depends on the session:
 -- - createdAt only counts in the ISO 8601 form the pattern pins, with a zone,
 --   which PostgreSQL reads the same under every TimeZone and DateStyle;
@@ -19,8 +24,13 @@
 -- PL/pgSQL, not SQL: an SQL function would be inlined, and the inlined
 -- expression would parse the record's JSON once for every use of createdAt.
 -- The body uses only built-in functions, because index maintenance runs with a
--- restricted search_path.
-CREATE OR REPLACE FUNCTION hc_record_sort_at(created text, indexed_at text, row_created_at text)
+-- restricted search_path. No EXCEPTION block: that needs a subtransaction,
+-- which a parallel query (or parallel index build) cannot start.
+--
+-- Do not change this function in place. hc_record_sort stores its results, so
+-- a changed rule would leave the index disagreeing with the queries until a
+-- REINDEX. Add a function with a new name and a new index instead.
+CREATE OR REPLACE FUNCTION hc_record_sort_at(record text, indexed_at text, row_created_at text)
     RETURNS timestamptz
     LANGUAGE plpgsql IMMUTABLE PARALLEL SAFE
     AS $$
@@ -29,7 +39,11 @@ DECLARE
   stored_zoned constant text := '^[0-9]{4}-[0-9]{2}-[0-9]{2}[T ][0-9]{2}:[0-9]{2}(:[0-9]{2}([.][0-9]+)?)?([Zz]|[+-][0-9]{2}(:?[0-9]{2})?)$';
   stored_plain constant text := '^[0-9]{4}-[0-9]{2}-[0-9]{2}([T ][0-9]{2}:[0-9]{2}(:[0-9]{2}([.][0-9]+)?)?)?$';
   fallback text;
+  created text;
 BEGIN
+  IF pg_input_is_valid(record, 'jsonb') THEN
+    created := record::jsonb->>'createdAt';
+  END IF;
   IF created ~ zoned AND created !~ '-00:00$' AND pg_input_is_valid(created, 'timestamptz') THEN
     RETURN created::timestamptz;
   END IF;

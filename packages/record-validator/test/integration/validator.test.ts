@@ -194,6 +194,32 @@ describe("record validator", () => {
     expect(rows.every((row) => row.valid)).toBe(true);
   });
 
+  // W1 (TECH-1055): HappyView stores records as text, and JSON with a \u0000
+  // escape is valid JSON but not jsonb. Such a write must still succeed in a
+  // collection the sort index covers (workscope tags: no other index parses
+  // them) and in one it does not.
+  it("stores records that are not valid jsonb, in and outside the sort index's collections", async () => {
+    const texts = ['{"createdAt":"2025-06-01T12:00:00Z","name":"a\\u0000b"}', "not json"];
+    for (const collection of ["org.hypercerts.workscope.tag", "app.bsky.feed.post"]) {
+      for (const [index, text] of texts.entries()) {
+        const uri = `at://did:plc:test/${collection}/w1-${index}`;
+        const write = (cid: string) =>
+          admin.query(
+            `INSERT INTO happyview_records (uri, did, collection, rkey, record, cid, indexed_at, created_at)
+             VALUES ($1, 'did:plc:test', $2, $3, $4, $5, now()::text, now()::text)
+             ON CONFLICT (uri) DO UPDATE SET record = EXCLUDED.record, cid = EXCLUDED.cid`,
+            [uri, collection, `w1-${index}`, text, cid],
+          );
+        await expect(write("bafyw1insert")).resolves.toBeDefined();
+        await expect(write("bafyw1update")).resolves.toBeDefined();
+      }
+    }
+    const { rows } = await admin.query<{ n: number }>(
+      "SELECT count(*)::int AS n FROM happyview_records WHERE rkey LIKE 'w1-%'",
+    );
+    expect(rows[0].n).toBe(4);
+  });
+
   it("retries a failed no-transaction migration and rebuilds the invalid index it left", async () => {
     const dir = await mkdtemp(path.join(os.tmpdir(), "rv-migrations-"));
     const name = "900_retry_test.sql";

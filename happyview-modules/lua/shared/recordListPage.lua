@@ -7,8 +7,9 @@ local TIMESTAMP_FORMAT = "'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'"
 
 -- A chronological page without a rank: filter, order and cut the stored rows,
 -- so the (collection, sort timestamp, URI) index serves the order and cursor
--- and the page reads about limit + 1 rows. page.sort_key must read the stored
--- row (created_at_sort(alias)); nothing else here parses the record. A total
+-- and the page reads about limit + 1 rows. The order is record_sort_key on the
+-- stored row, the same value as created_at_sort; nothing else here parses the
+-- record. A total
 -- counts the same filters without the cursor, and the left join keeps it on an
 -- empty page.
 local function keyset_page_rows(page)
@@ -16,7 +17,7 @@ local function keyset_page_rows(page)
   local alias = page.alias or "happyview_records"
   local source = visible_records(page.alias)
   local values = page.values
-  local sort, uri = page.sort_key, alias .. ".uri"
+  local sort, uri = record_sort_key(page.alias), alias .. ".uri"
   local where = table.concat(page.where, " AND ")
   local filters = { where }
   if page.cursor then
@@ -49,7 +50,10 @@ end
 
 local function record_page_rows(page)
   local rank = page.rank_sql
-  if not rank and sort_index_filters(page.where) then return keyset_page_rows(page) end
+  -- The index serves only the standard order, and only filters it can trust.
+  if not rank and page.sort_key == created_at_sort(page.alias) and sort_index_filters(page.where) then
+    return keyset_page_rows(page)
+  end
   local alias = page.alias or "candidate"
   -- Filters read the stored row; the sort key and rank read the parsed record.
   local candidates = parsed_records(visible_records(page.alias), table.concat(page.where, " AND "), alias)

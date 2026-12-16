@@ -8,9 +8,9 @@ import { lua } from "../helpers/lua.js";
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
 const organizationCollection = "app.certified.actor.organization";
-// The sort key every chronological list orders by (lua/shared/createdAtSort.lua).
+// The indexed sort key a plain page orders by (sortIndexFilters.lua record_sort_key).
 const SORT =
-  "hc_record_sort_at(organization.record::jsonb->>'createdAt', organization.indexed_at, organization.created_at)";
+  "hc_record_sort_at(organization.record, organization.indexed_at, organization.created_at)";
 const profileCollection = "app.certified.actor.profile";
 const locationCollection = "app.certified.location";
 const actor = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
@@ -472,8 +472,8 @@ assert(result.actors[1].organization.uri == '${first.uri}' and result.actors[1].
 assert(calls[1].sql:find("organization.collection = '${organizationCollection}'", 1, true))
 assert(calls[1].sql:find("organization.rkey = 'self'", 1, true))
 assert(calls[1].sql:find('organizationType', 1, true) and calls[1].sql:find('visibility', 1, true))
--- JSON-field filters keep the parsed path; hc_record_sort_at holds the createdAt rules and fallbacks.
-assert(calls[1].sql:find("CROSS JOIN LATERAL (SELECT ${SORT} AS sort_at)", 1, true))
+assert(calls[1].sql:find("organization.record::jsonb->'createdAt'", 1, true))
+assert(calls[1].sql:find('COALESCE(organization.indexed_at::timestamptz, organization.created_at::timestamptz)', 1, true))
 assert(not calls[1].sql:find('organization.did IN', 1, true), 'list has no actor request filter')
 assert(calls[1].sql:find('ORDER BY sorted.sort_at ASC, organization.uri ASC', 1, true))
 assert(calls[1].values[1] == 'nonprofit' and calls[1].values[2] == 'community' and calls[1].values[3] == 'unlisted')

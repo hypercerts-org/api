@@ -8,9 +8,8 @@ import { lua } from "../helpers/lua.js";
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
 const collection = "org.hypercerts.funding.receipt";
-// The sort key every chronological list orders by (lua/shared/createdAtSort.lua).
-const SORT =
-  "hc_record_sort_at(receipt.record::jsonb->>'createdAt', receipt.indexed_at, receipt.created_at)";
+// The indexed sort key a plain page orders by (sortIndexFilters.lua record_sort_key).
+const SORT = "hc_record_sort_at(receipt.record, receipt.indexed_at, receipt.created_at)";
 const author = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
 const otherAuthor = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
 const senderDid = "did:plc:cccccccccccccccccccccccc";

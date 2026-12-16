@@ -63,8 +63,8 @@ db = {
     local collection_name = sql:match("collection = '([^']+)'")
     calls[#calls + 1] = { sql = sql, values = values }
     if collection_name ~= '${COLLECTION}' then return {} end
-    -- Item and tag filters keep the parsed path, sorted by hc_record_sort_at.
-    assert(sql:find("CROSS JOIN LATERAL (SELECT hc_record_sort_at(collection.record::jsonb->>'createdAt', collection.indexed_at, collection.created_at) AS sort_at) AS sorted", 1, true), sql)
+    assert(sql:find("collection.record::jsonb->'createdAt'", 1, true))
+    assert(sql:find('COALESCE(collection.indexed_at::timestamptz, collection.created_at::timestamptz)', 1, true))
 
     for _, value in ipairs({ ${[...itemUris, ...tagUris].map((uri) => JSON.stringify(uri)).join(", ")} }) do
       local bound, placeholder = false, false

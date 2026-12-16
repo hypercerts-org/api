@@ -1,14 +1,17 @@
--- Filters PostgreSQL has real statistics for: the collection, rkey, author DID
--- and record URI columns. With only these, a page may walk the sort index and
--- stop after limit + 1 rows. Any other filter (a JSON field, an EXISTS, a
--- text search) has a guessed selectivity, and a page that walked the sort
--- index testing it could read the whole collection to find a rare match; such
--- pages keep the parsed path, where the filter's own index narrows the rows
--- before they are sorted.
+-- Filters with which a page may walk the sort index and stop after limit + 1
+-- rows: the collection, an rkey and a list of record URIs (at most a page of
+-- rows). Any other filter keeps the parsed path, where the filter's own index
+-- narrows the rows before they are sorted:
+-- - a JSON field, an EXISTS or a text search has a guessed selectivity, and a
+--   page that walked the sort index testing it could read the whole
+--   collection to find a rare match;
+-- - an author DID can match most of a collection, and a generic plan, which
+--   does not see the value, reads that author's rows by the author index and
+--   sorts them, computing the indexed sort key for each one; the parsed path
+--   does the same sort more cheaply.
 local SORT_INDEX_FILTERS = {
   "^collection = '[^']*'$",
   "^rkey = '[^']*'$",
-  "^did IN %([%$%d, ]+%)$",
   "^uri IN %([%$%d, ]+%)$",
   "^FALSE$",
 }
@@ -35,4 +38,16 @@ end
 -- collection look cheaper than the index. limit is a validated integer, 1 to 100.
 local function sort_index_limit(limit)
   return "LIMIT " .. string.format("%d", limit + 1)
+end
+
+-- The sort key read from the stored row (record is text), as the SQL function
+-- hc_record_sort_at (record validator migration 012). This is exactly the
+-- expression the hc_record_sort index (migration 013) is built on, so a page
+-- that orders the stored rows by it reads the index instead of sorting the
+-- collection. It returns the same value as created_at_sort, which is cheaper
+-- per row where the index cannot serve the order. `alias` is the table alias;
+-- nil selects unqualified columns.
+local function record_sort_key(alias)
+  local prefix = alias and (alias .. ".") or ""
+  return "hc_record_sort_at(" .. prefix .. "record, " .. prefix .. "indexed_at, " .. prefix .. "created_at)"
 end

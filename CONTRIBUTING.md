@@ -126,7 +126,7 @@ Parity, the plan tests and `snapshot:compare` run the generated Lua handlers on 
 **Response parity.** `pnpm parity --base <ref>` (default `HEAD`; use the immediate base of a stacked PR) seeds the HTTP suites' fixtures, including hidden records and malformed dates, on one database. Each request below runs on the base's handlers and the working tree's:
 
 - every request the HTTP suites make, served by a local stand-in for HappyView's XRPC queries that decodes parameters and converts `db.raw` rows as HappyView does;
-- up to three pages of every list without required parameters, in both directions and with totals;
+- up to three pages of every list without required parameters, in both directions and with totals, each next page using the cursor the base returned;
 - the list cases in `tests/unit/list-cases/fixtures.js` (limits, malformed and oversized cursors, cursor dates, every filter, repeated and odd parameter shapes), once on the seeded data and once on the rows each case supplies, such as negative counts, which a database would not return.
 
 Any difference in result or error fails the run with a diff (`+` working tree, `-` base). A request using a parameter that is new in the working tree is not compared. The run also fails if no request reaches a manifest query. It takes under a minute.

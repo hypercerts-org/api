@@ -24,13 +24,11 @@ io.write(table.concat(results))`;
   return [...run.stdout].map((flag) => flag === "1");
 }
 
-test("collection, rkey, author DID and URI filters, with or without an alias, may walk the sort index", () => {
+test("collection, rkey and URI filters, with or without an alias, may walk the sort index", () => {
   const conditions = [
     "collection = 'app.certified.actor.profile'",
     "award.collection = 'app.certified.badge.award'",
     "rkey = 'self'",
-    "receipt.did IN ($1)",
-    "award.did IN ($1,$2,$3)",
     "attachment.uri IN ($4, $5)",
     "FALSE",
   ];
@@ -40,8 +38,10 @@ test("collection, rkey, author DID and URI filters, with or without an alias, ma
   );
 });
 
-test("JSON fields, EXISTS, OR groups, other columns and nested names keep the parsed path", () => {
+test("author DIDs, JSON fields, EXISTS, OR groups, other columns and nested names keep the parsed path", () => {
   const conditions = [
+    "receipt.did IN ($1)",
+    "award.did IN ($1,$2,$3)",
     "award.record::jsonb->'badge'->>'uri' IN ($1)",
     "attachment.record::jsonb->'subjects' @> ANY (ARRAY(SELECT 1))",
     "NOT EXISTS (SELECT 1 FROM happyview_records AS organization WHERE organization.did = happyview_records.did)",

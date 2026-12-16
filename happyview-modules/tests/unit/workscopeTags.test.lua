@@ -1,6 +1,6 @@
 local TAG = "org.hypercerts.workscope.tag"
--- The sort key every chronological list orders by (lua/shared/createdAtSort.lua).
-local SORT = "hc_record_sort_at(workscope_tag.record::jsonb->>'createdAt', workscope_tag.indexed_at, workscope_tag.created_at)"
+-- The indexed sort key a plain page orders by (sortIndexFilters.lua record_sort_key).
+local SORT = "hc_record_sort_at(workscope_tag.record, workscope_tag.indexed_at, workscope_tag.created_at)"
 local PROFILE = "app.certified.actor.profile"
 local ORGANIZATION = "app.certified.actor.organization"
 local NULL = { is_json_null = true }
@@ -196,11 +196,12 @@ test("listing applies publisher OR values and stable descending keyset paginatio
 
   local query = db.calls[1]
   assert_contains(query.sql, "workscope_tag.did IN ($1, $2)", "authors must use OR-compatible IN filtering")
-  assert_contains(query.sql, "ORDER BY " .. SORT .. " DESC, workscope_tag.uri DESC LIMIT 3",
-    "the record timestamp sorts first, the URI breaks ties, and limit+1 detects another page")
+  -- An author filter keeps the parsed path, not the sort index.
+  assert_contains(query.sql, "workscope_tag.record::jsonb->>'createdAt'", "the primary sort key is the record timestamp")
+  assert_contains(query.sql, "ORDER BY sorted.sort_at DESC, workscope_tag.uri DESC", "descending order uses both stable keys")
   assert_equal(query.values[1], did_a)
   assert_equal(query.values[2], did_b)
-  assert_equal(#query.values, 2, "the limit is written into the SQL, not bound")
+  assert_equal(query.values[3], 3, "limit+1 detects another page")
 
   db.calls = {}
   db.list_rows = { tag_older }
@@ -211,7 +212,7 @@ test("listing applies publisher OR values and stable descending keyset paginatio
   assert_equal(second.cursor, nil, "the final page omits its cursor")
   query = db.calls[1]
   assert_contains(query.sql, ") < ((", "descending continuation uses a strict keyset boundary")
-  assert_contains(query.sql, "(" .. SORT .. ", workscope_tag.uri) < (($3)::timestamptz, $4)", "cursor includes the URI tie-breaker")
+  assert_contains(query.sql, "(sorted.sort_at, workscope_tag.uri)", "cursor includes the URI tie-breaker")
   assert_equal(query.values[3], "2025-01-02T00:00:00.000000Z")
   assert_equal(query.values[4], uri_a)
 end)

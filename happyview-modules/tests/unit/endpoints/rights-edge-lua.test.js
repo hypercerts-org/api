@@ -113,7 +113,7 @@ test("listRights orders invalid or absent createdAt by indexed_at then row creat
       backend = function() return "postgres" end,
       raw = function(sql, values)
         if sql:find("collection = 'app.certified.actor.profile'", 1, true) or sql:find("collection = 'app.certified.actor.organization'", 1, true) then return {} end
-        assert(sql:find("hc_record_sort_at(rights.record::jsonb->>'createdAt', rights.indexed_at, rights.created_at)", 1, true), "sort must pass createdAt, indexed_at and row creation to the shared sort function")
+        assert(sql:find("hc_record_sort_at(rights.record, rights.indexed_at, rights.created_at)", 1, true), "sort must pass createdAt, indexed_at and row creation to the shared sort function")
         local result = {}
         for _, row in ipairs(rows) do result[#result + 1] = row end
         return result

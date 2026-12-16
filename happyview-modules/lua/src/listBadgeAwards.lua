@@ -163,7 +163,7 @@ end
 -- The cursor applies to the page only, so a total counts every match.
 local function indexed_award_page_sql(where, values, limit, cursor, direction, include_total)
   local matches = visible_records("award") .. " WHERE " .. table.concat(where, " AND ")
-  local sort = created_at_sort("award")
+  local sort = record_sort_key("award")
   local page_filter = ""
   if cursor then
     values[#values + 1], values[#values + 2] = cursor.t, cursor.u
