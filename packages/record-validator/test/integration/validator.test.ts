@@ -168,7 +168,7 @@ describe("record validator", () => {
          JOIN pg_class c ON c.oid = i.indexrelid
         WHERE i.indrelid = 'happyview_records'::regclass AND c.relname LIKE 'hc\\_%'`,
     );
-    expect(rows).toHaveLength(23);
+    expect(rows).toHaveLength(28);
     expect(rows.map((row) => row.name)).toEqual(
       expect.arrayContaining([
         "hc_record_search_trgm",
@@ -183,6 +183,11 @@ describe("record validator", () => {
         "hc_acknowledgement_subject_uri",
         "hc_attachment_subjects",
         "hc_measurement_subjects",
+        "hc_collection_items",
+        "hc_collection_tags",
+        "hc_evaluation_evaluators",
+        "hc_activity_contributors",
+        "hc_contributor_information_identifier",
       ]),
     );
     expect(rows.every((row) => row.valid)).toBe(true);

@@ -135,4 +135,44 @@ describe("no-transaction migrations", () => {
     ]);
     expect(statements.at(-1)).toBe("ANALYZE happyview_records");
   });
+
+  it("include the collection items and tags indexes, each built concurrently and repeatably", async () => {
+    const sql = await readFile(path.join(MIGRATIONS_DIR, "009_collection_items_tags.sql"), "utf8");
+    expect(isNoTransaction(sql)).toBe(true);
+    const statements = splitStatements(sql);
+    expect(statements.map(concurrentIndexName)).toEqual([
+      "hc_collection_items",
+      "hc_collection_tags",
+      undefined,
+    ]);
+    expect(statements.at(-1)).toBe("ANALYZE happyview_records");
+  });
+
+  it("include the evaluation evaluators index, built concurrently and repeatably", async () => {
+    const sql = await readFile(path.join(MIGRATIONS_DIR, "010_evaluation_evaluators.sql"), "utf8");
+    expect(isNoTransaction(sql)).toBe(true);
+    const statements = splitStatements(sql);
+    expect(statements.map(concurrentIndexName)).toEqual(["hc_evaluation_evaluators", undefined]);
+    expect(statements.at(-1)).toBe("ANALYZE happyview_records");
+  });
+
+  it("include the activity contributor functions and indexes, each repeatable", async () => {
+    const sql = await readFile(path.join(MIGRATIONS_DIR, "011_activity_contributors.sql"), "utf8");
+    expect(isNoTransaction(sql)).toBe(true);
+    const statements = splitStatements(sql);
+    expect(statements.map(concurrentIndexName)).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      "hc_activity_contributors",
+      "hc_contributor_information_identifier",
+      undefined,
+    ]);
+    expect(
+      statements
+        .slice(0, 3)
+        .every((statement) => statement.startsWith("CREATE OR REPLACE FUNCTION")),
+    ).toBe(true);
+    expect(statements.at(-1)).toBe("ANALYZE happyview_records");
+  });
 });

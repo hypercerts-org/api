@@ -46,13 +46,7 @@ local function list_entity_following_page(actor, limit, cursor, direction, inclu
   for index = 1, math.min(limit, #candidates) do rows[index] = candidates[index] end
 
   local next_cursor
-  if #candidates > limit then
-    local last = rows[#rows]
-    if not last or type(last.sort_timestamp) ~= "string" or type(last.uri) ~= "string" then
-      error("EntityFollowQueryFailed: next-page cursor fields unavailable", 0)
-    end
-    next_cursor = cursor_encode({ v = 1, d = direction, t = last.sort_timestamp, u = last.uri })
-  end
+  if #candidates > limit then next_cursor = next_page_cursor(direction, rows[#rows], "EntityFollowQueryFailed") end
   return rows, next_cursor, subjects_by_row, total_count
 end
 

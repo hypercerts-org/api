@@ -271,6 +271,26 @@ test("entity following totals match full walks, including unresolved targets onl
   assert.deepEqual(past.body, { entities: [], totalCount: 2 });
 });
 
+test("listEntityFollowers always counts and accepts includeTotal without changing the response", async () => {
+  const params = { entity: graphUris.followedFeature, limit: 2 };
+  const unflagged = await request("app.certified.graph.listEntityFollowers", params);
+  assert.equal(unflagged.response.status, 200, JSON.stringify(unflagged.body));
+  assert.equal(unflagged.body.totalCount, 3);
+  for (const includeTotal of [true, false]) {
+    const flagged = await request("app.certified.graph.listEntityFollowers", {
+      ...params,
+      includeTotal,
+    });
+    assert.deepEqual(flagged.body, unflagged.body, `includeTotal=${includeTotal}`);
+  }
+  const invalid = await request("app.certified.graph.listEntityFollowers", {
+    ...params,
+    includeTotal: "yes",
+  });
+  assert.equal(invalid.response.status, 500, JSON.stringify(invalid.body));
+  assert.match(invalid.body.message, /InvalidRequest: includeTotal must be true or false/);
+});
+
 test("entity-follow input failures use the pinned HappyView runtime error response", async () => {
   const cases = [
     ...[
