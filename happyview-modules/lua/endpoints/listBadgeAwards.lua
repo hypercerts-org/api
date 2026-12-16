@@ -509,7 +509,6 @@ local function list_badge_awards(authors, badge_uris, badge_types, subjects, res
     "FROM " .. visible_records("award") .. " CROSS JOIN LATERAL (SELECT " .. created_at_sort("award") .. " AS sort_at) sorted " ..
     "LEFT JOIN " .. visible_records("badge") .. " ON badge.collection = '" .. DEFINITION .. "' " ..
     "AND badge.uri = award.record::jsonb->'badge'->>'uri' " ..
-    "AND badge.cid = award.record::jsonb->'badge'->>'cid' " ..
     "LEFT JOIN LATERAL (SELECT response.uri, response.cid, response.indexed_at, response.did, response.record " ..
     "FROM " .. visible_records("response") .. " WHERE response.collection = '" .. RESPONSE .. "' " ..
     "AND response.did = " .. recipient_did_expression() .. " " ..
