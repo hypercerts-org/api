@@ -1,16 +1,17 @@
 // Query plan assertions for generated handlers on a seeded PGlite database.
 import assert from "node:assert/strict";
 import pg from "pg";
-import { createDatabase, loadSql, runHandler } from "./happyview.js";
+import { createDatabase, loadSql, migrationSources, runHandler } from "./happyview.js";
 
 /**
- * HappyView's tables and the validator's indexes with tens of thousands of
- * records, enough that PostgreSQL picks the index plans it picks in production.
+ * HappyView's tables and the validator's indexes (or the given migration file
+ * contents) with tens of thousands of records, enough that PostgreSQL picks the
+ * index plans it picks in production.
  */
-export async function createPlanDatabase() {
-  const db = await createDatabase();
+export async function createPlanDatabase(migrations = migrationSources()) {
+  const db = await createDatabase(migrations);
   const files = ["search", "following", "actors", "records", "relationships"].map(
-    (name) => new URL(`../benchmark/${name}.sql`, import.meta.url),
+    (name) => new URL(`./${name}.sql`, import.meta.url),
   );
   await loadSql(db, ...files, new URL("./awards-receipts.sql", import.meta.url));
   return db;

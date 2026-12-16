@@ -217,12 +217,12 @@ test("listCollections totals stay opt-in and remain available on empty cursor pa
   assert.equal(Object.hasOwn(pastEnd.body, "cursor"), false);
 });
 
-test("listCollections rejects malformed, repeated, and search total parameters", async () => {
+test("listCollections and searchCollections reject malformed and repeated total parameters", async () => {
   await assertInvalidRequest(endpoint, { includeTotal: "sometimes" });
   await assertInvalidRequest(endpoint, { includeTotal: ["true", "false"] });
   await assertInvalidRequest("org.hypercerts.collection.searchCollections", {
     search: "mangrove",
-    includeTotal: true,
+    includeTotal: "sometimes",
   });
 });
 

@@ -17,7 +17,8 @@ export function contractUrl(baseUrl, nsid, params = {}) {
     if (Array.isArray(value)) for (const item of value) url.searchParams.append(key, item);
     else if (value !== undefined && value !== null) url.searchParams.append(key, String(value));
   }
-  // HappyView's current query decoder mishandles '+' as a space; encode spaces as %20.
+  // HappyView decodes '+' as a literal plus, not a space, so send spaces as %20.
+  // URLSearchParams writes a space as '+' and a literal plus as %2B.
   url.search = url.search.replaceAll("+", "%20");
   return url.toString();
 }

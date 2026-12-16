@@ -65,12 +65,11 @@ local function collection_list_response(search_enabled)
     sortDirection = true,
     limit = true,
     cursor = true,
+    includeTotal = true,
   }
   if search_enabled then
     allowed.search = true
     allowed.sortBy = true
-  else
-    allowed.includeTotal = true
   end
   keys_only(params, allowed, "unknown query parameter: ")
 
@@ -80,15 +79,8 @@ local function collection_list_response(search_enabled)
   local uris = record_uri_values(params, COLLECTION)
   local item_uris = collection_filter_values("itemUris", "recordUri")
   local tag_uris = collection_filter_values("tagUris", "tagUri")
-  local search
-  if search_enabled then
-    search = scalar(params, "search")
-    if search == nil then invalid("search is required") end
-    search = search:match("^%s*(.-)%s*$")
-    if search == "" then search = nil end
-  end
-  local include_total = false
-  if not search_enabled then include_total = parse_include_total(params) end
+  local search = search_enabled and parse_search_term(params) or nil
+  local include_total = parse_include_total(params)
   local direction = parse_sort_direction(params)
   local limit = parse_list_limit(params)
   local sort_by = search_enabled and parse_search_sort(params) or "createdAt"

@@ -422,12 +422,9 @@ end
 -- Standard record lists use the same (timestamp, URI) keyset. The caller
 -- supplies its filters, timestamp fallback and error-mapping query function.
 -- page.rank_sql, for searches sorted by relevance, puts a rank ahead of the
--- keyset (see rankedKeyset.lua); counted pages are never ranked.
+-- keyset (see rankedKeyset.lua), on counted pages too.
 -- page.record_name names the records in a count error ("record" by default).
 local function record_page_rows(page)
-  if page.include_total and page.rank_sql then
-    error(page.failure .. ": a ranked page cannot be counted", 0)
-  end
   local rank = page.rank_sql
   local alias = page.alias or "candidate"
   -- Filters read the stored row; the sort key and rank read the parsed record.
@@ -454,15 +451,22 @@ local function record_page_rows(page)
     -- The left join preserves the count even past the last record.
     local eligibility = page.count_if and ", " .. page.count_if .. " AS eligible" or ""
     local count_filter = page.count_if and " FILTER (WHERE eligible)" or ""
-    sql = "WITH matching AS (SELECT uri, " .. page.sort_key .. " AS sort_at" .. eligibility ..
+    -- A ranked page keeps each match's rank, joined as ranked.search_rank again
+    -- for the shared order and cursor conditions.
+    local rank_column = rank and ", " .. rank .. " AS search_rank" or ""
+    local page_rows = rank and "sorted.*" or "*"
+    local page_rank = rank and ", sorted.search_rank" or ""
+    sql = "WITH matching AS (SELECT uri, " .. page.sort_key .. " AS sort_at" .. rank_column .. eligibility ..
       " FROM " .. candidates .. "), " ..
       "total AS (SELECT COUNT(*)" .. count_filter .. " AS total_count FROM matching), " ..
-      "page AS (SELECT * FROM matching AS sorted" .. (cursor_sql and " WHERE " .. cursor_sql or "") .. page_order .. ") " ..
+      "page AS (SELECT " .. page_rows .. " FROM matching AS sorted" .. ranked_join(rank and "sorted.search_rank") ..
+      (cursor_sql and " WHERE " .. cursor_sql or "") .. page_order .. ") " ..
       "SELECT item.uri, item.did, item.cid, item.indexed_at::text AS indexed_at, item.record::text AS record, " ..
-      timestamp .. ", total.total_count FROM total LEFT JOIN (page AS sorted " ..
+      timestamp .. page_rank .. ", total.total_count FROM total LEFT JOIN (page AS sorted " ..
       "CROSS JOIN LATERAL (SELECT uri, did, cid, indexed_at, record FROM " .. visible_records() ..
       " WHERE uri = sorted.uri LIMIT 1) AS item) ON TRUE " ..
-      "ORDER BY sorted.sort_at " .. ordering .. ", sorted.uri " .. ordering
+      "ORDER BY " .. (rank and "sorted.search_rank DESC, " or "") .. "sorted.sort_at " .. ordering .. ", sorted.uri " ..
+      ordering
   else
     -- A top-N sort keeps only the page's rows, so carry the stored text along.
     sql = "SELECT " .. uri .. ", " .. alias .. ".did, " .. alias .. ".cid, " .. alias .. ".indexed_at::text AS indexed_at, " ..
@@ -499,6 +503,16 @@ local function add_organization_record_filter(where, has_organization_record, di
     "AND organization.did = " .. did_column .. ")"
 end
 
+-- The required search term of a search endpoint, trimmed, or nil when it is
+-- blank: a blank term applies no text filter.
+local function parse_search_term(values)
+  local search = scalar(values, "search")
+  if search == nil then invalid("search is required") end
+  search = search:match("^%s*(.-)%s*$")
+  if search == "" then return nil end
+  return search
+end
+
 -- sortBy for search endpoints: "createdAt" (default) or "relevance".
 local function parse_search_sort(values)
   local value = scalar(values, "sortBy")
@@ -513,14 +527,19 @@ end
 -- another field, such as its description (1). `term` is the lowered search
 -- term in SQL; `names` are SQL text expressions, and the best one counts.
 local function search_rank_sql(term, names)
-  local words = "' ' || translate(" .. term .. ", '-_.@/', '     ')"
   local cases = {}
   for _, name in ipairs(names) do
     local value = "lower(COALESCE(" .. name .. ", ''))"
+    -- Check the boundary before any occurrence, keeping punctuation inside
+    -- the term literal: "team/green.org" qualifies, "green-org" does not.
+    local prefixes = {}
+    for _, boundary in ipairs({ " ", "-", "_", ".", "@", "/" }) do
+      prefixes[#prefixes + 1] = "strpos(" .. value .. ", '" .. boundary .. "' || " .. term .. ") > 0"
+    end
     cases[#cases + 1] = "CASE WHEN btrim(" .. value .. ") = " .. term .. " THEN 5 " ..
       "WHEN strpos(btrim(" .. value .. "), " .. term .. ") = 1 THEN 4 " ..
-      "WHEN strpos(' ' || translate(" .. value .. ", '-_.@/', '     '), " .. words .. ") > 0 THEN 3 " ..
-      "WHEN strpos(" .. value .. ", " .. term .. ") > 0 THEN 2 ELSE 1 END"
+      "WHEN strpos(" .. value .. ", " .. term .. ") = 0 THEN 1 " ..
+      "WHEN " .. table.concat(prefixes, " OR ") .. " THEN 3 ELSE 2 END"
   end
   if #cases == 1 then return cases[1] end
   return "GREATEST(" .. table.concat(cases, ", ") .. ")"
@@ -584,11 +603,22 @@ local function text_search_matcher(values, search)
   return text_search_parsed_matcher(values, search)
 end
 
+-- luacheck: push ignore 211
+-- A handler may bundle this file for either helper alone.
+-- The profile name searchActors matches, for text_search_matcher. Migration
+-- 006's hc_profile_search_trgm indexes it as its first column.
+local function profile_name_fields(record)
+  return { record .. "->>'displayName'" }
+end
+
 -- The profile text searchProfiles and searchOrganizations match, for
 -- text_search_matcher. Migration 006's hc_profile_search_trgm indexes it.
 local function profile_search_fields(record)
-  return { record .. "->>'displayName'", record .. "->>'description'" }
+  local fields = profile_name_fields(record)
+  fields[#fields + 1] = record .. "->>'description'"
+  return fields
 end
+-- luacheck: pop
 
 local PROFILE_LIST_ORGANIZATION = "app.certified.actor.organization"
 
@@ -638,27 +668,19 @@ end
 
 local function profiles_response(search_enabled)
   local allowed = {
-    limit = true, cursor = true, sortDirection = true, hasOrganizationRecord = true, excludeUnlisted = true,
+    limit = true, cursor = true, sortDirection = true, hasOrganizationRecord = true, excludeUnlisted = true, includeTotal = true,
   }
   if search_enabled then
     allowed.actors = true
     allowed.search = true
     allowed.sortBy = true
-  else
-    allowed.includeTotal = true
   end
   keys_only(params, allowed)
   local actors
   if search_enabled then actors = profile_filter_values(params, "actors") end
-  local search
-  if search_enabled then
-    search = scalar(params, "search")
-    if search == nil then invalid("search is required") end
-    search = search:match("^%s*(.-)%s*$")
-    if search == "" then search = nil else search = search:lower() end
-  end
+  local search = search_enabled and parse_search_term(params) or nil
 
-  local include_total = not search_enabled and parse_include_total(params)
+  local include_total = parse_include_total(params)
   local limit = parse_list_limit(params)
 
   local direction = parse_sort_direction(params)

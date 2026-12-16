@@ -1,13 +1,21 @@
-// Response parity gate: every request the HTTP suites make, plus a cursor walk
-// over each list, runs against the base ref's handlers and the working tree's
-// on one seeded PGlite database. Any difference in a response fails the run.
+// Response parity gate. Each request below runs on the base ref's handlers and
+// the working tree's, and any difference in a response fails the run:
+//   1. every request the HTTP suites make, on the HTTP suites' seeded dataset;
+//   2. up to three pages of every list, in both directions and with totals;
+//   3. the list cases in tests/unit/list-cases/fixtures.js (limits, malformed and
+//      oversized cursors, every filter, repeated parameters), once on the seeded
+//      dataset and once on the rows each case supplies, which a database would
+//      not return (negative counts, missing columns).
+// A request using a parameter that is new in the working tree is not compared.
+// Intended differences are listed in expected-differences.json.
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { readdirSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { availableParallelism } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { parseArgs, promisify } from "node:util";
+import { isDeepStrictEqual, parseArgs, promisify } from "node:util";
 import { loadAssets } from "../../tooling/installer.js";
 import { checkLuaBundles } from "../../tooling/lua-bundles.js";
 import { sharedSeedRows } from "../../tooling/seed.js";
@@ -19,6 +27,8 @@ import {
   runHandler,
   seedRecords,
 } from "../pglite/happyview.js";
+import { casesFor } from "../unit/list-cases/fixtures.js";
+import { listCursorEndpoints, luaPool } from "../unit/list-cases/harness.js";
 
 const packageRoot = fileURLToPath(new URL("../../", import.meta.url));
 const httpRoot = path.join(packageRoot, "tests", "http");
@@ -33,14 +43,12 @@ const baseCommit = runQuiet("git", [
   `${values.base}^{commit}`,
 ]);
 
-function baseSource(file) {
+/** A file's contents at the base ref, or null if the base does not have it. */
+function atBase(file) {
   try {
-    return runQuiet("git", [
-      "show",
-      `${baseCommit}:happyview-modules/lua/endpoints/${path.basename(file)}`,
-    ]);
+    return runQuiet("git", ["show", `${baseCommit}:happyview-modules/${file}`]);
   } catch {
-    return null; // The query is new in the working tree.
+    return null;
   }
 }
 
@@ -51,10 +59,31 @@ const endpoints = new Map(
     .filter(({ kind, id }) => kind === "script" && id.startsWith("xrpc.query:"))
     .map(({ id, body, path: file }) => {
       const nsid = id.slice("xrpc.query:".length);
-      const parameters = lexicons.get(nsid)?.defs?.main?.parameters;
-      return [nsid, { parameters, head: body, base: baseSource(file) }];
+      const baseLexicon = atBase(`lexicons/${nsid}.json`);
+      const baseProperties = baseLexicon
+        ? JSON.parse(baseLexicon).defs?.main?.parameters?.properties
+        : undefined;
+      return [
+        nsid,
+        {
+          parameters: lexicons.get(nsid)?.defs?.main?.parameters,
+          baseParameters: new Set(Object.keys(baseProperties ?? {})),
+          head: body,
+          base: atBase(`lua/endpoints/${path.basename(file)}`),
+        },
+      ];
     }),
 );
+
+const expectedPath = fileURLToPath(new URL("./expected-differences.json", import.meta.url));
+const expected = JSON.parse(readFileSync(expectedPath, "utf8")).map((entry) => ({
+  ...entry,
+  matched: 0,
+}));
+for (const entry of expected) {
+  assert.ok(endpoints.has(entry.endpoint), `expected-differences.json: no query ${entry.endpoint}`);
+  assert.ok(entry.reason, `expected-differences.json: ${entry.endpoint} needs a reason`);
+}
 
 // The HTTP suites' dataset: shared rows, every fixture module and its hidden records.
 const db = await createDatabase();
@@ -70,27 +99,59 @@ await hideRecords(
   fixtures.flatMap(({ invalidRecords = [] }) => invalidRecords),
 );
 
+const lua = luaPool(availableParallelism());
 let scriptVariables;
 const called = new Set();
 const differences = [];
 let compared = 0;
+let newParameters = 0;
+
+/** A handler's outcome, or the harness error when the handler crashed. */
+async function outcomesOf(run) {
+  try {
+    return await run();
+  } catch (error) {
+    return { crashed: error.message.slice(0, 500) };
+  }
+}
+
+/** False when the request uses a parameter the working tree declares and the base does not. */
+function baseDeclares(endpoint, names) {
+  const head = endpoint.parameters?.properties ?? {};
+  return names.every((name) => !Object.hasOwn(head, name) || endpoint.baseParameters.has(name));
+}
+
+function record(nsid, label, head, base) {
+  compared += 1;
+  if (isDeepStrictEqual(head, base)) return;
+  let diff;
+  try {
+    assert.deepStrictEqual(head, base);
+  } catch (error) {
+    diff = error.message.replace("+ actual - expected", "+ working tree - base");
+  }
+  differences.push({ endpoint: nsid, label: label.slice(0, 300), diff });
+}
 
 async function call(nsid, search) {
   const endpoint = endpoints.get(nsid);
   const params = queryParams(search, endpoint.parameters);
-  const run = async (source) =>
-    (await runHandler(db, source, [{ name: nsid, params }], scriptVariables))[0].outcome;
+  // A Lua runtime error is a 500 in HappyView, so it compares as an error.
+  const run = async (source) => {
+    const ran = await outcomesOf(() =>
+      runHandler(db, source, [{ name: nsid, params }], scriptVariables, lua.run),
+    );
+    return ran.crashed ? { error: ran.crashed } : ran[0].outcome;
+  };
   const head = await run(endpoint.head);
   called.add(nsid);
   if (endpoint.base === null) return head;
-  compared += 1;
-  try {
-    assert.deepStrictEqual(head, await run(endpoint.base));
-  } catch (error) {
-    const label = `${nsid}?${search}`.slice(0, 300);
-    const diff = error.message.replace("+ actual - expected", "+ working tree - base");
-    differences.push(`${label}${scriptVariables ? " (switch-off)" : ""}\n${diff}`);
+  if (!baseDeclares(endpoint, [...new Set(search.keys())])) {
+    newParameters += 1;
+    return head;
   }
+  const label = `${nsid}?${search}${scriptVariables ? " (switch-off)" : ""}`;
+  record(nsid, label, head, await run(endpoint.base));
   return head;
 }
 
@@ -114,7 +175,9 @@ const server = createServer(async (request, response) => {
 await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
 
 async function runSuites(files) {
-  const args = ["--test", "--test-concurrency=1", "--test-reporter=spec", ...files];
+  // The suites only read, so they can run side by side; each handler runs in its own Lua process.
+  const concurrency = `--test-concurrency=${availableParallelism()}`;
+  const args = ["--test", concurrency, "--test-reporter=spec", ...files];
   const env = { ...process.env, HAPPYVIEW_BASE_URL: `http://127.0.0.1:${server.address().port}` };
   // A failing suite still made its requests; its own result is only reported.
   const { stdout } = await promisify(execFile)(process.execPath, args, {
@@ -142,6 +205,40 @@ async function walk(nsid, { properties }) {
   }
 }
 
+/** Each list case on the seeded dataset, then on the rows the case supplies. */
+async function listCases(endpoint, { id, ...listEndpoint }) {
+  const cases = casesFor({ id, ...listEndpoint }).filter((testCase) => {
+    const declared = baseDeclares(endpoint, Object.keys(testCase.params));
+    if (!declared) newParameters += 1;
+    return declared;
+  });
+  const requests = cases.map(({ name, params }) => ({ name, params }));
+  for (const [rows, run] of [
+    ["seeded", (source) => runHandler(db, source, requests, undefined, lua.run)],
+    ["supplied", (source) => lua.run(source, cases)],
+  ]) {
+    const [head, base] = await Promise.all(
+      [endpoint.head, endpoint.base].map((source) => outcomesOf(() => run(source))),
+    );
+    if (head.crashed || base.crashed) {
+      record(id, `${id} (all cases, ${rows} rows)`, head, base);
+      continue;
+    }
+    cases.forEach(({ name }, index) => {
+      record(id, `${id} [${name}] (${rows} rows)`, head[index].outcome, base[index].outcome);
+    });
+  }
+}
+
+/** Runs `task` over `items`, a few at a time. */
+async function inPool(items, task) {
+  const queue = [...items];
+  const worker = async () => {
+    while (queue.length) await task(queue.shift());
+  };
+  await Promise.all(Array.from({ length: availableParallelism() }, worker));
+}
+
 try {
   const suites = readdirSync(httpRoot).filter((name) => name.endsWith(".http.test.js"));
   const switchOff = suites.filter((name) => name.endsWith(".switch-off.http.test.js"));
@@ -152,20 +249,61 @@ try {
     if (parameters?.properties?.cursor && !parameters.required?.length)
       await walk(nsid, parameters);
   }
+  const lists = (await listCursorEndpoints()).filter(({ id }) => endpoints.get(id).base !== null);
+  await inPool(lists, (list) => listCases(endpoints.get(list.id), list));
   // As in pnpm test:http, the switch-off suites run last with hiding disabled.
   scriptVariables = { HYPERCERTS_HIDE_INVALID_RECORDS: "false" };
   await runSuites(switchOff.map((name) => `tests/http/${name}`));
 } finally {
   server.close();
+  lua.close();
   await db.close();
 }
 
+// Sort differences into intended (listed in expected-differences.json) and not.
+const unexpected = new Map();
+for (const difference of differences) {
+  const entry = expected.find(
+    ({ endpoint, request }) =>
+      endpoint === difference.endpoint && (!request || difference.label.includes(request)),
+  );
+  if (entry) {
+    entry.matched += 1;
+    continue;
+  }
+  const list = unexpected.get(difference.endpoint) ?? [];
+  list.push(difference);
+  unexpected.set(difference.endpoint, list);
+}
+
+const plural = (count, noun) => `${count} ${noun}${count === 1 ? "" : "s"}`;
 const missing = [...endpoints.keys()].filter((nsid) => !called.has(nsid));
 const added = [...endpoints].filter(([, { base }]) => base === null).map(([nsid]) => nsid);
+const unexpectedCount = differences.length - expected.reduce((sum, e) => sum + e.matched, 0);
 process.stdout.write(
-  `Compared ${compared} responses: ${baseCommit.slice(0, 8)} → working tree, ${differences.length} differ.\n`,
+  `Compared ${compared} responses: ${baseCommit.slice(0, 8)} → working tree, ` +
+    `${differences.length} differ, ${unexpectedCount} unexpectedly.\n`,
 );
 if (added.length) process.stdout.write(`New queries, not compared: ${added.join(", ")}\n`);
-for (const difference of differences) process.stdout.write(`\n${difference}\n`);
+if (newParameters) {
+  process.stdout.write(
+    `Not compared: ${newParameters} requests using a parameter the base does not declare.\n`,
+  );
+}
+for (const entry of expected) {
+  const where = entry.request ? `${entry.endpoint} "${entry.request}"` : entry.endpoint;
+  process.stdout.write(
+    entry.matched
+      ? `Expected: ${plural(entry.matched, "difference")} in ${where} (${entry.reason}).\n`
+      : `Warning: no difference in ${where}; remove it from expected-differences.json.\n`,
+  );
+}
+// Up to three diffs per query, so one broad change does not bury the rest.
+for (const [nsid, list] of unexpected) {
+  process.stdout.write(`\n${nsid}: ${plural(list.length, "unexpected difference")}\n`);
+  for (const { label, diff } of list.slice(0, 3)) {
+    process.stdout.write(`\n${label}\n${diff.slice(0, 3000)}\n`);
+  }
+}
 assert.deepEqual(missing, [], "Queries no request reached; add an HTTP test case for each");
-if (differences.length) process.exitCode = 1;
+if (unexpected.size) process.exitCode = 1;
