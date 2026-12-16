@@ -21,6 +21,19 @@ local function visible_records(alias, joiner)
   return "(SELECT r.* FROM happyview_records AS r WHERE NOT EXISTS (SELECT 1 FROM hc_validation.invalid_records AS i WHERE i.uri = r.uri AND i.cid = r.cid AND i.collection = r.collection)) AS " .. name
 end
 
+-- A handler's fixed collection name as an SQL string literal. PostgreSQL can
+-- only use a partial index (`WHERE collection = '...'`) when the query shows
+-- the name: behind a bound parameter, a reused generic plan cannot prove the
+-- index applies and silently skips it. Pass only constants from handler code,
+-- never request input, which stays bound. The name may contain only NSID
+-- characters, so it can never end the quoted literal.
+local function collection_literal(collection)
+  if type(collection) ~= "string" or not collection:match("^%a[%w%.%-]*$") then
+    error("collection_literal: not a fixed collection name", 0)
+  end
+  return "'" .. collection .. "'"
+end
+
 local function valid_did(value)
   if type(value) ~= "string" or #value > 2048 then return false end
   local method, specific = value:match("^did:([a-z]+):(.+)$")
@@ -49,15 +62,6 @@ local function scalar(params, key)
   end
   return tostring(value)
 end
-
--- luacheck: push ignore 211
--- Like scalar(), but a boolean comes back as "true" or "false": HappyView can hand
--- boolean-typed query parameters to Lua as booleans rather than strings.
-local function scalar_or_boolean(values, key)
-  if type(values[key]) == "boolean" then return tostring(values[key]) end
-  return scalar(values, key)
-end
--- luacheck: pop
 
 local NULL = json.decode("null")
 
@@ -217,7 +221,7 @@ local function get_follows()
   local subjects, unique_subjects = follow_batch_targets(
     actor, "subjects", params.subjects, valid_did, "valid DIDs", "app.certified.graph.getFollows")
 
-  local values, requested = { FOLLOW, actor }, {}
+  local values, requested = { actor }, {}
   for _, subject in ipairs(unique_subjects) do
     values[#values + 1] = subject
     requested[#requested + 1] = "($" .. #values .. "::text)"
@@ -227,7 +231,7 @@ local function get_follows()
     "WITH requested(target) AS (VALUES " .. table.concat(requested, ", ") .. ") "
       .. "SELECT DISTINCT ON (requested.target) requested.target AS target, uri, did, cid, "
       .. "indexed_at::text AS indexed_at, record::text AS record FROM requested "
-      .. "JOIN " .. visible_records() .. " ON collection = $1 AND did = $2 AND record::jsonb->>'subject' = requested.target AND " .. account_follow_filter_sql() .. " "
+      .. "JOIN " .. visible_records() .. " ON collection = " .. collection_literal(FOLLOW) .. " AND did = $1 AND record::jsonb->>'subject' = requested.target AND " .. account_follow_filter_sql() .. " "
       .. "CROSS JOIN LATERAL (SELECT " .. created_at_sort() .. " AS sort_at) sorted "
       .. "ORDER BY requested.target, sorted.sort_at ASC, uri ASC",
     values)

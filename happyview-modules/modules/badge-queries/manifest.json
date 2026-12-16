@@ -62,6 +62,8 @@
       "sourcePath": "../../lua/src/searchBadgeDefinitions.lua",
       "sharedSourcePaths": [
         "../../lua/shared/recordVisibility.lua",
+        "../../lua/shared/parsedRecords.lua",
+        "../../lua/shared/collectionLiteral.lua",
         "../../lua/shared/query.lua",
         "../../lua/shared/queryArray.lua",
         "../../lua/shared/didValidation.lua",
@@ -75,7 +77,15 @@
         "../../lua/shared/listQuery.lua",
         "../../lua/shared/createdAtSort.lua",
         "../../lua/shared/recordView.lua",
-        "../../lua/shared/actorView.lua"
+        "../../lua/shared/actorView.lua",
+        "../../lua/shared/queryFlag.lua",
+        "../../lua/shared/includeTotal.lua",
+        "../../lua/shared/badgeAwardResponse.lua",
+        "../../lua/shared/badgeAwardCount.lua",
+        "../../lua/shared/rankedKeyset.lua",
+        "../../lua/shared/recordListPage.lua",
+        "../../lua/shared/searchRelevance.lua",
+        "../../lua/shared/textSearch.lua"
       ],
       "config": {
         "script_type": "lua",
@@ -90,11 +100,14 @@
       "sourcePath": "../../lua/src/getBadgeAward.lua",
       "sharedSourcePaths": [
         "../../lua/shared/recordVisibility.lua",
+        "../../lua/shared/parsedRecords.lua",
+        "../../lua/shared/collectionLiteral.lua",
         "../../lua/shared/query.lua",
         "../../lua/shared/didValidation.lua",
         "../../lua/shared/recordIdentifier.lua",
         "../../lua/shared/recordView.lua",
-        "../../lua/shared/actorView.lua"
+        "../../lua/shared/actorView.lua",
+        "../../lua/shared/badgeAwardResponse.lua"
       ],
       "config": {
         "script_type": "lua",
@@ -109,8 +122,11 @@
       "sourcePath": "../../lua/src/listBadgeAwards.lua",
       "sharedSourcePaths": [
         "../../lua/shared/recordVisibility.lua",
+        "../../lua/shared/parsedRecords.lua",
+        "../../lua/shared/collectionLiteral.lua",
         "../../lua/shared/query.lua",
         "../../lua/shared/queryArray.lua",
+        "../../lua/shared/queryFlag.lua",
         "../../lua/shared/includeTotal.lua",
         "../../lua/shared/didValidation.lua",
         "../../lua/shared/recordIdentifier.lua",
@@ -124,7 +140,8 @@
         "../../lua/shared/createdAtSort.lua",
         "../../lua/shared/recordView.lua",
         "../../lua/shared/actorView.lua",
-        "../../lua/shared/nsidValidation.lua"
+        "../../lua/shared/nsidValidation.lua",
+        "../../lua/shared/badgeAwardResponse.lua"
       ],
       "config": {
         "script_type": "lua",
@@ -139,6 +156,7 @@
       "sourcePath": "../../lua/src/getBadgeResponse.lua",
       "sharedSourcePaths": [
         "../../lua/shared/recordVisibility.lua",
+        "../../lua/shared/collectionLiteral.lua",
         "../../lua/shared/query.lua",
         "../../lua/shared/didValidation.lua",
         "../../lua/shared/recordIdentifier.lua",
@@ -158,6 +176,8 @@
       "sourcePath": "../../lua/src/listBadgeResponses.lua",
       "sharedSourcePaths": [
         "../../lua/shared/recordVisibility.lua",
+        "../../lua/shared/parsedRecords.lua",
+        "../../lua/shared/collectionLiteral.lua",
         "../../lua/shared/query.lua",
         "../../lua/shared/didValidation.lua",
         "../../lua/shared/recordIdentifier.lua",
@@ -167,7 +187,9 @@
         "../../lua/shared/datetimeValidation.lua",
         "../../lua/shared/listValidation.lua",
         "../../lua/shared/listCursor.lua",
+        "../../lua/shared/queryFlag.lua",
         "../../lua/shared/includeTotal.lua",
+        "../../lua/shared/rankedKeyset.lua",
         "../../lua/shared/recordListPage.lua",
         "../../lua/shared/listQuery.lua",
         "../../lua/shared/createdAtSort.lua",

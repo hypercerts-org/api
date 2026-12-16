@@ -43,6 +43,7 @@ async function runGetFeature({
   const shared = await Promise.all(
     [
       "lua/shared/recordVisibility.lua",
+      "lua/shared/collectionLiteral.lua",
       "lua/shared/didValidation.lua",
       "lua/shared/query.lua",
       "lua/shared/recordIdentifier.lua",
@@ -135,6 +136,7 @@ async function runListFeatures(
   const shared = await Promise.all(
     [
       "lua/shared/recordVisibility.lua",
+      "lua/shared/collectionLiteral.lua",
       "lua/shared/didValidation.lua",
       "lua/shared/query.lua",
       "lua/shared/queryArray.lua",
@@ -145,7 +147,11 @@ async function runListFeatures(
       "lua/shared/listQuery.lua",
       "lua/shared/listWhere.lua",
       "lua/shared/createdAtSort.lua",
+      "lua/shared/queryFlag.lua",
       "lua/shared/includeTotal.lua",
+      "lua/shared/organizationRecordFilter.lua",
+      "lua/shared/rankedKeyset.lua",
+      "lua/shared/parsedRecords.lua",
       "lua/shared/recordListPage.lua",
       "lua/shared/recordUriFilter.lua",
       "lua/shared/featureValidation.lua",
@@ -219,8 +225,8 @@ assert(result.feature.record.tags[1].uri == '${FEATURE_RECORD.tags[0].uri}')
 assert(result.feature.record.sameAs[1] == '${FEATURE_RECORD.sameAs[0]}')
 assert(result.feature.location == nil and result.feature.tags == nil and result.feature.sameAs == nil, 'feature references must remain unexpanded')
 assert(#calls == 3, 'lookup and author hydration should use three queries')
-assert(calls[1].sql:find('WHERE collection = $1 AND uri = $2 LIMIT 1', 1, true))
-assert(calls[1].values[1] == '${FEATURE}' and calls[1].values[2] == '${FEATURE_URI}')
+assert(calls[1].sql:find("WHERE collection = '${FEATURE}' AND uri = $1 LIMIT 1", 1, true))
+assert(calls[1].values[1] == '${FEATURE_URI}')
 `,
   });
   assert.equal(result.status, 0, `${result.stderr}${result.stdout}`);
@@ -246,7 +252,7 @@ test("getFeature distinguishes invalid feature URIs from unindexed records", asy
     queryResults: [[]],
     expectedError: "RecordNotFound:",
     expectedCalls: 1,
-    assertions: `assert(calls[1].values[2] == '${broadUri}', 'opaque percent sequence must reach exact lookup unchanged')`,
+    assertions: `assert(calls[1].values[1] == '${broadUri}', 'opaque percent sequence must reach exact lookup unchanged')`,
   });
   assert.equal(broadMissing.status, 0, `${broadMissing.stderr}${broadMissing.stdout}`);
 
@@ -282,16 +288,16 @@ assert(feature['$type'] == 'org.hypercerts.entity.defs#featureView')
 assert(feature.uri == '${FEATURE_URI}' and feature.record.title == 'Wang Chhu floodplain')
 assert(feature.author.profile == NULL and feature.author.organization == NULL, 'organization filtering must not hide profile-less authors')
 local sql = calls[1].sql
-assert(sql:find('feature.did IN ($2)', 1, true), 'authors use an OR filter with one duplicate removed')
-assert(sql:find("feature.record::jsonb ->> 'type' IN ($3, $4)", 1, true), 'types use exact OR matching')
+assert(sql:find('feature.did IN ($1)', 1, true), 'authors use an OR filter with one duplicate removed')
+assert(sql:find("feature.record::jsonb ->> 'type' IN ($2, $3)", 1, true), 'types use exact OR matching')
 assert(sql:find("NOT EXISTS (SELECT 1 FROM " .. visible_records("organization"), 1, true), 'false requires organization-record absence')
 assert(sql:find("organization.collection = 'app.certified.actor.organization'", 1, true))
 assert(sql:find("organization.rkey = 'self'", 1, true) and sql:find('organization.did = feature.did', 1, true))
 assert(not sql:find('app.certified.actor.profile', 1, true), 'organization filtering must not depend on profile presence')
 assert(sql:find('ORDER BY sorted.sort_at DESC, feature.uri DESC', 1, true), 'default order is descending by createdAt then URI')
-assert(calls[1].values[1] == '${FEATURE}' and calls[1].values[2] == '${FEATURE_DID}')
-assert(calls[1].values[3] == 'zone' and calls[1].values[4] == 'future-kind', 'unknown open feature types remain exact filters')
-assert(calls[1].values[5] == 26, 'the default page size is 25 plus one lookahead row')
+assert(sql:find("feature.collection = '${FEATURE}'", 1, true) and calls[1].values[1] == '${FEATURE_DID}')
+assert(calls[1].values[2] == 'zone' and calls[1].values[3] == 'future-kind', 'unknown open feature types remain exact filters')
+assert(calls[1].values[4] == 26, 'the default page size is 25 plus one lookahead row')
 `,
   );
   assert.equal(result.status, 0, `${result.stderr}${result.stdout}`);
@@ -344,9 +350,9 @@ local cursor = json.decode(cursorJson)
 assert(cursor.v == 1 and cursor.d == 'asc')
 assert(cursor.t == '2025-01-02T03:04:05.123456Z' and cursor.u == '${FEATURE_URI}')
 assert(calls[1].sql:find('ORDER BY sorted.sort_at ASC, feature.uri ASC', 1, true))
-assert(calls[1].values[1] == '${FEATURE}' and calls[1].values[2] == 2)
-assert(calls[2].values[1] == '${PROFILE}' and calls[2].values[2] == '${FEATURE_DID}')
-assert(#calls[2].values == 2, 'the lookahead author must not be hydrated')
+assert(calls[1].sql:find("feature.collection = '${FEATURE}'", 1, true) and calls[1].values[1] == 2)
+assert(calls[2].sql:find("collection = '${PROFILE}'", 1, true) and calls[2].values[1] == '${FEATURE_DID}')
+assert(#calls[2].values == 1, 'the lookahead author must not be hydrated')
 assert(#calls == 3)
 `,
   );
@@ -381,9 +387,9 @@ assert(#calls == 3)
     `
 assert(#result.features == 1 and result.features[1].uri == '${nextUri}')
 assert(result.cursor == nil, 'the final page must omit its cursor')
-assert(calls[1].sql:find('(sorted.sort_at, feature.uri) > (($2)::timestamptz, $3)', 1, true))
-assert(calls[1].values[2] == '2025-01-02T03:04:05.123456Z')
-assert(calls[1].values[3] == '${FEATURE_URI}' and calls[1].values[4] == 2)
+assert(calls[1].sql:find('(sorted.sort_at, feature.uri) > (($1)::timestamptz, $2)', 1, true))
+assert(calls[1].values[1] == '2025-01-02T03:04:05.123456Z')
+assert(calls[1].values[2] == '${FEATURE_URI}' and calls[1].values[3] == 2)
 `,
   );
   assert.equal(nextPage.status, 0, `${nextPage.stderr}${nextPage.stdout}`);
@@ -413,7 +419,7 @@ test("listFeatures accepts opaque percent sequences in DID filters and cursor UR
     undefined,
     `
 assert(#result.features == 0 and result.cursor == nil and #calls == 1)
-assert(calls[1].values[1] == '${FEATURE}' and calls[1].values[2] == '${author}')
+assert(calls[1].sql:find("feature.collection = '${FEATURE}'", 1, true) and calls[1].values[1] == '${author}')
 `,
   );
   assert.equal(result.status, 0, `${result.stderr}${result.stdout}`);
@@ -432,7 +438,7 @@ assert(calls[1].values[1] == '${FEATURE}' and calls[1].values[2] == '${author}')
     [[]],
     undefined,
     `
-assert(#result.features == 0 and calls[1].values[3] == '${cursorUri}')
+assert(#result.features == 0 and calls[1].values[2] == '${cursorUri}')
 `,
   );
   assert.equal(resumed.status, 0, `${resumed.stderr}${resumed.stdout}`);

@@ -5,10 +5,12 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import {
   assertValidationSchema,
+  MISSING_OBJECTS_SQL,
   readValidationDatabaseUrl,
 } from "../../../tooling/validation-schema.js";
+import { createDatabase, migrationSources } from "../../pglite/happyview.js";
 
-function fakeClient({ rows = [{ present: true }], failConnect } = {}) {
+function fakeClient({ rows = [{ missing: [] }], failConnect } = {}) {
   const calls = [];
   return {
     calls,
@@ -26,29 +28,59 @@ function fakeClient({ rows = [{ present: true }], failConnect } = {}) {
   };
 }
 
-test("passes when hc_validation.invalid_records exists and closes the connection", async () => {
+test("passes when the required table and functions exist and closes the connection", async () => {
   const client = fakeClient();
   await assertValidationSchema({ databaseUrl: "postgres://x", createClient: () => client });
-  assert.deepEqual(client.calls, [
-    "connect",
-    "SELECT to_regclass('hc_validation.invalid_records') IS NOT NULL AS present",
-    "end",
-  ]);
+  assert.deepEqual(client.calls, ["connect", MISSING_OBJECTS_SQL, "end"]);
 });
 
-test("refuses with the migration command when the table is missing", async () => {
-  for (const rows of [[{ present: false }], []]) {
+test("refuses with the migration command when something is missing", async () => {
+  for (const [rows, named] of [
+    [[{ missing: ["hc_gin_keys(text[])"] }], /lacks hc_gin_keys\(text\[\]\),/],
+    [[{ missing: null }], /lacks hc_validation\.invalid_records, hc_identity_account/],
+    [[], /lacks hc_validation\.invalid_records, hc_identity_account/],
+  ]) {
     const client = fakeClient({ rows });
     await assert.rejects(
       assertValidationSchema({ databaseUrl: "postgres://x", createClient: () => client }),
       (error) => {
-        assert.match(error.message, /hc_validation\.invalid_records does not exist/);
+        assert.match(error.message, named);
         assert.match(error.message, /nothing was installed/i);
+        assert.match(error.message, /whatever that switch says/);
         assert.match(error.message, /record-validator.* migrate/);
         return true;
       },
     );
     assert.equal(client.calls.at(-1), "end");
+  }
+});
+
+test("the catalog query names what each migration state lacks", async () => {
+  const sources = migrationSources();
+  const contributors = sources.findIndex((sql) => sql.includes("hc_activity_contributor_keys"));
+  for (const [applied, missing] of [
+    [sources, []],
+    [
+      sources.slice(0, contributors),
+      ["hc_identity_account(text)", "hc_activity_contributor_keys(jsonb)", "hc_gin_keys(text[])"],
+    ],
+    [
+      [],
+      [
+        "hc_validation.invalid_records",
+        "hc_identity_account(text)",
+        "hc_activity_contributor_keys(jsonb)",
+        "hc_gin_keys(text[])",
+      ],
+    ],
+  ]) {
+    const db = await createDatabase(applied);
+    try {
+      const { rows } = await db.query(MISSING_OBJECTS_SQL);
+      assert.deepEqual(rows, [{ missing }]);
+    } finally {
+      await db.close();
+    }
   }
 });
 

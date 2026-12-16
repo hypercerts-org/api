@@ -11,7 +11,7 @@
           "authors": {
             "type": "array",
             "maxLength": 100,
-            "description": "Publisher DIDs to include.",
+            "description": "DIDs of the repositories that published the records, up to 100; a record matches any of them.",
             "items": {
               "type": "string",
               "format": "did"
@@ -29,7 +29,7 @@
           "uris": {
             "type": "array",
             "maxLength": 100,
-            "description": "Filter by exact app.certified.badge.definition AT-URI. Repeat for multiple records; results follow list sort order, not input order.",
+            "description": "Select these app.certified.badge.definition records by AT-URI with a DID authority, up to 100. Matching uses the URI, not a CID version. Results follow the list's sort order, not input order.",
             "items": {
               "type": "string",
               "format": "at-uri"
@@ -38,7 +38,12 @@
           "includeTotal": {
             "type": "boolean",
             "default": false,
-            "description": "When true, count matching records before cursor and limit."
+            "description": "When true, include totalCount: the exact number of visible records matching all filters, before cursor and limit, also on an empty page. Omit or set to false to skip counting."
+          },
+          "includeAwardCount": {
+            "type": "boolean",
+            "default": false,
+            "description": "When true, set awardCount on each returned badge definition."
           },
           "sortDirection": {
             "type": "string",
@@ -58,6 +63,7 @@
           },
           "cursor": {
             "type": "string",
+            "maxLength": 8192,
             "description": "Opaque cursor from the previous page, bound to sortDirection. Keep other query parameters unchanged between pages."
           }
         }
