@@ -25,7 +25,7 @@ async function getCollection(uri) {
   return { response, body };
 }
 
-test("getCollection returns the CBOR-addressed record and hydrates exact related versions", async () => {
+test("getCollection returns the CBOR-addressed record and hydrates related records by URI while preserving pinned CIDs", async () => {
   const { response, body } = await getCollection(collectionUri);
   assert.equal(response.status, 200, JSON.stringify(body));
 
@@ -47,7 +47,13 @@ test("getCollection returns the CBOR-addressed record and hydrates exact related
   );
   assert.deepEqual(
     collection.tags.map(({ record }) => record?.record.name ?? null),
-    ["Mangrove", "Restoration", null],
+    ["Mangrove", "Restoration", "Mangrove"],
+  );
+  assert.equal(collection.tags[0].cid, collection.tags[0].record.cid);
+  assert.notEqual(
+    collection.tags[2].cid,
+    collection.tags[2].record.cid,
+    "pinned tag CID stays intact beside the current indexed record CID",
   );
   assert.deepEqual(
     collection.record.tags.map(({ uri }) => uri),

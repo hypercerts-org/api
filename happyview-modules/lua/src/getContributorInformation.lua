@@ -28,8 +28,8 @@ function handle()
 
   local rows = contributor_information_query(
     "SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record " ..
-      "FROM " .. visible_records() .. " WHERE collection = $1 AND uri = $2 LIMIT 1",
-    { CONTRIBUTOR_INFORMATION_COLLECTION, uri })
+      "FROM " .. visible_records() .. " WHERE collection = " .. collection_literal(CONTRIBUTOR_INFORMATION_COLLECTION) .. " AND uri = $1 LIMIT 1",
+    { uri })
   if #rows == 0 then error("RecordNotFound: contributor-information record is not indexed", 0) end
 
   local view = record_view(rows[1])

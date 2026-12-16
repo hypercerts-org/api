@@ -11,12 +11,12 @@
           "authors": {
             "type": "array",
             "maxLength": 100,
-            "description": "Repository-owner DIDs; values combine with OR.",
+            "description": "DIDs of the repositories that published the records, up to 100; a record matches any of them.",
             "items": { "type": "string", "format": "did" }
           },
           "hasOrganizationRecord": {
             "type": "boolean",
-            "description": "Whether the author has an organization self record; false is independent of profile presence."
+            "description": "Filter by whether the record's publisher has an app.certified.actor.organization/self record. false keeps records whose publisher has none, regardless of profile presence."
           },
           "types": {
             "type": "array",
@@ -28,10 +28,16 @@
               "description": "Exact case-sensitive feature type."
             }
           },
+          "uris": {
+            "type": "array",
+            "maxLength": 100,
+            "description": "Select these org.hypercerts.entity.feature records by AT-URI with a DID authority, up to 100. Matching uses the URI, not a CID version. Results follow the list's sort order, not input order.",
+            "items": { "type": "string", "format": "at-uri" }
+          },
           "includeTotal": {
             "type": "boolean",
             "default": false,
-            "description": "When true, count matching records before cursor and limit."
+            "description": "When true, include totalCount: the exact number of visible records matching all filters, before cursor and limit, also on an empty page. Omit or set to false to skip counting."
           },
           "sortDirection": {
             "type": "string",

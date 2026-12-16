@@ -41,9 +41,17 @@ The batch relationship checks `app.certified.graph.getFollows` and `app.certifie
 
 `app.certified.graph.getFollowerCounts` takes no `actor`: append 1–100 account DIDs and full DID-authority entity AT-URIs under the same unbracketed `subjects` key, in any mix. A value starting with `did:` is counted as an account; any other value must be an entity AT-URI. The response has one `{subject, followerCount}` entry per input occurrence in the same order, including duplicates. The same 16,384-byte request-target limit applies, and a zero count means no indexed followers were found at query time.
 
+### Fetch current records by AT-URI
+
+The 18 standard record lists other than profiles and organizations accept `uris`. Group records by collection. Repeat the unbracketed key up to 100 times, using full `at://<did>/<collection>/<record-key>` values. A malformed URI or a URI for another collection rejects the request. Skip the call for an empty selection: omitting `uris` removes the restriction.
+
+Each list returns the current indexed version of each visible match once, in list order. Other filters narrow the selection. Missing records have no placeholder. To preserve caller order and duplicates, index results by `uri` and map the original input through that index. Compare `cid` separately if the referenced version matters.
+
+Set `limit` to the batch size or follow `cursor` with the same filters. Split batches before the encoded URL exceeds the transport's limit, even if there are fewer than 100 values. `includeTotal=true` counts the filtered selection before pagination.
+
 ### Batch actor views by DID
 
-`app.certified.actor.getActors` takes 1–100 DIDs as repeated, unbracketed `actors` parameters (for example, `actors=did%3Aweb%3Aa.example&actors=did%3Aweb%3Ab.example`). It returns `{ actors }` in that order, including duplicates and DIDs without indexed sidecars. Use `getActor` with one `actor` parameter for a single `{ actor }` response. `getActors` never looks up handles, so its views omit `handle`; `getActor` makes one best-effort lookup.
+`app.certified.actor.getActors` takes 1–100 DIDs as repeated, unbracketed `actors` parameters (for example, `actors=did%3Aweb%3Aa.example&actors=did%3Aweb%3Ab.example`). It returns `{ actors }` in that order, including duplicates and DIDs without indexed sidecars. Use `getActor` with a single DID or handle (for example, `actor=alice.example`) for a single `{ actor }` response. `getActors` never looks up handles, so its views omit `handle`; `getActor` makes one lookup.
 
 ### Batch an actor's reactions for known subjects
 
@@ -95,11 +103,17 @@ for (;;) {
 
 Treat cursors as opaque. Do not decode, synthesize, or reuse one after changing a filter/sort. A changed query begins at page one. Use a bounded `limit`; the bundled contract shows many list queries allow 1–100 and default to 25, but check the exact schema instead of assuming those bounds apply universally. Page stability is endpoint-specific; a cursor does not imply snapshot isolation.
 
+Use the cursor limit declared by the endpoint. `listVocabTags` and `listRecentFollows` have no 8,192-character cap. A large `authors` filter on `listVocabTags` can produce a longer token. Pass it back in full and account for URL length limits when choosing a batch size.
+
 ## Request exact list totals
 
-All 20 standard record lists accept optional `includeTotal=true`. Their `totalCount` is the exact number of visible records matching every supplied filter before cursor and limit, including on empty pages. A record matching multiple subjects counts once. Counts are computed per request and can change between pages as indexing continues. Search, feeds and `listCollectionItems` do not accept this option.
+All 20 standard record lists accept optional `includeTotal=true`. Their `totalCount` is the exact number of visible records matching every supplied filter before cursor and limit, including on empty pages. A record matching multiple subjects counts once. Counts are computed per request and can change between pages as indexing continues. `listRecentFollows` and `listCollectionItems` do not accept this option.
 
-`app.certified.graph.listEntityFollowing` also accepts `includeTotal=true`. Use `actor=did:web:example.org&collectionTypes=project&limit=1&includeTotal=true` for the number of followed projects. Repeat `collectionTypes` for up to 100 exact types (1–64 UTF-8 bytes each); only resolved, visible collections of a matching type qualify. Without this filter, valid subjects with `entity: null` count too. Each subject URI counts once before pagination; the earliest visible follow represents it. Keep the same filters when following cursors. `listActorFollowing`, `listActorFollowers` and `listEntityFollowers` always return totals; omit `includeTotal` there.
+The six `search...` endpoints accept `includeTotal=true` too. Their `totalCount` is the exact number of visible records matching the search term and every filter, before cursor and limit, with `sortBy=createdAt` or `sortBy=relevance`; `searchActors` counts accounts, one per DID. A blank term applies no text filter, so it counts like the matching list. A broad term, or one without three consecutive letters or digits, costs more to count; request a total only when it is displayed.
+
+`app.certified.graph.listEntityFollowing` also accepts `includeTotal=true`. Use `actor=did:web:example.org&collectionTypes=project&limit=1&includeTotal=true` for the number of followed projects. Repeat `collectionTypes` for up to 100 exact types (1–64 UTF-8 bytes each); only resolved, visible collections of a matching type qualify. Without this filter, valid subjects with `entity: null` count too. Each subject URI counts once before pagination; the earliest visible follow represents it. Keep the same filters when following cursors.
+
+The other relationship lists accept `includeTotal` too, and count relationships (one per publisher and subject, the earliest record representing duplicates) rather than records. `app.certified.feed.getActorLikes` and `app.certified.feed.getActorReposts` return `totalCount`, the number of distinct subjects the actor liked or reposted, only with `includeTotal=true`. `getLikes` and `getReposts` always return `likeCount` and `repostCount`, and `listActorFollowing`, `listActorFollowers` and `listEntityFollowers` always return `totalCount`, whatever `includeTotal` says. A subject's total equals its `getReactionCounts` or `getFollowerCounts` count. `listRecentFollows` and `listCollectionItems` have no totals.
 
 For a count display or overview, request `includeTotal=true` with the relevant filters and `limit=1`; this returns at most one record but does not reduce the work needed to count all matches. Omit `includeTotal` or send `false` when a count is not needed.
 

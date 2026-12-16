@@ -14,6 +14,7 @@ async function get(nsid, params) {
 }
 
 for (const [nsid, key] of [
+  ["app.certified.badge.listBadgeAwards", "badgeAwards"],
   ["app.certified.badge.listBadgeDefinitions", "badgeDefinitions"],
   ["app.certified.badge.listBadgeResponses", "badgeResponses"],
   ["app.certified.location.listLocations", "locations"],
@@ -29,6 +30,35 @@ for (const [nsid, key] of [
   ["org.hypercerts.vocab.listVocabTags", "vocabTags"],
   ["org.hypercerts.workscope.listWorkscopeTags", "workscopeTags"],
 ]) {
+  test(`${nsid} selects current records by URI in list order before counting and paging`, async () => {
+    const records = (await get(nsid, { limit: 100 }))[key];
+    const first = records[0];
+    const last = records.at(-1);
+    const missing = first.uri.replace(/\/[^/]+$/, "/missing");
+    const uris = [last.uri, missing, first.uri, last.uri];
+    const page = await get(nsid, { uris, limit: 1, includeTotal: true });
+    assert.deepEqual(page[key], [first]);
+    assert.equal(page.totalCount, 2);
+    assert.ok(page.cursor);
+    const next = await get(nsid, {
+      uris: [first.uri, last.uri, missing],
+      cursor: page.cursor,
+      includeTotal: true,
+    });
+    assert.deepEqual(next, { [key]: [last], totalCount: 2 });
+    assert.deepEqual(await get(nsid, { uris, sortDirection: "asc" }), { [key]: [last, first] });
+    assert.deepEqual(await get(nsid, { uris: first.uri }), { [key]: [first] });
+
+    const excluded =
+      key === "badgeResponses"
+        ? { badgeAward: "at://did:web:absent.invalid/app.certified.badge.award/missing" }
+        : { [key === "evmLinks" ? "actors" : "authors"]: ["did:web:absent.invalid"] };
+    assert.deepEqual(await get(nsid, { ...excluded, uris, includeTotal: true }), {
+      [key]: [],
+      totalCount: 0,
+    });
+  });
+
   test(`${nsid} counts visible matches independently of cursor and limit`, async () => {
     const plain = await get(nsid, { limit: 100 });
     assert.equal(plain.cursor, undefined, "fixture should fit on a single page");

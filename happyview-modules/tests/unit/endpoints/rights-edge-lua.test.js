@@ -10,6 +10,7 @@ const read = (relative) => readFile(path.resolve(root, relative), "utf8");
 async function endpointSources(name) {
   const shared = [
     "lua/shared/recordVisibility.lua",
+    "lua/shared/collectionLiteral.lua",
     "lua/shared/didValidation.lua",
     "lua/shared/query.lua",
     "lua/shared/queryArray.lua",
@@ -25,8 +26,12 @@ async function endpointSources(name) {
       "lua/shared/listQuery.lua",
       "lua/shared/listWhere.lua",
       "lua/shared/createdAtSort.lua",
+      "lua/shared/queryFlag.lua",
       "lua/shared/includeTotal.lua",
+      "lua/shared/rankedKeyset.lua",
+      "lua/shared/parsedRecords.lua",
       "lua/shared/recordListPage.lua",
+      "lua/shared/recordUriFilter.lua",
     );
   return Promise.all([...shared, `lua/src/${name}.lua`].map(read));
 }
@@ -55,7 +60,7 @@ test("getRights accepts opaque DID percent sequences and retains invalid-DID bou
       raw = function(sql, values)
         query_count = query_count + 1
         query_values[query_count] = values
-        if values[1] == "org.hypercerts.claim.rights" then
+        if sql:find("collection = 'org.hypercerts.claim.rights'", 1, true) then
           if not record_exists then return {} end
           return {{ uri = params.uri, did = "did:plc:publisher", cid = "cid", indexed_at = nil, record = "rights-record" }}
         end
@@ -64,7 +69,7 @@ test("getRights accepts opaque DID percent sequences and retains invalid-DID bou
     }`,
     ...sources,
     `local response = handle()
-    assert(response.rights.uri == broad_uri and query_values[1][2] == broad_uri,
+    assert(response.rights.uri == broad_uri and query_values[1][1] == broad_uri,
       "opaque percent sequences in the DID must reach exact lookup unchanged")
     assert(response.rights.indexedAt == null_value, "SQL NULL is returned as JSON null")
     assert(response.rights.record.rightsName == "Terms")
@@ -106,7 +111,7 @@ test("listRights orders invalid or absent createdAt by indexed_at then row creat
     `db = {
       backend = function() return "postgres" end,
       raw = function(sql, values)
-        if values[1] == "app.certified.actor.profile" or values[1] == "app.certified.actor.organization" then return {} end
+        if sql:find("collection = 'app.certified.actor.profile'", 1, true) or sql:find("collection = 'app.certified.actor.organization'", 1, true) then return {} end
         assert(sql:find("COALESCE(rights.indexed_at::timestamptz, rights.created_at::timestamptz)", 1, true), "sort must fall back to indexed_at and row creation")
         local result = {}
         for _, row in ipairs(rows) do result[#result + 1] = row end
@@ -166,12 +171,12 @@ test("listRights accepts broad DIDs in filters and cursors but rejects invalid D
     end
     params = { authors = { "did:plc:publisher%GG" } }
     local filtered = handle()
-    assert(#filtered.rights == 0 and query_values[1][2] == "did:plc:publisher%GG",
+    assert(#filtered.rights == 0 and query_values[1][1] == "did:plc:publisher%GG",
       "opaque percent sequences in author DIDs must reach the list query")
     local broad_cursor_uri = "at://did:plc:publisher%GG/org.hypercerts.claim.rights/key"
     params = { cursor = cursor("2025-01-01T00:00:00Z", broad_cursor_uri) }
     handle()
-    assert(query_values[2][3] == broad_cursor_uri, "broad DID cursor URI must reach the list query")
+    assert(query_values[2][2] == broad_cursor_uri, "broad DID cursor URI must reach the list query")
     params = { authors = { "did:plc:publisher%" } }
     invalid_request()
     params = { cursor = cursor("0000-01-01T00:00:00Z", "at://did:plc:publisher/org.hypercerts.claim.rights/key") }

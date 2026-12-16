@@ -36,6 +36,7 @@
       "sourcePath": "../../lua/src/getFeature.lua",
       "sharedSourcePaths": [
         "../../lua/shared/recordVisibility.lua",
+        "../../lua/shared/collectionLiteral.lua",
         "../../lua/shared/didValidation.lua",
         "../../lua/shared/query.lua",
         "../../lua/shared/recordIdentifier.lua",
@@ -56,21 +57,27 @@
       "sourcePath": "../../lua/src/listFeatures.lua",
       "sharedSourcePaths": [
         "../../lua/shared/recordVisibility.lua",
+        "../../lua/shared/parsedRecords.lua",
+        "../../lua/shared/collectionLiteral.lua",
         "../../lua/shared/didValidation.lua",
         "../../lua/shared/query.lua",
         "../../lua/shared/queryArray.lua",
         "../../lua/shared/recordIdentifier.lua",
+        "../../lua/shared/recordUriFilter.lua",
         "../../lua/shared/datetimeValidation.lua",
         "../../lua/shared/listValidation.lua",
         "../../lua/shared/listCursor.lua",
         "../../lua/shared/createdAtSort.lua",
+        "../../lua/shared/queryFlag.lua",
         "../../lua/shared/includeTotal.lua",
+        "../../lua/shared/rankedKeyset.lua",
         "../../lua/shared/recordListPage.lua",
         "../../lua/shared/listQuery.lua",
         "../../lua/shared/listWhere.lua",
         "../../lua/shared/featureValidation.lua",
         "../../lua/shared/recordView.lua",
-        "../../lua/shared/featureProjection.lua"
+        "../../lua/shared/featureProjection.lua",
+        "../../lua/shared/organizationRecordFilter.lua"
       ],
       "config": {
         "script_type": "lua",

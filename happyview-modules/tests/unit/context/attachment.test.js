@@ -243,10 +243,10 @@ assert(result.attachment.author.profile == NULL and result.attachment.author.org
 assert(result.attachment.record['$type'] == '${ATTACHMENT}' and result.attachment.record.title == 'Evidence attachment')
 assert(result.attachment.record.subjects[1].uri == '${subjectUri}' and result.attachment.record.subjects[1].cid == '${cid}')
 assert(result.attachment.record.content[1].uri == 'https://example.test/report.pdf')
-assert(calls[1].values[1] == '${ATTACHMENT}' and calls[1].values[2] == '${firstUri}')
-assert(calls[1].sql:find('collection = $1 AND uri = $2', 1, true), calls[1].sql)
-assert(calls[2].values[1] == '${PROFILE}' and calls[2].values[2] == '${author}')
-assert(calls[3].values[1] == '${ORGANIZATION}' and calls[3].values[2] == '${author}')
+assert(calls[1].values[1] == '${firstUri}')
+assert(calls[1].sql:find("collection = '${ATTACHMENT}' AND uri = $1", 1, true), calls[1].sql)
+assert(calls[2].sql:find("collection = '${PROFILE}'", 1, true) and calls[2].values[1] == '${author}')
+assert(calls[3].sql:find("collection = '${ORGANIZATION}'", 1, true) and calls[3].values[1] == '${author}')
 assert(#calls == 3)
 `,
   });
@@ -302,21 +302,23 @@ assert(result.attachments[1].author.profile.record.displayName == 'Publisher')
 assert(result.attachments[1].author.organization == NULL)
 assert(result.attachments[1].record.subjects[1].uri == '${subjectUri}' and result.attachments[1].record.subjects[1].cid == '${cid}')
 local sql, values = calls[1].sql, calls[1].values
-assert(sql:find('attachment.did IN ($2)', 1, true), sql)
-assert(sql:find('attachment.uri IN ($3)', 1, true), sql)
-assert(sql:find('jsonb_array_elements', 1, true) and sql:find("subject.value->>'uri'", 1, true), sql)
-assert(not sql:find("subject.value->>'cid'", 1, true), sql)
+assert(sql:find('attachment.did IN ($1)', 1, true), sql)
+assert(sql:find('attachment.uri IN ($2)', 1, true), sql)
+assert(sql:find("attachment.record::jsonb->'subjects' @> ANY (ARRAY(SELECT jsonb_build_array(jsonb_build_object('uri', wanted.value)) " ..
+  "FROM unnest(ARRAY[$3::text, $4::text]) AS wanted(value)))", 1, true), sql)
+assert(not sql:find("'cid'", 1, true), sql)
 assert(sql:find("attachment.record::jsonb->>'contentType' IN", 1, true), sql)
 assert(sql:find(' ORDER BY sorted.sort_at ASC, attachment.uri ASC', 1, true), sql)
-assert(values[1] == '${ATTACHMENT}' and values[2] == '${author}' and values[3] == '${firstUri}')
-assert(values[4] == '${subjectUri}' and values[5] == '${otherSubjectUri}')
-assert(values[6] == 'evidence' and values[7] == 'audio')
+assert(sql:find("attachment.collection = '${ATTACHMENT}'", 1, true), sql)
+assert(values[1] == '${author}' and values[2] == '${firstUri}')
+assert(values[3] == '${subjectUri}' and values[4] == '${otherSubjectUri}')
+assert(values[5] == 'evidence' and values[6] == 'audio')
 assert(values[#values] == 2, 'request one extra row to determine whether a next page exists')
 assert(#calls == 3, 'only the returned page is hydrated')
 local decoded = result.cursor:gsub('..', function(pair) return string.char(tonumber(pair, 16)) end)
 local token = json.decode(decoded)
 assert(token.v == 1 and token.d == 'asc' and token.t == '${first.sort_timestamp}' and token.u == '${firstUri}')
-assert(calls[2].values[1] == '${PROFILE}' and calls[2].values[2] == '${author}')
+assert(calls[2].sql:find("collection = '${PROFILE}'", 1, true) and calls[2].values[1] == '${author}')
 `,
   });
   assertLuaPass(result);
@@ -332,8 +334,8 @@ test("listAttachments uses stable direction-bound tuple cursors and rejects a cu
 assert(#result.attachments == 1 and result.cursor == nil)
 assert(calls[1].sql:find('(sorted.sort_at, attachment.uri) <', 1, true), calls[1].sql)
 assert(calls[1].sql:find(' ORDER BY sorted.sort_at DESC, attachment.uri DESC', 1, true), calls[1].sql)
-assert(calls[1].values[2] == '2025-01-02T03:04:05.000000Z')
-assert(calls[1].values[3] == '${firstUri}')
+assert(calls[1].values[1] == '2025-01-02T03:04:05.000000Z')
+assert(calls[1].values[2] == '${firstUri}')
 assert(calls[1].values[#calls[1].values] == 2)
 `,
   });
@@ -355,7 +357,7 @@ test("listAttachments defaults to 25 results in descending order", () => {
     queryResults: [[attachmentRow({})], [], []],
     assertions: `
 assert(#result.attachments == 1)
-assert(calls[1].values[2] == 26)
+assert(calls[1].values[1] == 26)
 assert(calls[1].sql:find(' ORDER BY sorted.sort_at DESC, attachment.uri DESC', 1, true), calls[1].sql)
 `,
   });

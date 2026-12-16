@@ -56,8 +56,8 @@ test("getCommentCounts counts every subject in one query and keeps request order
     assertions: `
 assert(#calls == 1, 'one statement must serve every subject')
 local values = calls[1].values
-assert(values[1] == 'org.hypercerts.context.attachment' and values[2] == 'comment')
-assert(values[3] == '${post}' and values[4] == '${activity}' and #values == 4, 'duplicates are queried once')
+assert(calls[1].sql:find("ref.collection = 'org.hypercerts.context.attachment'", 1, true) and values[1] == 'comment')
+assert(values[2] == '${post}' and values[3] == '${activity}' and #values == 3, 'duplicates are queried once')
 assert(#result.counts == 3)
 assert(result.counts[1].subject == '${post}' and result.counts[1].commentCount == 3)
 assert(result.counts[2].subject == '${activity}' and result.counts[2].commentCount == 0)

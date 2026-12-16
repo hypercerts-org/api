@@ -21,8 +21,9 @@ local function query(sql, values)
 end
 
 local function list_badge_responses(badge_award, limit, cursor, direction)
-  -- Keep the fixed collection literal so generic plans can use its partial index.
-  local where, values = { "response.collection = '" .. RESPONSE .. "'" }, {}
+  local where, values = { "response.collection = " .. collection_literal(RESPONSE) }, {}
+  local uris = record_uri_values(params, RESPONSE)
+  if uris then add_in(where, values, "response.uri", uris) end
   if badge_award then
     values[#values + 1] = badge_award
     where[#where + 1] = "response.record::jsonb->'badgeAward'->>'uri' = $" .. #values
@@ -53,7 +54,7 @@ local function list_badge_responses(badge_award, limit, cursor, direction)
 end
 
 local function handle_list_badge_responses()
-  keys_only(params, { badgeAward = true, sortDirection = true, limit = true, includeTotal = true, cursor = true })
+  keys_only(params, { uris = true, badgeAward = true, sortDirection = true, limit = true, includeTotal = true, cursor = true })
   local badge_award = scalar(params, "badgeAward")
   if badge_award and not valid_badge_award_uri(badge_award) then
     invalid("badgeAward must be a full app.certified.badge.award AT-URI with a DID authority")

@@ -28,11 +28,12 @@ local function add_badge_definition_filter(where, values, column, items)
   where[#where + 1] = column .. " IN (" .. table.concat(placeholders, ",") .. ")"
 end
 
-local function list_badge_definitions(authors, badge_types, limit, cursor, direction, include_total)
+local function list_badge_definitions(authors, badge_types, uris, limit, cursor, direction, include_total)
   if db.backend() ~= "postgres" then
     error("BadgeDefinitionQueryFailed: badge definition API requires PostgreSQL", 0)
   end
-  local where, values = { "collection = $1" }, { COLLECTION }
+  local where, values = { "collection = " .. collection_literal(COLLECTION) }, {}
+  if uris then add_in(where, values, "uri", uris) end
   add_badge_definition_filter(where, values, "did", authors)
   add_badge_definition_filter(where, values, "record::jsonb->>'badgeType'", badge_types)
   local rows, next_cursor, total_count = query_record_page({
@@ -52,14 +53,20 @@ local function list_badge_definitions(authors, badge_types, limit, cursor, direc
 end
 
 local function handle_list_badge_definitions()
-  keys_only(params, { authors = true, badgeTypes = true, limit = true, includeTotal = true, cursor = true, sortDirection = true })
+  keys_only(params, {
+    uris = true, authors = true, badgeTypes = true, limit = true, includeTotal = true, includeAwardCount = true,
+    cursor = true, sortDirection = true,
+  })
   local authors = badge_definition_filter_values(params, "authors", valid_did, "valid DIDs")
   local badge_types = badge_definition_filter_values(params, "badgeTypes", nil, nil, 100)
+  local uris = record_uri_values(params, COLLECTION)
   local limit = parse_list_limit(params)
   local include_total = parse_include_total(params)
   local direction = parse_sort_direction(params)
   local cursor = decode_record_cursor(scalar(params, "cursor"), direction, valid_badge_definition_uri)
-  local views, next_cursor, total_count = list_badge_definitions(authors, badge_types, limit, cursor, direction, include_total)
+  local include_award_count = parse_query_flag(params, "includeAwardCount")
+  local views, next_cursor, total_count = list_badge_definitions(authors, badge_types, uris, limit, cursor, direction, include_total)
+  if include_award_count then add_badge_award_counts(views, query) end
   local response = { badgeDefinitions = toarray(views), totalCount = total_count }
   if next_cursor then response.cursor = next_cursor end
   return response

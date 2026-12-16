@@ -26,16 +26,6 @@ local function feature_add_types(where, values, binds)
     "feature.record::jsonb ->> 'type' IN (" .. table.concat(placeholders, ", ") .. "))"
 end
 
-local function feature_parse_organization_filter(params)
-  local value = params.hasOrganizationRecord
-  if value == nil then return nil end
-  if type(value) == "boolean" then return value end
-  value = scalar(params, "hasOrganizationRecord")
-  if value == "true" then return true end
-  if value == "false" then return false end
-  invalid("hasOrganizationRecord must be true or false")
-end
-
 local function feature_query_rows(sql, binds)
   if db.backend() ~= "postgres" then error("FeatureQueryFailed: feature API requires PostgreSQL", 0) end
   local ok, rows = pcall(db.raw, sql, binds)
@@ -55,15 +45,12 @@ local function feature_hydrate(views)
 end
 
 local function feature_list_rows(filters, limit, cursor, direction)
-  local where, binds = { "feature.collection = $1" }, { FEATURE_COLLECTION }
+  local where, binds = { "feature.collection = " .. collection_literal(FEATURE_COLLECTION) }, {}
+  local uris = record_uri_values(params, FEATURE_COLLECTION)
+  if uris then add_in(where, binds, "feature.uri", uris) end
   if filters.authors then add_in(where, binds, "feature.did", filters.authors) end
   feature_add_types(where, filters.types, binds)
-  if filters.hasOrganizationRecord ~= nil then
-    local predicate = filters.hasOrganizationRecord and "EXISTS" or "NOT EXISTS"
-    where[#where + 1] = predicate .. " (SELECT 1 FROM " .. visible_records("organization") .. " " ..
-      "WHERE organization.collection = 'app.certified.actor.organization' " ..
-      "AND organization.rkey = 'self' AND organization.did = feature.did)"
-  end
+  add_organization_record_filter(where, filters.hasOrganizationRecord, "feature.did")
   return query_record_page({
     query = feature_query_rows, failure = "FeatureQueryFailed",
     alias = "feature", sort_key = created_at_sort("feature"), where = where, values = binds,
@@ -73,6 +60,7 @@ end
 
 local function list_features()
   keys_only(params, {
+    uris = true,
     authors = true,
     hasOrganizationRecord = true,
     types = true,
@@ -83,7 +71,7 @@ local function list_features()
   })
   local authors = feature_filter_values(params, "authors", valid_did, "valid DIDs")
   local types = feature_filter_values(params, "types", nil, nil, 64)
-  local has_organization_record = feature_parse_organization_filter(params)
+  local has_organization_record = parse_optional_flag(params, "hasOrganizationRecord")
   local limit = parse_list_limit(params)
   local direction = parse_sort_direction(params)
   local cursor_value = params.cursor

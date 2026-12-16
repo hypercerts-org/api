@@ -8,7 +8,9 @@ local function rights_list_run_query(sql, values)
 end
 
 local function rights_list_query(authors, limit, cursor, direction)
-  local where, values = { "rights.collection = $1" }, { RIGHTS }
+  local where, values = { "rights.collection = " .. collection_literal(RIGHTS) }, {}
+  local uris = record_uri_values(params, RIGHTS)
+  if uris then add_in(where, values, "rights.uri", uris) end
 
   if authors then add_in(where, values, "rights.did", authors) end
 
@@ -31,7 +33,7 @@ local function rights_list_query(authors, limit, cursor, direction)
 end
 
 local function rights_list_response()
-  keys_only(params, { authors = true, sortDirection = true, limit = true, includeTotal = true, cursor = true })
+  keys_only(params, { uris = true, authors = true, sortDirection = true, limit = true, includeTotal = true, cursor = true })
   local authors = query_string_values(params, "authors")
   authors = authors and unique_query_values(authors, function(did)
     if not valid_did(did) then invalid("each authors value must be a valid DID") end

@@ -30,6 +30,15 @@ async function request(endpoint, params = {}) {
   return { response, body };
 }
 
+test("vocabulary tag cursors reject a different URI set", async () => {
+  const { body } = await listVocabTags({ uris: [forestUri, mangroveUri], limit: 1 });
+  assert.ok(body.cursor);
+  for (const uris of [undefined, [forestUri]]) {
+    const params = uris ? { cursor: body.cursor, uris } : { cursor: body.cursor };
+    assertRuntimeError(await listVocabTags(params), listEndpoint, "InvalidRequest");
+  }
+});
+
 async function getVocabTag(uri) {
   return request(getEndpoint, { uri });
 }

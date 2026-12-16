@@ -16,10 +16,10 @@
             "description": "Only follow targets that resolve by URI to a visible org.hypercerts.collection with any of these exact type values (for example, project). Repeat up to 100 times, 1–64 UTF-8 bytes each.",
             "items": { "type": "string", "minLength": 1, "maxLength": 64 }
           },
-          "includeTotal": { "type": "boolean", "default": false, "description": "Include the exact number of matching relationships before cursor and limit." },
+          "includeTotal": { "type": "boolean", "default": false, "description": "When true, include totalCount: the exact number of matching relationships (one per followed record), before cursor and limit, also on an empty page. Omit or set to false to skip counting." },
           "sortDirection": { "type": "string", "default": "desc", "enum": ["asc", "desc"], "description": "Sorts by representative follow createdAt and URI; defaults to desc." },
           "limit": { "type": "integer", "default": 25, "minimum": 1, "maximum": 100, "description": "Maximum relationships per page; defaults to 25." },
-          "cursor": { "type": "string", "description": "Opaque next-page cursor bound to sortDirection; keep the other query parameters unchanged between pages." }
+          "cursor": { "type": "string", "maxLength": 8192, "description": "Opaque next-page cursor bound to sortDirection; keep the other query parameters unchanged between pages." }
         }
       },
       "output": { "encoding": "application/json", "schema": { "type": "ref", "ref": "#output" } },

@@ -73,7 +73,7 @@
     },
     "contributorInformationView": {
       "type": "object",
-      "description": "Contributor-information record matched by the source reference's URI and CID; newer versions are not substituted.",
+      "description": "Current indexed contributor-information record matched by the source reference's AT-URI; its cid may differ from contributorIdentity.cid if the record was edited.",
       "required": ["uri", "cid", "indexedAt", "did", "record"],
       "nullable": ["indexedAt"],
       "properties": {

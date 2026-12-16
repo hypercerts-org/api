@@ -13,10 +13,16 @@
             "format": "at-uri",
             "description": "Badge-award AT-URI to match against response records."
           },
+          "uris": {
+            "type": "array",
+            "maxLength": 100,
+            "description": "Select these app.certified.badge.response records by AT-URI with a DID authority, up to 100. Matching uses the URI, not a CID version. Results follow the list's sort order, not input order.",
+            "items": { "type": "string", "format": "at-uri" }
+          },
           "includeTotal": {
             "type": "boolean",
             "default": false,
-            "description": "When true, count matching records before cursor and limit."
+            "description": "When true, include totalCount: the exact number of visible records matching all filters, before cursor and limit, also on an empty page. Omit or set to false to skip counting."
           },
           "sortDirection": {
             "type": "string",
@@ -32,7 +38,7 @@
             "description": "Maximum responses returned."
           },
           "cursor": {
-            "type": "string",
+            "type": "string", "maxLength": 8192,
             "description": "Opaque cursor from the previous page."
           }
         }

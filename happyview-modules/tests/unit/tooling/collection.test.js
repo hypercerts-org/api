@@ -60,8 +60,9 @@ params = {
 db = {
   backend = function() return 'postgres' end,
   raw = function(sql, values)
+    local collection_name = sql:match("collection = '([^']+)'")
     calls[#calls + 1] = { sql = sql, values = values }
-    if values[1] ~= '${COLLECTION}' then return {} end
+    if collection_name ~= '${COLLECTION}' then return {} end
     assert(sql:find("collection.record::jsonb->'createdAt'", 1, true))
     assert(sql:find('COALESCE(collection.indexed_at::timestamptz, collection.created_at::timestamptz)', 1, true))
 
@@ -96,7 +97,7 @@ test("listCollections binds reverse-item and conjunctive-tag filter values and r
   assert.equal(result.status, 0, `${result.stderr}${result.stdout}`);
 });
 
-test("listCollections hydrates distinct location versions when a page repeats an earlier reference", () => {
+test("listCollections hydrates locations by URI while preserving each reference's pinned CID", () => {
   const locationCollection = "app.certified.location";
   const collectionRows = [
     {
@@ -125,6 +126,7 @@ test("listCollections hydrates distinct location versions when a page repeats an
     },
   ];
   const locationA = { uri: `at://${did}/${locationCollection}/location-a`, cid: "location-cid-a" };
+  const locationAStale = { uri: locationA.uri, cid: "location-cid-a-stale" };
   const locationB = { uri: `at://${did}/${locationCollection}/location-b`, cid: "location-cid-b" };
   const records = {
     "first-record": {
@@ -143,7 +145,7 @@ test("listCollections hydrates distinct location versions when a page repeats an
       $type: COLLECTION,
       title: "Third",
       createdAt: "2025-01-03T00:00:00Z",
-      location: locationA,
+      location: locationAStale,
     },
     "location-a-record": {
       $type: locationCollection,
@@ -188,13 +190,16 @@ params = {}
 db = {
   backend = function() return 'postgres' end,
   raw = function(sql, values)
-    if values[1] == '${COLLECTION}' then return ROWS end
-    if values[1] == 'app.certified.actor.profile' or values[1] == 'app.certified.actor.organization' then return {} end
-    if values[1] == '${locationCollection}' then
+    local collection_name = sql:match("collection = '([^']+)'")
+    if collection_name == '${COLLECTION}' then return ROWS end
+    if collection_name == 'app.certified.actor.profile' or collection_name == 'app.certified.actor.organization' then return {} end
+    if collection_name == '${locationCollection}' then
+      assert(sql:find('uri IN (', 1, true) and not sql:find('AND cid = ', 1, true))
+      assert(#values == 2, 'duplicate location URIs across references must be deduplicated')
       local matched = {}
       for _, row in ipairs(LOCATIONS) do
-        for index = 2, #values, 2 do
-          if row.uri == values[index] and row.cid == values[index + 1] then
+        for index = 1, #values do
+          if row.uri == values[index] then
             matched[#matched + 1] = row
             break
           end
@@ -209,14 +214,16 @@ dofile('lua/endpoints/listCollections.lua')
 local result = handle()
 assert(#result.collections == 3)
 assert(result.collections[1].location.record.record.name == 'Location A')
+assert(result.collections[1].location.cid == 'location-cid-a' and result.collections[1].location.record.cid == 'location-cid-a')
 assert(result.collections[2].location.record.record.name == 'Location B')
 assert(result.collections[3].location.record.record.name == 'Location A')
+assert(result.collections[3].location.cid == 'location-cid-a-stale' and result.collections[3].location.record.cid == 'location-cid-a')
 `;
   const result = spawnSync("lua5.4", ["-e", source], { cwd: root, encoding: "utf8" });
   assert.equal(result.status, 0, `${result.stderr}${result.stdout}`);
 });
 
-test("getCollection emits JSON null for missing indexedAt on the collection and exact projections", () => {
+test("getCollection emits JSON null for missing indexedAt on the collection and related projections", () => {
   const locationCollection = "app.certified.location";
   const locationUri = `at://${did}/${locationCollection}/nullable-location`;
   const tagUri = `at://${did}/org.hypercerts.vocab.tag/nullable-tag`;
@@ -288,7 +295,8 @@ params = { uri = ${JSON.stringify(collectionUri)} }
 db = {
   backend = function() return 'postgres' end,
   raw = function(sql, values)
-    local target = values[1]
+    local collection_name = sql:match("collection = '([^']+)'")
+    local target = collection_name
     if target == '${COLLECTION}' then return { ROWS[1] } end
     if target == '${locationCollection}' then return { ROWS[2] } end
     if target == 'org.hypercerts.vocab.tag' then return { ROWS[3] } end
@@ -300,8 +308,8 @@ dofile('lua/endpoints/getCollection.lua')
 local view = handle().collection
 assert(view.indexedAt == NULL, 'collection indexedAt must serialize SQL NULL explicitly')
 assert(view.author.profile.indexedAt == NULL, 'collection author indexedAt must serialize SQL NULL explicitly')
-assert(view.location.record.indexedAt == NULL, 'exact location indexedAt must serialize SQL NULL explicitly')
-assert(view.tags[1].record.indexedAt == NULL, 'exact tag indexedAt must serialize SQL NULL explicitly')
+assert(view.location.record.indexedAt == NULL, 'location indexedAt must serialize SQL NULL explicitly')
+assert(view.tags[1].record.indexedAt == NULL, 'tag indexedAt must serialize SQL NULL explicitly')
 `;
   const result = spawnSync("lua5.4", ["-e", source], { cwd: root, encoding: "utf8" });
   assert.equal(result.status, 0, `${result.stderr}${result.stdout}`);
@@ -342,9 +350,10 @@ params = { uri = collectionUri }
 db = {
   backend = function() return 'postgres' end,
   raw = function(sql, values)
+    local collection_name = sql:match("collection = '([^']+)'")
     calls[#calls + 1] = { sql = sql, values = values }
-    if values[1] == '${COLLECTION}' then
-      assert(values[2] == collectionUri, 'getCollection must bind the exact requested URI')
+    if collection_name == '${COLLECTION}' then
+      assert(values[1] == collectionUri, 'getCollection must bind the exact requested URI')
       assert(not sql:find(collectionUri, 1, true), 'the exact URI must not be interpolated into SQL')
       return { row }
     end
@@ -391,7 +400,8 @@ params = ${endpoint === "getCollection" ? `{ uri = ${JSON.stringify(collectionUr
 db = {
   backend = function() return 'postgres' end,
   raw = function(sql, values)
-    if values[1] == '${COLLECTION}' then return { row } end
+    local collection_name = sql:match("collection = '([^']+)'")
+    if collection_name == '${COLLECTION}' then return { row } end
     return {}
   end,
 }
@@ -430,7 +440,8 @@ params = { uri = ${JSON.stringify(collectionUri)} }
 db = {
   backend = function() return 'postgres' end,
   raw = function(sql, values)
-    if values[1] == '${COLLECTION}' then
+    local collection_name = sql:match("collection = '([^']+)'")
+    if collection_name == '${COLLECTION}' then
       return { { uri = ${JSON.stringify(collectionUri)}, did = ${JSON.stringify(did)}, cid = 'collection-cid', record = 'collection-record' } }
     end
     return {}
@@ -474,7 +485,8 @@ json = {
 toarray = function(values) return values end
 params = { limit = '1', ${endpoint === "searchCollections" ? "search = 'Collection'," : ""} }
 db = { backend = function() return 'postgres' end, raw = function(sql, values)
-  if values[1] == '${COLLECTION}' then return { row, row } end
+  local collection_name = sql:match("collection = '([^']+)'")
+  if collection_name == '${COLLECTION}' then return { row, row } end
   return {}
 end }
 dofile('lua/endpoints/${endpoint}.lua')
@@ -525,8 +537,9 @@ params = { search = ${JSON.stringify(searchInput)}, authors = { '${did}' } }
 db = {
   backend = function() return 'postgres' end,
   raw = function(sql, values)
+    local collection_name = sql:match("collection = '([^']+)'")
     calls[#calls + 1] = { sql = sql, values = values }
-    if values[1] == '${COLLECTION}' then
+    if collection_name == '${COLLECTION}' then
       local hasSearch, hasAuthor = false, false
       for index, value in ipairs(values) do
         if value == ${JSON.stringify(pattern)} then
@@ -629,8 +642,9 @@ params = { authors = { ${JSON.stringify(scenario.did)} }, hasOrganizationRecord 
 db = {
   backend = function() return 'postgres' end,
   raw = function(sql, values)
+    local collection_name = sql:match("collection = '([^']+)'")
     calls[#calls + 1] = { sql = sql, values = values }
-    if values[1] == '${COLLECTION}' then
+    if collection_name == '${COLLECTION}' then
       local query = calls[1].sql
       assert(query:find("${scenario.predicate} (SELECT 1 FROM " .. visible_records("organization"), 1, true))
       assert(query:find("organization.collection = 'app.certified.actor.organization'", 1, true))
@@ -638,7 +652,7 @@ db = {
       assert(not query:find("app.certified.actor.profile", 1, true), 'the filter must not depend on profiles')
       return { row }
     end
-    if values[1] == 'app.certified.actor.organization' then return organizationRows end
+    if collection_name == 'app.certified.actor.organization' then return organizationRows end
     return {}
   end,
 }
@@ -793,13 +807,14 @@ test("collection Lexicons and module manifest close all four endpoint contracts"
   );
   assert.deepEqual(
     Object.keys(search.defs.main.parameters.properties).sort(),
-    [...expectedFilters, "search"].sort(),
+    [...expectedFilters, "includeTotal", "search", "sortBy"].sort(),
   );
   assert.equal(list.defs.main.parameters.properties.includeTotal.type, "boolean");
   assert.equal(list.defs.main.parameters.properties.includeTotal.default, false);
   assert.equal(list.defs.output.properties.totalCount.type, "integer");
   assert.equal(list.defs.output.properties.totalCount.minimum, 0);
-  assert.equal(Object.hasOwn(search.defs.output.properties, "totalCount"), false);
+  assert.equal(search.defs.main.parameters.properties.includeTotal.default, false);
+  assert.equal(search.defs.output.properties.totalCount.minimum, 0);
   assert.deepEqual(search.defs.main.parameters.required, ["search"]);
   for (const query of [list, search]) {
     const properties = query.defs.main.parameters.properties;
@@ -850,7 +865,8 @@ params = { collection = ${JSON.stringify(collectionUri)}, limit = '1' }
 db = {
   backend = function() return 'postgres' end,
   raw = function(sql, values)
-    if values[1] == '${COLLECTION}' and values[2] == ${JSON.stringify(collectionUri)} then
+    local collection_name = sql:match("collection = '([^']+)'")
+    if collection_name == '${COLLECTION}' and values[1] == ${JSON.stringify(collectionUri)} then
       return { { uri = ${JSON.stringify(collectionUri)}, record = 'collection-record' } }
     end
     return {}
@@ -870,17 +886,18 @@ assert(second_page.items[1].record == NULL and second_page.cursor == nil)
   assert.equal(result.status, 0, `${result.stderr}${result.stdout}`);
 });
 
-test("listCollectionItems preserves source order and weights and resolves only exact supported versions", () => {
+test("listCollectionItems preserves source order and weights and resolves supported items by URI while keeping pinned CIDs", () => {
   const itemCollectionUri = `at://${did}/${COLLECTION}/parent`;
   const featureDid = "did:plc:eeeeeeeeeeeeeeeeeeeeeeee";
   const activityUri = `at://${featureDid}/org.hypercerts.claim.activity/activity-one`;
+  const missingActivityUri = `at://${featureDid}/org.hypercerts.claim.activity/activity-missing`;
   const legacyContributorUri = `at://${did}/org.hypercerts.claim.contributorInformation/legacy`;
   const featureUri = `at://${featureDid}/org.hypercerts.entity.feature/feature-one`;
   const nestedUri = `at://${did}/${COLLECTION}/nested`;
   const activityCid = "bafyreiaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
   const featureCid = "bafyreibbccccccccccccccccccccccccccccccccccccccccccccccccc";
   const nestedCid = "bafyreicddddddddddddddddddddddddddddddddddddddddddddddddd";
-  const unavailableCid = "bafyreieeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
+  const staleCid = "bafyreieeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
   const parentRecord = {
     $type: COLLECTION,
     title: "Parent collection",
@@ -889,7 +906,8 @@ test("listCollectionItems preserves source order and weights and resolves only e
       { itemIdentifier: { uri: activityUri, cid: activityCid }, itemWeight: "0.5" },
       { itemIdentifier: { uri: nestedUri, cid: nestedCid } },
       { itemIdentifier: { uri: featureUri, cid: featureCid }, itemWeight: "1.25" },
-      { itemIdentifier: { uri: activityUri, cid: unavailableCid }, itemWeight: "2" },
+      { itemIdentifier: { uri: activityUri, cid: staleCid }, itemWeight: "2" },
+      { itemIdentifier: { uri: missingActivityUri, cid: staleCid }, itemWeight: "3" },
     ],
   };
   const records = {
@@ -977,22 +995,24 @@ params = { collection = ${JSON.stringify(itemCollectionUri)} }
 db = {
   backend = function() return 'postgres' end,
   raw = function(sql, values)
-    local targetCollection = values[1]
-    if targetCollection == '${COLLECTION}' and values[2] == ${JSON.stringify(itemCollectionUri)} then
+    local collection_name = sql:match("collection = '([^']+)'")
+    local targetCollection = collection_name
+    if targetCollection == '${COLLECTION}' and sql:find('uri = $1', 1, true) and values[1] == ${JSON.stringify(itemCollectionUri)} then
       return { ROWS[1] }
     end
     if targetCollection == 'app.certified.actor.profile' then
       for _, row in ipairs(ROWS) do
-        if row.collection == targetCollection and row.did == values[2] then return { row } end
+        if row.collection == targetCollection and row.did == values[1] then return { row } end
       end
       return {}
     end
     if targetCollection == 'org.hypercerts.claim.activity' or targetCollection == 'org.hypercerts.entity.feature' or targetCollection == '${COLLECTION}' then
+      assert(sql:find('uri IN (', 1, true) and not sql:find('AND cid = ', 1, true))
       local matches = {}
       for _, row in ipairs(ROWS) do
         if row.collection == targetCollection then
-          for index = 2, #values, 2 do
-            if row.uri == values[index] and row.cid == values[index + 1] then
+          for index = 1, #values do
+            if row.uri == values[index] then
               matches[#matches + 1] = row
               break
             end
@@ -1006,7 +1026,7 @@ db = {
 }
 dofile('lua/endpoints/listCollectionItems.lua')
 local result = handle()
-assert(#result.items == 4)
+assert(#result.items == 5)
 assert(result.items[1].itemIdentifier.uri == ${JSON.stringify(activityUri)} and result.items[1].itemWeight == '0.5')
 assert(result.items[1].record.uri == ${JSON.stringify(activityUri)})
 assert(result.items[1].record['$type'] == 'org.hypercerts.claim.getActivity#activityView')
@@ -1020,9 +1040,12 @@ assert(result.items[2].record.title == 'Nested summary' and result.items[2].reco
 assert(result.items[3].itemWeight == '1.25')
 assert(result.items[3].record['$type'] == 'org.hypercerts.collection.listCollectionItems#featureView')
 assert(result.items[3].record.record.title == 'Resolved feature')
-assert(result.items[3].record.indexedAt == NULL, 'exact feature indexedAt must serialize SQL NULL explicitly')
+assert(result.items[3].record.indexedAt == NULL, 'feature indexedAt must serialize SQL NULL explicitly')
 assert(result.items[3].record.author.profile.indexedAt == NULL, 'feature author indexedAt must serialize SQL NULL explicitly')
-assert(result.items[4].itemIdentifier.cid == '${unavailableCid}' and result.items[4].record == NULL)
+assert(result.items[4].itemIdentifier.cid == '${staleCid}' and result.items[4].record.cid == '${activityCid}',
+  'stale-CID item must resolve the current record by URI while retaining itemIdentifier.cid')
+assert(result.items[5].itemIdentifier.uri == ${JSON.stringify(missingActivityUri)} and result.items[5].record == NULL,
+  'unindexed item URI must resolve to NULL')
 `;
   const result = spawnSync("lua5.4", ["-e", source], { cwd: root, encoding: "utf8" });
   assert.equal(result.status, 0, `${result.stderr}${result.stdout}`);

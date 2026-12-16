@@ -80,12 +80,12 @@ db = { calls = {}, listRows = {}, exactRows = {}, sidecars = {}, failCollection 
 function db.backend() return "postgres" end
 function db.raw(sql, values)
   db.calls[#db.calls + 1] = { sql = sql, values = values }
-  local collection = values[1]
-  if db.failCollection == collection then error("test database unavailable", 0) end
-  if sql:find("WHERE collection = %$1 AND uri = %$2", 1) then
+  local collection = sql:match("WHERE collection = '([^']+)'")
+  if collection and db.failCollection == collection then error("test database unavailable", 0) end
+  if sql:find("WHERE collection = '" .. MEASUREMENT .. "' AND uri = $1", 1, true) then
     return db.exactRows
   end
-  if sql:find("WHERE collection = %$1 AND rkey = 'self'", 1) then
+  if sql:find("' AND rkey = 'self'", 1, true) then
     return db.sidecars[collection] or {}
   end
   if sql:find(" AS measurement CROSS JOIN", 1) then
@@ -205,8 +205,8 @@ assert(#exact.record.subjects == 2 and exact.record.subjects[2].cid == "bafy-ano
 assert(exact.author.did == DID_A and exact.author.profile.record.displayName == "Measurement publisher")
 assert(exact.author.profile.indexedAt == profile_row.indexed_at, "populated profile timestamps must remain unchanged")
 assert(exact.author.organization == NULL, "missing organization sidecar must be nullable")
-assert(db.calls[1].values[1] == MEASUREMENT and db.calls[1].values[2] == GET_URI)
-assert(db.calls[1].sql:find("uri = %$2", 1) ~= nil, "lookup must compare the exact supplied URI")
+assert(db.calls[1].values[1] == GET_URI)
+assert(db.calls[1].sql:find("uri = %$1", 1) ~= nil, "lookup must compare the exact supplied URI")
 
 reset_db()
 db.exactRows = { row_a }
@@ -245,7 +245,7 @@ for _, broad_did in ipairs({ "did:plc:publisher%ZZ", "did:plc:publisher%A" }) do
   db.exactRows = {}
   local broad_uri = "at://" .. broad_did .. "/org.hypercerts.context.measurement/3jzfcijpj2z2a"
   expect_error(function() call_get({ uri = broad_uri }) end, "RecordNotFound:")
-  assert(#db.calls == 1 and db.calls[1].values[2] == broad_uri, "broad DID syntax must reach exact lookup unchanged")
+  assert(#db.calls == 1 and db.calls[1].values[1] == broad_uri, "broad DID syntax must reach exact lookup unchanged")
 end
 reset_db()
 expect_error(function()
@@ -289,7 +289,7 @@ for _, broad_did in ipairs({ "did:plc:publisher%ZZ", "did:plc:publisher%A" }) do
     assert(#call_list(filters).measurements == 0)
     local query = db.calls[1]
     assert(query ~= nil, "broad DID list filters must reach SQL")
-    assert(query.values[2] == (filters.authors and broad_did or filters.subjects[1]),
+    assert(query.values[1] == (filters.authors and broad_did or filters.subjects[1]),
       "broad DID filter values must reach SQL unchanged")
   end
 end
@@ -299,7 +299,7 @@ reset_db()
 db.listRows = { row_a }
 local escaped_author = "did:plc:publisher%20one"
 assert(#call_list({ authors = { escaped_author } }).measurements == 1)
-assert(db.calls[1].values[2] == escaped_author, "valid DID escapes must remain a bound author value")
+assert(db.calls[1].values[1] == escaped_author, "valid DID escapes must remain a bound author value")
 
 -- Measurement subject URIs still require a syntactically valid collection NSID.
 reset_db()
@@ -312,8 +312,8 @@ local global = call_list({})
 assert(#global.measurements == 2, "unfiltered results include every measurement, including subjectless records")
 assert(global.measurements[2].record.subjects == nil, "subjectless record must remain in the global result")
 local global_query = db.calls[1]
-assert(global_query.values[1] == MEASUREMENT and global_query.values[#global_query.values] == 26)
-assert(not global_query.sql:find("jsonb_array_elements", 1, true), "no subject filter should not exclude subjectless rows")
+assert(global_query.sql:find("measurement.collection = '" .. MEASUREMENT .. "'", 1, true) and global_query.values[#global_query.values] == 26)
+assert(not global_query.sql:find("'subjects'", 1, true), "no subject filter should not exclude subjectless rows")
 assert(global_query.sql:find("ORDER BY sorted.sort_at DESC, measurement.uri DESC", 1, true))
 
 -- Legacy records sort by a valid createdAt, then indexed_at, then the stored row creation time.
@@ -335,8 +335,8 @@ db.listRows = { row_malformed_date }
 local fallback_ascending_next = call_list({ sortDirection = "asc", limit = "1", cursor = fallback_ascending.cursor })
 assert(fallback_ascending_next.measurements[1].record.createdAt == "not-a-timestamp", "malformed source date must not be rewritten")
 assert(fallback_ascending_next.measurements[1].indexedAt == NULL, "listMeasurements must include JSON null for SQL NULL indexed_at")
-assert(db.calls[1].sql:find("(sorted.sort_at, measurement.uri) > (($2)::timestamptz, $3)", 1, true))
-assert(db.calls[1].values[2] == row_missing_date.sort_timestamp and db.calls[1].values[3] == row_missing_date.uri)
+assert(db.calls[1].sql:find("(sorted.sort_at, measurement.uri) > (($1)::timestamptz, $2)", 1, true))
+assert(db.calls[1].values[1] == row_missing_date.sort_timestamp and db.calls[1].values[2] == row_missing_date.uri)
 
 reset_db()
 db.listRows = { row_malformed_date, row_missing_date }
@@ -347,8 +347,8 @@ reset_db()
 db.listRows = { row_missing_date }
 call_list({ sortDirection = "desc", limit = "1", cursor = fallback_descending.cursor })
 assert(db.calls[1].sql:find("ORDER BY sorted.sort_at DESC, measurement.uri DESC", 1, true))
-assert(db.calls[1].sql:find("(sorted.sort_at, measurement.uri) < (($2)::timestamptz, $3)", 1, true))
-assert(db.calls[1].values[2] == row_malformed_date.sort_timestamp and db.calls[1].values[3] == row_malformed_date.uri)
+assert(db.calls[1].sql:find("(sorted.sort_at, measurement.uri) < (($1)::timestamptz, $2)", 1, true))
+assert(db.calls[1].values[1] == row_malformed_date.sort_timestamp and db.calls[1].values[2] == row_malformed_date.uri)
 
 -- Filters use repository DID and any subject URI, with OR within arrays and AND between them.
 reset_db()
@@ -362,14 +362,15 @@ local filtered = call_list({
 assert(#filtered.measurements == 2)
 local filter_query = db.calls[1]
 local sql, values = filter_query.sql, filter_query.values
-assert(sql:find("measurement.did IN ($2, $3)", 1, true), "author filter must match repository owners and deduplicate OR values")
-assert(sql:find("jsonb_array_elements", 1, true), "subject filter must inspect every subjects[] entry")
-assert(sql:find("subject.value->>'uri' IN ($4, $5)", 1, true), "subject values must use OR and compare URI only")
+assert(sql:find("measurement.did IN ($1, $2)", 1, true), "author filter must match repository owners and deduplicate OR values")
+local subjects_match = "measurement.record::jsonb->'subjects' @> ANY (ARRAY(SELECT jsonb_build_array(jsonb_build_object('uri', wanted.value)) " ..
+  "FROM unnest(ARRAY[$3::text, $4::text]) AS wanted(value)))"
+assert(sql:find(subjects_match, 1, true), "subject values must match any subjects[] entry, use OR and compare URI only")
 assert(not sql:find("measurers", 1, true), "authors must not match named measurers")
 assert(not sql:find("->>'cid'", 1, true), "subject matching must not compare CID")
-assert(sql:find("measurement.did IN ($2, $3)", 1, true) < sql:find("jsonb_array_elements", 1, true), "distinct filters must both constrain one query")
-assert(values[1] == MEASUREMENT and values[2] == DID_A and values[3] == DID_B)
-assert(values[4] == SUBJECT_A and values[5] == SUBJECT_B and values[6] == 3)
+assert(sql:find("measurement.did IN ($1, $2)", 1, true) < sql:find(subjects_match, 1, true), "distinct filters must both constrain one query")
+assert(sql:find("measurement.collection = '" .. MEASUREMENT .. "'", 1, true) and values[1] == DID_A and values[2] == DID_B)
+assert(values[3] == SUBJECT_A and values[4] == SUBJECT_B and values[5] == 3)
 assert(sql:find("ORDER BY sorted.sort_at ASC, measurement.uri ASC", 1, true))
 assert(type(filtered.cursor) == "string" and #filtered.cursor > 0, "overfetch must return an opaque next-page cursor")
 
@@ -395,8 +396,8 @@ local continued = call_list({
 })
 assert(#continued.measurements == 1 and continued.cursor == nil)
 local continuation_query = db.calls[1]
-assert(continuation_query.sql:find("(sorted.sort_at, measurement.uri) > (($6)::timestamptz, $7)", 1, true))
-assert(continuation_query.values[6] == row_b.sort_timestamp and continuation_query.values[7] == row_b.uri)
+assert(continuation_query.sql:find("(sorted.sort_at, measurement.uri) > (($5)::timestamptz, $6)", 1, true))
+assert(continuation_query.values[5] == row_b.sort_timestamp and continuation_query.values[6] == row_b.uri)
 
 -- Repeated-value and scalar validation protects bounds and avoids issuing malformed database queries.
 reset_db()
@@ -422,7 +423,7 @@ local broad_cursor = broad_cursor_json:gsub(".", function(char) return string.fo
 reset_db()
 db.listRows = {}
 call_list({ sortDirection = "asc", cursor = broad_cursor })
-assert(#db.calls == 1 and db.calls[1].values[3] == broad_cursor_uri,
+assert(#db.calls == 1 and db.calls[1].values[2] == broad_cursor_uri,
   "cursor URI with a broad DID must reach the list query unchanged")
 
 reset_db()

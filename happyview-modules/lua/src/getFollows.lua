@@ -5,7 +5,7 @@ local function get_follows()
   local subjects, unique_subjects = follow_batch_targets(
     actor, "subjects", params.subjects, valid_did, "valid DIDs", "app.certified.graph.getFollows")
 
-  local values, requested = { FOLLOW, actor }, {}
+  local values, requested = { actor }, {}
   for _, subject in ipairs(unique_subjects) do
     values[#values + 1] = subject
     requested[#requested + 1] = "($" .. #values .. "::text)"
@@ -15,7 +15,7 @@ local function get_follows()
     "WITH requested(target) AS (VALUES " .. table.concat(requested, ", ") .. ") "
       .. "SELECT DISTINCT ON (requested.target) requested.target AS target, uri, did, cid, "
       .. "indexed_at::text AS indexed_at, record::text AS record FROM requested "
-      .. "JOIN " .. visible_records() .. " ON collection = $1 AND did = $2 AND record::jsonb->>'subject' = requested.target AND " .. account_follow_filter_sql() .. " "
+      .. "JOIN " .. visible_records() .. " ON collection = " .. collection_literal(FOLLOW) .. " AND did = $1 AND record::jsonb->>'subject' = requested.target AND " .. account_follow_filter_sql() .. " "
       .. "CROSS JOIN LATERAL (SELECT " .. created_at_sort() .. " AS sort_at) sorted "
       .. "ORDER BY requested.target, sorted.sort_at ASC, uri ASC",
     values)

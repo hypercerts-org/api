@@ -17,6 +17,7 @@
       "sourcePath": "../../lua/src/getWorkscopeTag.lua",
       "sharedSourcePaths": [
         "../../lua/shared/recordVisibility.lua",
+        "../../lua/shared/collectionLiteral.lua",
         "../../lua/shared/didValidation.lua",
         "../../lua/shared/query.lua",
         "../../lua/shared/recordIdentifier.lua",
@@ -47,10 +48,13 @@
       "sourcePath": "../../lua/src/listWorkscopeTags.lua",
       "sharedSourcePaths": [
         "../../lua/shared/recordVisibility.lua",
+        "../../lua/shared/parsedRecords.lua",
+        "../../lua/shared/collectionLiteral.lua",
         "../../lua/shared/didValidation.lua",
         "../../lua/shared/query.lua",
         "../../lua/shared/queryArray.lua",
         "../../lua/shared/recordIdentifier.lua",
+        "../../lua/shared/recordUriFilter.lua",
         "../../lua/shared/datetimeValidation.lua",
         "../../lua/shared/listValidation.lua",
         "../../lua/shared/listCursor.lua",
@@ -59,7 +63,9 @@
         "../../lua/shared/actorView.lua",
         "../../lua/shared/workscopeTag.lua",
         "../../lua/shared/listWhere.lua",
+        "../../lua/shared/queryFlag.lua",
         "../../lua/shared/includeTotal.lua",
+        "../../lua/shared/rankedKeyset.lua",
         "../../lua/shared/recordListPage.lua",
         "../../lua/shared/workscopeTagList.lua"
       ],
