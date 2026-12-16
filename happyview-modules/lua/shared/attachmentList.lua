@@ -6,28 +6,14 @@ local function attachment_filter_values(params, key, validate, description)
   end)
 end
 
-local function attachment_subject_filter(where, values, subjects)
-  if not subjects then return end
-  if #subjects == 0 then
-    where[#where + 1] = "FALSE"
-    return
-  end
-  local placeholders = {}
-  for _, subject in ipairs(subjects) do
-    values[#values + 1] = subject
-    placeholders[#placeholders + 1] = "$" .. #values
-  end
-  where[#where + 1] = "EXISTS (SELECT 1 FROM jsonb_array_elements(" ..
-    "CASE WHEN jsonb_typeof(attachment.record::jsonb->'subjects') = 'array' " ..
-    "THEN attachment.record::jsonb->'subjects' ELSE '[]'::jsonb END) AS subject(value) " ..
-    "WHERE subject.value->>'uri' IN (" .. table.concat(placeholders, ", ") .. "))"
-end
-
 local function query_attachments(filters, limit, cursor, direction)
   local where, values = { "attachment.collection = " .. collection_literal(ATTACHMENT_COLLECTION) }, {}
   if filters.authors then add_in(where, values, "attachment.did", filters.authors) end
   if filters.uris then add_in(where, values, "attachment.uri", filters.uris) end
-  attachment_subject_filter(where, values, filters.subjects)
+  if filters.subjects then
+    -- hc_attachment_subjects indexes this array expression; keep it identical.
+    add_array_contains_any(where, values, "attachment.record::jsonb->'subjects'", { "uri" }, filters.subjects)
+  end
   if filters.content_types then
     add_in(where, values, "attachment.record::jsonb->>'contentType'", filters.content_types)
   end

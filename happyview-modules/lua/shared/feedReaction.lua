@@ -20,24 +20,18 @@ local function feed_reaction_query(reaction, sql, values)
   return result
 end
 
-local function feed_reaction_query_page(reaction, mode, identity, limit, cursor, direction)
+local function feed_reaction_query_page(reaction, mode, identity, limit, cursor, direction, include_total)
   local filters, values = { "collection = " .. collection_literal(reaction.collection) }, { identity }
   if mode == "subject" then
     -- Subject identity is the AT-URI only; a newer CID must not split one reaction relationship.
+    -- hc_like_subject_uri and hc_repost_subject_uri index this expression per collection.
     filters[#filters + 1] = "record::jsonb->'subject'->>'uri' = $1"
   else
     filters[#filters + 1] = "did = $1"
   end
 
-  local cursor_filter = ""
-  if cursor then
-    values[#values + 1] = cursor.t
-    local timestamp = "$" .. #values .. "::timestamptz"
-    values[#values + 1] = cursor.u
-    local uri = "$" .. #values
-    local operator = direction == "asc" and ">" or "<"
-    cursor_filter = " WHERE (sort_at, uri) " .. operator .. " (" .. timestamp .. ", " .. uri .. ")"
-  end
+  local after = keyset_after_sql(values, cursor, direction)
+  local cursor_filter = after and " WHERE " .. after or ""
 
   values[#values + 1] = limit + 1
   local ordering = direction == "asc" and "ASC" or "DESC"
@@ -48,7 +42,7 @@ local function feed_reaction_query_page(reaction, mode, identity, limit, cursor,
 
   local page = "page AS (SELECT uri, did, cid, indexed_at, record, sort_at FROM representatives" .. cursor_filter .. " ORDER BY sort_at " .. ordering .. ", uri " .. ordering .. " LIMIT $" .. #values .. ") "
   local select_page = "SELECT page.uri, page.did, page.cid, page.indexed_at, page.record, to_char(page.sort_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS sort_timestamp "
-  if mode == "subject" then
+  if include_total then
     sql = sql .. "total AS (SELECT COUNT(*) AS total_count FROM representatives), " .. page ..
       select_page .. ", total.total_count FROM total LEFT JOIN page ON TRUE ORDER BY page.sort_at " .. ordering .. ", page.uri " .. ordering
   else
@@ -77,9 +71,8 @@ end
 
 local function feed_reaction_list(reaction_name, mode)
   local reaction = FEED_REACTIONS[reaction_name]
-  local allowed = mode == "subject"
-    and { subject = true, sortDirection = true, limit = true, cursor = true }
-    or { actor = true, sortDirection = true, limit = true, cursor = true }
+  local allowed = { sortDirection = true, limit = true, cursor = true, includeTotal = true }
+  allowed[mode == "subject" and "subject" or "actor"] = true
   keys_only(params, allowed)
 
   local identity = scalar(params, mode == "subject" and "subject" or "actor")
@@ -94,16 +87,15 @@ local function feed_reaction_list(reaction_name, mode)
   local limit = parse_list_limit(params)
   local direction = parse_sort_direction(params)
   local cursor = decode_record_cursor(scalar(params, "cursor"), direction, reaction.collection)
-  local sql, values = feed_reaction_query_page(reaction, mode, identity, limit, cursor, direction)
+  -- Subject lists always count their actors; actor lists count only on request.
+  local include_total = parse_include_total(params) or mode == "subject"
+  local sql, values = feed_reaction_query_page(reaction, mode, identity, limit, cursor, direction, include_total)
   local rows = feed_reaction_query(reaction, sql, values)
 
   local total_count
-  if mode == "subject" then
-    total_count = rows[1] and tonumber(rows[1].total_count)
-    if not total_count or total_count < 0 or total_count % 1 ~= 0 then
-      error(reaction.failure .. ": distinct actor count unavailable", 0)
-    end
-    if rows[1].uri == nil then rows = {} end
+  if include_total then
+    rows, total_count = counted_page_rows(rows, reaction.failure .. ": distinct " ..
+      (mode == "subject" and "actor" or "subject") .. " count unavailable")
   end
 
   local more = #rows > limit
@@ -112,16 +104,14 @@ local function feed_reaction_list(reaction_name, mode)
   if not ok then error(reaction.failure .. ": reaction view construction failed", 0) end
 
   local next_cursor
-  if more then
-    local last = rows[#rows]
-    if not last or type(last.sort_timestamp) ~= "string" or type(last.uri) ~= "string" then
-      error(reaction.failure .. ": next-page cursor fields unavailable", 0)
-    end
-    next_cursor = cursor_encode({ v = 1, d = direction, t = last.sort_timestamp, u = last.uri })
-  end
+  if more then next_cursor = next_page_cursor(direction, rows[#rows], reaction.failure) end
 
   local response = { [reaction.output] = toarray(views) }
-  if mode == "subject" then response[reaction.count] = total_count end
+  if mode == "subject" then
+    response[reaction.count] = total_count
+  elseif include_total then
+    response.totalCount = total_count
+  end
   if next_cursor then response.cursor = next_cursor end
   return response
 end

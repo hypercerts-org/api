@@ -194,6 +194,30 @@ local function valid_handle(value)
   return labels >= 2
 end
 
+-- Parses the actor parameter as a DID or a lower-cased handle. getActor,
+-- getProfile and getOrganization share this input and resolve a handle with
+-- actor_mini_doc (actorHandle.lua), which checks it both ways.
+local function actor_identifier()
+  keys_only(params, { actor = true })
+  local actor = scalar(params, "actor")
+  if not actor then invalid("actor must be a DID or handle") end
+  if actor:sub(1, 4) == "did:" then
+    if not valid_did(actor) then invalid("actor must be a valid DID or handle") end
+    return actor, nil
+  end
+  local handle = actor:lower()
+  if not valid_handle(handle) then invalid("actor must be a valid DID or handle") end
+  return nil, handle
+end
+
+local function fail_resolution()
+  error("HandleResolutionFailed: handle could not be resolved", 0)
+end
+
+local function fail_resolver_config()
+  error("HandleResolverConfigError: HYPERCERTS_HANDLE_RESOLVER_URL must be an HTTPS resolver base URL with no credentials, path, query, or fragment; fix or remove this HappyView script variable (unset uses the default resolver)", 0)
+end
+
 local function encode_query_value(value)
   return (value:gsub("([^%w%.%-_~])", function(char)
     return string.format("%%%02X", string.byte(char))
@@ -201,6 +225,7 @@ local function encode_query_value(value)
 end
 
 local function fetch_resolver_json(url)
+  if type(http) ~= "table" or type(http.get) ~= "function" then return nil end
   local ok, response = pcall(http.get, url)
   if not ok or type(response) ~= "table" or type(response.status) ~= "number"
     or response.status < 200 or response.status >= 300 or type(response.body) ~= "string" then
@@ -232,18 +257,24 @@ end
 
 local MINI_DOC_PATH = "/xrpc/blue.microcosm.identity.resolveMiniDoc?identifier="
 
--- One best-effort lookup, for getActor only. HappyView Lua HTTP is serial, so
--- batch endpoints must not call this.
-local function hydrate_actor_handle(actor)
+-- One lookup that checks a handle both ways: the mini doc must name a valid
+-- DID (the input DID, if given) and claim the same handle. A DID can stand
+-- alone if resolution fails; a handle needs a matching mini doc before we can
+-- query the index.
+local function actor_mini_doc(did, handle)
   local base = resolver_base_url()
-  if not base or type(http) ~= "table" or type(http.get) ~= "function" then return end
+  if not base and handle then fail_resolver_config() end
 
-  local resolved = fetch_resolver_json(base .. MINI_DOC_PATH .. encode_query_value(actor.did))
-  if resolved and resolved.did == actor.did and valid_handle(resolved.handle)
+  local resolved = base and fetch_resolver_json(base .. MINI_DOC_PATH .. encode_query_value(did or handle))
+  if resolved and valid_did(resolved.did) and (not did or resolved.did == did) and valid_handle(resolved.handle)
     and not resolved.handle:find("[^A-Za-z0-9.%-]") and resolved.handle:match("%.[A-Za-z][^.]*$") then
-    local handle = resolved.handle:lower()
-    if handle ~= "handle.invalid" then actor.handle = handle end
+    local canonical = resolved.handle:lower()
+    if canonical ~= "handle.invalid" and (not handle or canonical == handle) then
+      return resolved.did, canonical
+    end
   end
+  if handle then fail_resolution() end
+  return did, nil
 end
 
 local function actor_query(sql, values)
@@ -269,11 +300,13 @@ local function lookup_actors(dids, run_query)
 end
 
 function handle()
-  keys_only(params, { actor = true })
-  local did = scalar(params, "actor")
-  if not valid_did(did) then invalid("actor must be a valid DID") end
-
+  local did, handle = actor_identifier()
+  if handle then did, handle = actor_mini_doc(nil, handle) end
   local actor = lookup_actors({ did })[1]
-  hydrate_actor_handle(actor)
+  if handle then
+    actor.handle = handle
+  else
+    actor.did, actor.handle = actor_mini_doc(did, nil)
+  end
   return { actor = actor }
 end

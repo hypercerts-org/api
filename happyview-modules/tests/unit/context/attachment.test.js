@@ -304,8 +304,9 @@ assert(result.attachments[1].record.subjects[1].uri == '${subjectUri}' and resul
 local sql, values = calls[1].sql, calls[1].values
 assert(sql:find('attachment.did IN ($1)', 1, true), sql)
 assert(sql:find('attachment.uri IN ($2)', 1, true), sql)
-assert(sql:find('jsonb_array_elements', 1, true) and sql:find("subject.value->>'uri'", 1, true), sql)
-assert(not sql:find("subject.value->>'cid'", 1, true), sql)
+assert(sql:find("attachment.record::jsonb->'subjects' @> ANY (ARRAY(SELECT jsonb_build_array(jsonb_build_object('uri', wanted.value)) " ..
+  "FROM unnest(ARRAY[$3::text, $4::text]) AS wanted(value)))", 1, true), sql)
+assert(not sql:find("'cid'", 1, true), sql)
 assert(sql:find("attachment.record::jsonb->>'contentType' IN", 1, true), sql)
 assert(sql:find(' ORDER BY sorted.sort_at ASC, attachment.uri ASC', 1, true), sql)
 assert(sql:find("attachment.collection = '${ATTACHMENT}'", 1, true), sql)

@@ -113,6 +113,37 @@ test("listActivities filters by contributor DID using the current contributor-in
   );
 });
 
+test("listActivities and searchActivities match repeated, several and missing contributor DIDs once, with totals", async () => {
+  const missingDid = "did:plc:activity-contributor-missing";
+  const fixtures = [activityRecord.uri, staleOnlyActivityRecord.uri].toSorted();
+  const list = (params) =>
+    get("org.hypercerts.claim.listActivities", { ...params, includeTotal: true, limit: 100 });
+  const uris = ({ activities }) =>
+    activities.map(({ uri }) => uri).filter((uri) => fixtures.includes(uri));
+
+  const repeated = await list({ contributors: [contributorDid, missingDid, contributorDid] });
+  assert.deepEqual(uris(repeated).toSorted(), fixtures);
+  assert.equal(new Set(repeated.activities.map(({ uri }) => uri)).size, repeated.activities.length);
+  assert.equal(repeated.totalCount, repeated.activities.length);
+
+  const miss = await list({ contributors: [missingDid] });
+  assert.deepEqual(miss.activities, []);
+  assert.equal(miss.totalCount, 0);
+
+  // The publisher matches involvedActors, but no contributor names it.
+  const publisher = await list({ involvedActors: [authorDid, missingDid] });
+  assert.deepEqual(uris(publisher).toSorted(), fixtures);
+  const notContributor = await list({ contributors: [authorDid] });
+  assert.deepEqual(uris(notContributor), []);
+
+  const searched = await get("org.hypercerts.claim.searchActivities", {
+    search: "",
+    contributors: [missingDid, contributorDid],
+    limit: 100,
+  });
+  assert.deepEqual(uris(searched).toSorted(), fixtures);
+});
+
 test("listActivities filters by organization self-record presence independently of profiles", async () => {
   const organizationAuthor = await get("org.hypercerts.claim.listActivities", {
     authors: [organizationOnlyActivityRecord.did],
@@ -220,7 +251,7 @@ function encodeCursor(value) {
   return Buffer.from(JSON.stringify(value), "utf8").toString("hex");
 }
 
-test("listActivities makes totals opt-in and rejects invalid or search totals", async () => {
+test("listActivities makes totals opt-in and rejects invalid totals; searches accept them", async () => {
   const omitted = await requestActivityEndpoint("org.hypercerts.claim.listActivities", {
     authors: [httpActivityAuthorDid],
   });
@@ -241,8 +272,15 @@ test("listActivities makes totals opt-in and rejects invalid or search totals", 
   });
   await assertInvalidRequest("org.hypercerts.claim.searchActivities", {
     search: "river",
+    includeTotal: "sometimes",
+  });
+  const searched = await requestActivityEndpoint("org.hypercerts.claim.searchActivities", {
+    search: "river",
+    authors: [httpActivityAuthorDid],
     includeTotal: true,
   });
+  assert.equal(searched.response.status, 200, JSON.stringify(searched.body));
+  assert.equal(searched.body.totalCount, searched.body.activities.length);
 });
 
 test("getActivity returns the CBOR-addressed fixture and hydrated nullable sidecars over HTTP", async () => {

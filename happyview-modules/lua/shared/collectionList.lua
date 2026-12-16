@@ -19,15 +19,6 @@ local function collection_filter_values(key, kind)
   end)
 end
 
-local function collection_bind_values(values, items)
-  local placeholders = {}
-  for _, item in ipairs(items) do
-    values[#values + 1] = item
-    placeholders[#placeholders + 1] = "$" .. #values
-  end
-  return placeholders
-end
-
 local function collection_list_filters(filters, search)
   local where, values = { "collection.collection = " .. collection_literal(COLLECTION) }, {}
 
@@ -36,25 +27,13 @@ local function collection_list_filters(filters, search)
   if filters.types then add_in(where, values, "collection.record::jsonb->>'type'", filters.types) end
   if filters.uris then add_in(where, values, "collection.uri", filters.uris) end
   if filters.itemUris then
-    if #filters.itemUris == 0 then
-      where[#where + 1] = "FALSE"
-    else
-      local item_marks = collection_bind_values(values, filters.itemUris)
-      where[#where + 1] = "EXISTS (SELECT 1 FROM jsonb_array_elements(" ..
-        "CASE WHEN jsonb_typeof(collection.record::jsonb->'items') = 'array' " ..
-        "THEN collection.record::jsonb->'items' ELSE '[]'::jsonb END) AS item(value) " ..
-        "WHERE item.value->'itemIdentifier'->>'uri' IN (" .. table.concat(item_marks, ", ") .. "))"
-    end
+    -- hc_collection_items indexes this array expression; keep it identical.
+    add_array_contains_any(where, values, "collection.record::jsonb->'items'", { "itemIdentifier", "uri" },
+      filters.itemUris)
   end
   if filters.tagUris then
-    for _, tag_uri in ipairs(filters.tagUris) do
-      values[#values + 1] = tag_uri
-      local tag_parameter = "$" .. #values
-      where[#where + 1] = "EXISTS (SELECT 1 FROM jsonb_array_elements(" ..
-        "CASE WHEN jsonb_typeof(collection.record::jsonb->'tags') = 'array' " ..
-        "THEN collection.record::jsonb->'tags' ELSE '[]'::jsonb END) AS tag(value) " ..
-        "WHERE tag.value->>'uri' = " .. tag_parameter .. ")"
-    end
+    -- hc_collection_tags indexes this array expression; keep it identical.
+    add_array_contains_all(where, values, "collection.record::jsonb->'tags'", { "uri" }, filters.tagUris)
   end
   add_record_text_search(where, values, "collection", search)
   return where, values
@@ -86,12 +65,11 @@ local function collection_list_response(search_enabled)
     sortDirection = true,
     limit = true,
     cursor = true,
+    includeTotal = true,
   }
   if search_enabled then
     allowed.search = true
     allowed.sortBy = true
-  else
-    allowed.includeTotal = true
   end
   keys_only(params, allowed, "unknown query parameter: ")
 
@@ -101,15 +79,8 @@ local function collection_list_response(search_enabled)
   local uris = record_uri_values(params, COLLECTION)
   local item_uris = collection_filter_values("itemUris", "recordUri")
   local tag_uris = collection_filter_values("tagUris", "tagUri")
-  local search
-  if search_enabled then
-    search = scalar(params, "search")
-    if search == nil then invalid("search is required") end
-    search = search:match("^%s*(.-)%s*$")
-    if search == "" then search = nil end
-  end
-  local include_total = false
-  if not search_enabled then include_total = parse_include_total(params) end
+  local search = search_enabled and parse_search_term(params) or nil
+  local include_total = parse_include_total(params)
   local direction = parse_sort_direction(params)
   local limit = parse_list_limit(params)
   local sort_by = search_enabled and parse_search_sort(params) or "createdAt"

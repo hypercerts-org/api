@@ -214,12 +214,16 @@ end
 
 -- Rows: subject, follower_count. Distinct publisher DIDs per entity URI. Account
 -- follows store a bare DID, which is not an `at://` string and has no refs row, so
--- callers keep scanning app.certified.graph.follow for DID subjects.
+-- callers look DID subjects up in app.certified.graph.follow through hc_follow_subject.
+-- A refs row carries its source record's collection, so repeating the literal on the
+-- source changes no result. Without it, a plan for known subject values (a custom plan)
+-- can scan every record for the subject; with it, the plan reads entity follows only,
+-- through hc_entity_follow_subject_uri or the collection index.
 function ref_counts.entity_follower_sql(values, entity_uris)
   local collection = collection_literal(REF_COUNT_ENTITY_FOLLOW)
   return "SELECT ref.target_uri AS subject, COUNT(DISTINCT source.did) AS follower_count " ..
     "FROM happyview_record_refs AS ref JOIN " .. visible_records("source") .. " ON source.uri = ref.source_uri " ..
-    "WHERE ref.collection = " .. collection .. " " ..
+    "WHERE ref.collection = " .. collection .. " AND source.collection = " .. collection .. " " ..
     "AND ref.target_uri IN (" .. ref_counts.in_list(values, entity_uris) .. ") " ..
     "AND source.record::jsonb->'subject'->>'uri' = ref.target_uri " ..
     "GROUP BY ref.target_uri"

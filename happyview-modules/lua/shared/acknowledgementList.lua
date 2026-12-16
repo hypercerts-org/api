@@ -36,6 +36,7 @@ local function acknowledgement_list_query(authors, subjects, limit, cursor, dire
   local uris = record_uri_values(params, ACKNOWLEDGEMENT)
   if uris then add_in(where, values, "acknowledgement.uri", uris) end
   if authors then add_in(where, values, "acknowledgement.did", authors) end
+  -- hc_acknowledgement_subject_uri indexes this expression; keep it identical.
   if subjects then add_in(where, values, "acknowledgement.record::jsonb->'subject'->>'uri'", subjects) end
 
   return query_record_page({

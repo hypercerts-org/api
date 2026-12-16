@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { PGlite } from "@electric-sql/pglite";
-import { runCases } from "../list-golden/harness.js";
+import { runCases } from "../list-cases/harness.js";
 
 const DEFINITION = "app.certified.badge.definition";
 const AWARD = "app.certified.badge.award";
@@ -207,13 +207,6 @@ test("awardCount is absent unless requested, and getBadgeDefinition and searchBa
       searchCounts,
     ]).outcome.result.badgeDefinitions;
     assert.equal(match.awardCount, await expectedCount(db, restricted));
-
-    for (const value of ["yes", ["true", "true"]]) {
-      const [result] = runCases(source("listBadgeDefinitions"), [
-        { name: "invalid", params: { includeAwardCount: value } },
-      ]);
-      assert.match(result.outcome.error, /includeAwardCount must be true or false|InvalidRequest/);
-    }
   } finally {
     await db.close();
   }

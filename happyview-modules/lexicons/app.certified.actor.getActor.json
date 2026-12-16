@@ -4,7 +4,7 @@
   "defs": {
     "main": {
       "type": "query",
-      "description": "Projects one actor's indexed profile, organization and primary location by DID. Makes one best-effort handle lookup against the configured resolver; the handle is omitted when it fails. An empty projection is not proof that an account exists. Authentication is not required.",
+      "description": "Projects one actor's indexed profile, organization and primary location by DID or handle. Uses one resolveMiniDoc lookup on the configured resolver (default Slingshot). Handle input requires successful resolution. For DID input, the handle is omitted if lookup fails. An empty projection is not proof that an account exists. Authentication is not required.",
       "parameters": {
         "type": "params",
         "required": [
@@ -13,8 +13,8 @@
         "properties": {
           "actor": {
             "type": "string",
-            "format": "did",
-            "description": "DID of the actor to look up. Handles are not accepted."
+            "format": "at-identifier",
+            "description": "DID or handle of the actor to look up."
           }
         }
       },
@@ -28,7 +28,15 @@
       "errors": [
         {
           "name": "InvalidRequest",
-          "description": "An actor DID or query parameter is invalid."
+          "description": "The actor is not a valid DID or handle, or an unsupported parameter was supplied."
+        },
+        {
+          "name": "HandleResolverConfigError",
+          "description": "HYPERCERTS_HANDLE_RESOLVER_URL is set but is not a valid HTTPS origin."
+        },
+        {
+          "name": "HandleResolutionFailed",
+          "description": "The resolver did not return a valid DID and matching handle."
         },
         {
           "name": "ActorQueryFailed",
