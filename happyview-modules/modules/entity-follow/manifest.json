@@ -99,6 +99,7 @@
       "sourcePath": "../../lua/src/listEntityFollowers.lua",
       "sharedSourcePaths": [
         "../../lua/shared/recordVisibility.lua",
+        "../../lua/shared/parsedRecords.lua",
         "../../lua/shared/collectionLiteral.lua",
         "../../lua/shared/didValidation.lua",
         "../../lua/shared/query.lua",
@@ -106,6 +107,8 @@
         "../../lua/shared/datetimeValidation.lua",
         "../../lua/shared/listValidation.lua",
         "../../lua/shared/listCursor.lua",
+        "../../lua/shared/queryFlag.lua",
+        "../../lua/shared/includeTotal.lua",
         "../../lua/shared/listQuery.lua",
         "../../lua/shared/recordView.lua",
         "../../lua/shared/entityFollow.lua",
@@ -126,6 +129,7 @@
       "sourcePath": "../../lua/src/listEntityFollowing.lua",
       "sharedSourcePaths": [
         "../../lua/shared/recordVisibility.lua",
+        "../../lua/shared/parsedRecords.lua",
         "../../lua/shared/collectionLiteral.lua",
         "../../lua/shared/didValidation.lua",
         "../../lua/shared/query.lua",

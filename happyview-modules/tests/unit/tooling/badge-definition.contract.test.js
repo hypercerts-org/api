@@ -252,7 +252,7 @@ assert(result.badgeDefinitions[1].author.profile.record.displayName == 'Forest A
 assert(result.badgeDefinitions[1].author.organization == NULL)
 assert(calls[1].sql:find('did IN ($1,$2)', 1, true))
 assert(calls[1].sql:find("record::jsonb->>'badgeType' IN ($3,$4)", 1, true))
-assert(calls[1].sql:find('ORDER BY sorted.sort_at ASC, uri ASC', 1, true))
+assert(calls[1].sql:find('ORDER BY sorted.sort_at ASC, candidate.uri ASC', 1, true))
 assert(calls[1].sql:find("collection = 'app.certified.badge.definition'", 1, true))
 assert(calls[1].values[1] == '${author}' and calls[1].values[2] == '${secondAuthor}')
 assert(calls[1].values[3] == 'certification' and calls[1].values[4] == 'award' and calls[1].values[5] == 2)
@@ -272,7 +272,7 @@ test("listBadgeDefinitions defaults to 25 descending and omits a terminal cursor
     assertions: `
 assert(#result.badgeDefinitions == 0 and result.cursor == nil)
 assert(calls[1].sql:find("collection = 'app.certified.badge.definition'", 1, true) and calls[1].values[1] == 26)
-assert(calls[1].sql:find('ORDER BY sorted.sort_at DESC, uri DESC', 1, true))
+assert(calls[1].sql:find('ORDER BY sorted.sort_at DESC, candidate.uri DESC', 1, true))
 `,
   });
 });
@@ -312,7 +312,7 @@ test("listBadgeDefinitions applies a strict keyset cursor to the createdAt and U
     queryResults: [[next]],
     assertions: `
 assert(#result.badgeDefinitions == 1 and result.badgeDefinitions[1].uri == '${next.uri}')
-assert(calls[1].sql:find('(sorted.sort_at, uri) > (($1)::timestamptz, $2)', 1, true))
+assert(calls[1].sql:find('(sorted.sort_at, candidate.uri) > (($1)::timestamptz, $2)', 1, true))
 assert(calls[1].sql:find("collection = 'app.certified.badge.definition'", 1, true))
 assert(calls[1].values[1] == '2025-02-01T00:00:00.000000Z' and calls[1].values[2] == '${prior}')
 `,

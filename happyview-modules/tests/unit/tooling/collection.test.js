@@ -807,13 +807,14 @@ test("collection Lexicons and module manifest close all four endpoint contracts"
   );
   assert.deepEqual(
     Object.keys(search.defs.main.parameters.properties).sort(),
-    [...expectedFilters, "search", "sortBy"].sort(),
+    [...expectedFilters, "includeTotal", "search", "sortBy"].sort(),
   );
   assert.equal(list.defs.main.parameters.properties.includeTotal.type, "boolean");
   assert.equal(list.defs.main.parameters.properties.includeTotal.default, false);
   assert.equal(list.defs.output.properties.totalCount.type, "integer");
   assert.equal(list.defs.output.properties.totalCount.minimum, 0);
-  assert.equal(Object.hasOwn(search.defs.output.properties, "totalCount"), false);
+  assert.equal(search.defs.main.parameters.properties.includeTotal.default, false);
+  assert.equal(search.defs.output.properties.totalCount.minimum, 0);
   assert.deepEqual(search.defs.main.parameters.required, ["search"]);
   for (const query of [list, search]) {
     const properties = query.defs.main.parameters.properties;

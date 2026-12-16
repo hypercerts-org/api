@@ -225,12 +225,14 @@ test("actor-follow query Lexicons validate the endpoint inputs, nullable lookup,
   assert.deepEqual(Object.keys(followers.defs.main.parameters.properties).sort(), [
     "actor",
     "cursor",
+    "includeTotal",
     "limit",
     "sortDirection",
   ]);
   assert.deepEqual(Object.keys(following.defs.main.parameters.properties).sort(), [
     "actor",
     "cursor",
+    "includeTotal",
     "limit",
     "sortDirection",
   ]);

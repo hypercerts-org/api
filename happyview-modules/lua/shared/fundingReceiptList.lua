@@ -71,53 +71,14 @@ local function query_funding_receipts(authors, uris, from_values, to_values, for
   add_funding_receipt_array_filter(where, values, for_uris, "receipt.record::jsonb->'for'->>'uri'")
   add_funding_receipt_array_filter(where, values, transaction_ids, "receipt.record::jsonb->>'transactionId'")
 
-  local filter_sql = include_total and table.concat(where, " AND ")
-  if cursor then
-    values[#values + 1] = cursor.t
-    local timestamp = "$" .. #values
-    values[#values + 1] = cursor.u
-    local uri = "$" .. #values
-    local operator = direction == "asc" and ">" or "<"
-    where[#where + 1] = "(sorted.sort_at, receipt.uri) " .. operator ..
-      " ((" .. timestamp .. ")::timestamptz, " .. uri .. ")"
-  end
-
-  values[#values + 1] = limit + 1
-  local ordering = direction == "asc" and "ASC" or "DESC"
-  local sql = "SELECT " .. (include_total and "sorted.sort_at AS sort_at, " or "") ..
-    "receipt.uri, receipt.did, receipt.cid, receipt.indexed_at::text AS indexed_at, " ..
-    "receipt.record::text AS record, to_char(sorted.sort_at AT TIME ZONE 'UTC', " ..
-    "'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS sort_timestamp " ..
-    "FROM " .. visible_records("receipt") .. " CROSS JOIN LATERAL (SELECT " ..
-    created_at_sort("receipt") .. " AS sort_at) AS sorted WHERE " .. table.concat(where, " AND ") ..
-    " ORDER BY sorted.sort_at " .. ordering .. ", receipt.uri " .. ordering .. " LIMIT $" .. #values
-  if include_total then
-    sql = "WITH total AS (SELECT COUNT(*) AS total_count FROM " .. visible_records("receipt") .. " WHERE " .. filter_sql ..
-      "), page AS (" .. sql .. ") " ..
-      "SELECT page.uri, page.did, page.cid, page.indexed_at, page.record, page.sort_timestamp, total.total_count " ..
-      "FROM total LEFT JOIN page ON TRUE ORDER BY page.sort_at " .. ordering .. ", page.uri " .. ordering
-  end
-  local rows = receipt_query(sql, values)
-  local total_count
-  if include_total then
-    total_count = rows[1] and tonumber(rows[1].total_count)
-    if not total_count or total_count < 0 or total_count > 9007199254740991 or total_count % 1 ~= 0 then
-      error("ReceiptQueryFailed: receipt count unavailable", 0)
-    end
-    if rows[1].uri == nil then rows = {} end
-  end
-  local more = #rows > limit
-  if more then rows[#rows] = nil end
-
+  local rows, next_cursor, total_count = query_record_page({
+    query = receipt_query, failure = "ReceiptQueryFailed", record_name = "receipt", alias = "receipt",
+    sort_key = created_at_sort("receipt"), where = where, values = values, limit = limit, cursor = cursor,
+    direction = direction, include_total = include_total,
+  })
   local receipts = {}
   for _, row in ipairs(rows) do receipts[#receipts + 1] = funding_receipt_view(row) end
   hydrate_funding_receipt_views(receipts)
-
-  local next_cursor
-  if more then
-    local last = rows[#rows]
-    next_cursor = cursor_encode({ v = 1, d = direction, t = last.sort_timestamp, u = last.uri })
-  end
   return receipts, next_cursor, total_count
 end
 

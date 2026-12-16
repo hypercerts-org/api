@@ -6,22 +6,37 @@ import { PGlite } from "@electric-sql/pglite";
 import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
 import { refSeedSql } from "../../tooling/seed.js";
 import { seedSql } from "../fixtures/records.js";
-import { DB_ERROR, runCases } from "../unit/list-golden/harness.js";
+import { DB_ERROR, runCases } from "../unit/list-cases/harness.js";
 
 const migrations = new URL("../../../packages/record-validator/migrations/", import.meta.url);
 
-/** An empty database with HappyView's tables and the record validator's migrations. */
-export async function createDatabase() {
+/** The record validator's migration files in the order migrate applies them. */
+export function migrationSources() {
+  return readdirSync(migrations)
+    .toSorted()
+    .map((file) => readFileSync(new URL(file, migrations), "utf8"));
+}
+
+/**
+ * An empty database with HappyView's tables and the record validator's
+ * migrations, or the given migration file contents.
+ */
+export async function createDatabase(sources = migrationSources()) {
   const db = new PGlite({ extensions: { pg_trgm } });
   await db.exec(readFileSync(new URL("./schema.sql", import.meta.url), "utf8"));
+  await applyMigrations(db, sources);
+  return db;
+}
+
+/** Applies the given migration file contents in order, as migrate does. */
+export async function applyMigrations(db, sources) {
   // The validator's migrate applies files in order. A no-transaction file runs
   // one statement at a time; running every file that way is equivalent here.
-  for (const file of readdirSync(migrations).toSorted()) {
-    for (const statement of readFileSync(new URL(file, migrations), "utf8").split(/;[ \t]*$/m)) {
+  for (const source of sources) {
+    for (const statement of source.split(/;[ \t]*$/m)) {
       if (statement.trim()) await db.exec(statement); // NOSONAR: statements run in order
     }
   }
-  return db;
 }
 
 /**
@@ -71,6 +86,18 @@ export function queryParams(search, parameters) {
   return params;
 }
 
+/**
+ * queryParams for a request written as an object: each array value becomes a
+ * repeated key, and every value is sent as a string, as in a query string.
+ */
+export function xrpcParams(params, parameters) {
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    for (const item of [value].flat()) search.append(key, String(item));
+  }
+  return queryParams(search, parameters);
+}
+
 // db.raw keeps text, int4/int8, float8 and boolean columns; anything else,
 // including NULL, jsonb and numeric, reaches Lua as nil.
 const STRING_TYPES = new Set([19, 25, 1042, 1043]);
@@ -97,11 +124,12 @@ async function answer(db, { sql, binds }) {
  * Runs `{ name, params }` cases against one handler source and returns each
  * case's `{ calls, outcome }`. The handler reruns until the database has
  * answered every query it makes, so each query sees the real earlier rows.
+ * `run` runs the Lua, by default runCases; pass a luaPool's run to run many at once.
  */
-export async function runHandler(db, source, cases, scriptVariables) {
+export async function runHandler(db, source, cases, scriptVariables, run = runCases) {
   const answers = cases.map(() => []);
   for (;;) {
-    const records = runCases(
+    const records = await run(
       source,
       cases.map(({ name, params }, index) => ({ name, params, rowsByCall: answers[index] })),
       scriptVariables,

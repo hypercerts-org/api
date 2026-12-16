@@ -11,7 +11,7 @@ type $nsid = typeof $nsid;
 
 export { $nsid };
 
-export const $params = /*#__PURE__*/ l.params({"actor":/*#__PURE__*/ l.string({"format":"did"})});
+export const $params = /*#__PURE__*/ l.params({"actor":/*#__PURE__*/ l.string({"format":"at-identifier"})});
 
 export type $Params = l.InferOutput<typeof $params>;
 
@@ -20,8 +20,8 @@ export const $output = /*#__PURE__*/ l.payload("application/json", /*#__PURE__*/
 export type $Output<B = l.BinaryData> = l.InferPayload<typeof $output, B>;
 export type $OutputBody<B = l.BinaryData> = l.InferPayloadBody<typeof $output, B>;
 
-/** Projects one actor's indexed profile, organization and primary location by DID. Makes one best-effort handle lookup against the configured resolver; the handle is omitted when it fails. An empty projection is not proof that an account exists. Authentication is not required. */
-const main = /*#__PURE__*/ l.query($nsid, $params, $output, ["InvalidRequest","ActorQueryFailed"]);
+/** Projects one actor's indexed profile, organization and primary location by DID or handle. Uses one resolveMiniDoc lookup on the configured resolver (default Slingshot). Handle input requires successful resolution. For DID input, the handle is omitted if lookup fails. An empty projection is not proof that an account exists. Authentication is not required. */
+const main = /*#__PURE__*/ l.query($nsid, $params, $output, ["InvalidRequest","HandleResolverConfigError","HandleResolutionFailed","ActorQueryFailed"]);
 
 export { main };
 

@@ -19,15 +19,6 @@ local function collection_filter_values(key, kind)
   end)
 end
 
-local function collection_bind_values(values, items)
-  local placeholders = {}
-  for _, item in ipairs(items) do
-    values[#values + 1] = item
-    placeholders[#placeholders + 1] = "$" .. #values
-  end
-  return placeholders
-end
-
 local function collection_list_filters(filters, search)
   local where, values = { "collection.collection = " .. collection_literal(COLLECTION) }, {}
 
@@ -36,96 +27,31 @@ local function collection_list_filters(filters, search)
   if filters.types then add_in(where, values, "collection.record::jsonb->>'type'", filters.types) end
   if filters.uris then add_in(where, values, "collection.uri", filters.uris) end
   if filters.itemUris then
-    if #filters.itemUris == 0 then
-      where[#where + 1] = "FALSE"
-    else
-      local item_marks = collection_bind_values(values, filters.itemUris)
-      where[#where + 1] = "EXISTS (SELECT 1 FROM jsonb_array_elements(" ..
-        "CASE WHEN jsonb_typeof(collection.record::jsonb->'items') = 'array' " ..
-        "THEN collection.record::jsonb->'items' ELSE '[]'::jsonb END) AS item(value) " ..
-        "WHERE item.value->'itemIdentifier'->>'uri' IN (" .. table.concat(item_marks, ", ") .. "))"
-    end
+    -- hc_collection_items indexes this array expression; keep it identical.
+    add_array_contains_any(where, values, "collection.record::jsonb->'items'", { "itemIdentifier", "uri" },
+      filters.itemUris)
   end
   if filters.tagUris then
-    for _, tag_uri in ipairs(filters.tagUris) do
-      values[#values + 1] = tag_uri
-      local tag_parameter = "$" .. #values
-      where[#where + 1] = "EXISTS (SELECT 1 FROM jsonb_array_elements(" ..
-        "CASE WHEN jsonb_typeof(collection.record::jsonb->'tags') = 'array' " ..
-        "THEN collection.record::jsonb->'tags' ELSE '[]'::jsonb END) AS tag(value) " ..
-        "WHERE tag.value->>'uri' = " .. tag_parameter .. ")"
-    end
+    -- hc_collection_tags indexes this array expression; keep it identical.
+    add_array_contains_all(where, values, "collection.record::jsonb->'tags'", { "uri" }, filters.tagUris)
   end
   add_record_text_search(where, values, "collection", search)
   return where, values
 end
 
-local function collection_list_apply_cursor(where, values, cursor, direction)
-  if cursor then
-    values[#values + 1] = cursor.t
-    local timestamp = "$" .. #values
-    values[#values + 1] = cursor.u
-    local uri = "$" .. #values
-    local operator = direction == "asc" and ">" or "<"
-    where[#where + 1] = ranked_cursor_sql(values, cursor, "(sorted.sort_at, collection.uri) " .. operator ..
-      " ((" .. timestamp .. ")::timestamptz, " .. uri .. ")")
-  end
-end
-
-local function collection_list_sql(where, values, limit, direction, include_sort_at, rank_sql)
-  values[#values + 1] = limit + 1
-  local ordering = direction == "asc" and "ASC" or "DESC"
-  local sort_key = created_at_sort("collection")
-  return "SELECT " .. (include_sort_at and "sorted.sort_at AS sort_at, " or "") ..
-    "collection.uri, collection.did, collection.cid, collection.indexed_at::text AS indexed_at, " ..
-    "collection.record::text AS record, to_char(sorted.sort_at AT TIME ZONE 'UTC', " ..
-    "'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS sort_timestamp" .. ranked_column(rank_sql) .. " " ..
-    "FROM " .. visible_records("collection") .. " CROSS JOIN LATERAL (SELECT " .. sort_key .. " AS sort_at) AS sorted" ..
-    ranked_join(rank_sql) .. " " ..
-    "WHERE " .. table.concat(where, " AND ") .. " ORDER BY " .. ranked_order(rank_sql) .. "sorted.sort_at " .. ordering ..
-    ", collection.uri " .. ordering .. " LIMIT $" .. #values
-end
-
-local function collection_list_page(rows, limit, direction, include_total, ranked)
-  local total_count
-  if include_total then
-    total_count = rows[1] and tonumber(rows[1].total_count)
-    if not total_count or total_count < 0 or total_count > 9007199254740991 or total_count % 1 ~= 0 then
-      error("CollectionQueryFailed: collection count unavailable", 0)
-    end
-    if rows[1].uri == nil then rows = {} end
-  end
-  local more = #rows > limit
-  if more then rows[#rows] = nil end
-
+local function collection_list_query(filters, search, limit, cursor, direction, include_total)
+  local where, values = collection_list_filters(filters, search)
+  local rank_sql = search_rank_for(filters.sortBy, values, search, { "collection.record::jsonb->>'title'" })
+  local rows, next_cursor, total_count = query_record_page({
+    query = collection_query, failure = "CollectionQueryFailed", record_name = "collection", alias = "collection",
+    sort_key = created_at_sort("collection"), rank_sql = rank_sql, where = where, values = values, limit = limit,
+    cursor = cursor, direction = direction, include_total = include_total,
+  })
   local views = {}
   for _, row in ipairs(rows) do views[#views + 1] = collection_view(row) end
   -- A malformed sidecar reference must not discard a collection page or its cursor.
   collection_hydrate(views, true)
-
-  local next_cursor
-  if more then
-    local last = rows[#rows]
-    next_cursor = keyset_cursor_encode(direction, last, ranked)
-  end
   return views, next_cursor, total_count
-end
-
-local function collection_list_query(filters, search, limit, cursor, direction, include_total)
-  local where, values = collection_list_filters(filters, search)
-  local rank_sql = search_rank_for(filters.sortBy, values, search, { "collection.record::jsonb->>'title'" })
-  local filter_sql = table.concat(where, " AND ")
-  collection_list_apply_cursor(where, values, cursor, direction)
-  local page_sql = collection_list_sql(where, values, limit, direction, include_total, rank_sql)
-  local sql = page_sql
-  if include_total then
-    local ordering = direction == "asc" and "ASC" or "DESC"
-    sql = "WITH total AS (SELECT COUNT(*) AS total_count FROM " .. visible_records("collection") .. " WHERE " .. filter_sql .. "), " ..
-      "page AS (" .. page_sql .. ") " ..
-      "SELECT page.uri, page.did, page.cid, page.indexed_at, page.record, page.sort_timestamp, total.total_count " ..
-      "FROM total LEFT JOIN page ON TRUE ORDER BY page.sort_at " .. ordering .. ", page.uri " .. ordering
-  end
-  return collection_list_page(collection_query(sql, values), limit, direction, include_total, rank_sql ~= nil)
 end
 
 local function collection_list_response(search_enabled)
@@ -139,12 +65,11 @@ local function collection_list_response(search_enabled)
     sortDirection = true,
     limit = true,
     cursor = true,
+    includeTotal = true,
   }
   if search_enabled then
     allowed.search = true
     allowed.sortBy = true
-  else
-    allowed.includeTotal = true
   end
   keys_only(params, allowed, "unknown query parameter: ")
 
@@ -154,15 +79,8 @@ local function collection_list_response(search_enabled)
   local uris = record_uri_values(params, COLLECTION)
   local item_uris = collection_filter_values("itemUris", "recordUri")
   local tag_uris = collection_filter_values("tagUris", "tagUri")
-  local search
-  if search_enabled then
-    search = scalar(params, "search")
-    if search == nil then invalid("search is required") end
-    search = search:match("^%s*(.-)%s*$")
-    if search == "" then search = nil end
-  end
-  local include_total = false
-  if not search_enabled then include_total = parse_include_total(params) end
+  local search = search_enabled and parse_search_term(params) or nil
+  local include_total = parse_include_total(params)
   local direction = parse_sort_direction(params)
   local limit = parse_list_limit(params)
   local sort_by = search_enabled and parse_search_sort(params) or "createdAt"

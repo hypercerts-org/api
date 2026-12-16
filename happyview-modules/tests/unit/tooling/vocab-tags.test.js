@@ -23,6 +23,7 @@ const sharedSources = [
   "lua/shared/queryFlag.lua",
   "lua/shared/includeTotal.lua",
   "lua/shared/rankedKeyset.lua",
+  "lua/shared/parsedRecords.lua",
   "lua/shared/recordListPage.lua",
   "lua/shared/queryArray.lua",
   "lua/shared/recordUriFilter.lua",
@@ -276,7 +277,7 @@ test("listVocabTags defaults to 25 descending and omits a terminal cursor", asyn
 assert(#result.vocabTags == 0 and result.cursor == nil)
 assert(#calls == 1)
 assert(calls[1].sql:find("collection = 'org.hypercerts.vocab.tag'", 1, true) and calls[1].values[1] == 26)
-assert(calls[1].sql:find('ORDER BY sorted.sort_at DESC, uri DESC', 1, true))
+assert(calls[1].sql:find('ORDER BY sorted.sort_at DESC, candidate.uri DESC', 1, true))
 `,
   });
 });
@@ -297,7 +298,7 @@ assert(result.vocabTags[1].author.did == '${firstAuthor}')
 assert(result.vocabTags[1].author.profile.record.displayName == 'Vocabulary publisher')
 assert(result.vocabTags[1].author.organization == NULL)
 assert(calls[1].sql:find('did IN ($1,$2)', 1, true))
-assert(calls[1].sql:find('ORDER BY sorted.sort_at ASC, uri ASC', 1, true))
+assert(calls[1].sql:find('ORDER BY sorted.sort_at ASC, candidate.uri ASC', 1, true))
 assert(calls[1].sql:find("collection = 'org.hypercerts.vocab.tag'", 1, true))
 assert(calls[1].values[1] == '${firstAuthor}' and calls[1].values[2] == '${secondAuthor}' and calls[1].values[3] == 2)
 assert(calls[2].sql:find("collection = 'app.certified.actor.profile'", 1, true) and calls[2].values[1] == '${firstAuthor}')
@@ -339,7 +340,7 @@ test("listVocabTags pages by indexedAt then row created_at fallback and keeps nu
 assert(#result.vocabTags == 1 and result.vocabTags[1].uri == '${malformedCreatedAtUri}')
 assert(result.vocabTags[1].record.createdAt == 'not-a-datetime')
 assert(calls[1].sql:find('COALESCE(indexed_at::timestamptz, created_at::timestamptz)', 1, true))
-assert(calls[1].sql:find('ORDER BY sorted.sort_at ASC, uri ASC', 1, true))
+assert(calls[1].sql:find('ORDER BY sorted.sort_at ASC, candidate.uri ASC', 1, true))
 local firstCursor = json.decode(result.cursor:gsub('..', function(pair) return string.char(tonumber(pair, 16)) end))
 assert(firstCursor.t == '${firstFallback}' and firstCursor.u == '${malformedCreatedAtUri}')
 `,
@@ -356,7 +357,7 @@ assert(firstCursor.t == '${firstFallback}' and firstCursor.u == '${malformedCrea
     assertions: `
 assert(#result.vocabTags == 1 and result.vocabTags[1].uri == '${secondUri}')
 assert(result.vocabTags[1].indexedAt == NULL and result.vocabTags[1].record.createdAt == nil)
-assert(calls[1].sql:find('(sorted.sort_at, uri) > (($1)::timestamptz, $2)', 1, true))
+assert(calls[1].sql:find('(sorted.sort_at, candidate.uri) > (($1)::timestamptz, $2)', 1, true))
 local nextCursor = json.decode(result.cursor:gsub('..', function(pair) return string.char(tonumber(pair, 16)) end))
 assert(nextCursor.t == '${rowFallback}' and nextCursor.u == '${secondUri}')
 `,
@@ -380,7 +381,7 @@ test("listVocabTags resumes with the same author filter and direction-bound keys
     queryResults: [[next], [], []],
     assertions: `
 assert(#result.vocabTags == 1 and result.vocabTags[1].uri == '${secondUri}' and result.cursor == nil)
-assert(calls[1].sql:find('(sorted.sort_at, uri) > (($3)::timestamptz, $4)', 1, true))
+assert(calls[1].sql:find('(sorted.sort_at, candidate.uri) > (($3)::timestamptz, $4)', 1, true))
 assert(calls[1].sql:find("collection = 'org.hypercerts.vocab.tag'", 1, true))
 assert(calls[1].values[1] == '${firstAuthor}' and calls[1].values[2] == '${secondAuthor}')
 assert(calls[1].values[3] == '${pageTimestamp}' and calls[1].values[4] == 'at://${firstAuthor}/org.hypercerts.vocab.tag/prior')
