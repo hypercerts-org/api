@@ -37,10 +37,6 @@ local function add_organization_types(where, values, organization_types)
     ") AS organization_type(value) WHERE organization_type.value IN (" .. table.concat(placeholders, ", ") .. "))"
 end
 
-local function organization_search_fields(record)
-  return { record .. "->>'legalName'" }
-end
-
 -- The organization's legal name or its account's visible profile matches.
 local function organization_search_condition(values, search)
   local indexed = text_search_indexed(search)
@@ -97,13 +93,12 @@ local function organizations_response(search_enabled)
     sortDirection = true,
     limit = true,
     cursor = true,
+    includeTotal = true,
   }
   if search_enabled then
     allowed.actors = true
     allowed.search = true
     allowed.sortBy = true
-  else
-    allowed.includeTotal = true
   end
   keys_only(params, allowed)
 
@@ -111,15 +106,9 @@ local function organizations_response(search_enabled)
   if search_enabled then actors = organization_filter_values(params, "actors") end
   local organization_types = organization_filter_values(params, "organizationTypes")
   local visibility = scalar(params, "visibility")
-  local search
-  if search_enabled then
-    search = scalar(params, "search")
-    if search == nil then invalid("search is required") end
-    search = search:match("^%s*(.-)%s*$")
-    if search == "" then search = nil end
-  end
+  local search = search_enabled and parse_search_term(params) or nil
 
-  local include_total = not search_enabled and parse_include_total(params)
+  local include_total = parse_include_total(params)
   local limit = parse_list_limit(params)
 
   local direction = parse_sort_direction(params)

@@ -111,6 +111,30 @@ local function valid_handle(value)
   return labels >= 2
 end
 
+-- Parses the actor parameter as a DID or a lower-cased handle. getActor,
+-- getProfile and getOrganization share this input and resolve a handle with
+-- actor_mini_doc (actorHandle.lua), which checks it both ways.
+local function actor_identifier()
+  keys_only(params, { actor = true })
+  local actor = scalar(params, "actor")
+  if not actor then invalid("actor must be a DID or handle") end
+  if actor:sub(1, 4) == "did:" then
+    if not valid_did(actor) then invalid("actor must be a valid DID or handle") end
+    return actor, nil
+  end
+  local handle = actor:lower()
+  if not valid_handle(handle) then invalid("actor must be a valid DID or handle") end
+  return nil, handle
+end
+
+local function fail_resolution()
+  error("HandleResolutionFailed: handle could not be resolved", 0)
+end
+
+local function fail_resolver_config()
+  error("HandleResolverConfigError: HYPERCERTS_HANDLE_RESOLVER_URL must be an HTTPS resolver base URL with no credentials, path, query, or fragment; fix or remove this HappyView script variable (unset uses the default resolver)", 0)
+end
+
 local function encode_query_value(value)
   return (value:gsub("([^%w%.%-_~])", function(char)
     return string.format("%%%02X", string.byte(char))
@@ -118,6 +142,7 @@ local function encode_query_value(value)
 end
 
 local function fetch_resolver_json(url)
+  if type(http) ~= "table" or type(http.get) ~= "function" then return nil end
   local ok, response = pcall(http.get, url)
   if not ok or type(response) ~= "table" or type(response.status) ~= "number"
     or response.status < 200 or response.status >= 300 or type(response.body) ~= "string" then
@@ -147,38 +172,39 @@ local function resolver_base_url()
   return "https://" .. authority
 end
 
-local function fail_resolution()
-  error("HandleResolutionFailed: handle could not be resolved", 0)
-end
+local MINI_DOC_PATH = "/xrpc/blue.microcosm.identity.resolveMiniDoc?identifier="
 
-local function fail_resolver_config()
-  error("HandleResolverConfigError: HYPERCERTS_HANDLE_RESOLVER_URL must be an HTTPS resolver base URL with no credentials, path, query, or fragment; fix or remove this HappyView script variable (unset uses the default resolver)", 0)
-end
-
-local function resolve_handle(handle)
+-- One lookup that checks a handle both ways: the mini doc must name a valid
+-- DID (the input DID, if given) and claim the same handle. A DID can stand
+-- alone if resolution fails; a handle needs a matching mini doc before we can
+-- query the index.
+local function actor_mini_doc(did, handle)
   local base = resolver_base_url()
-  if not base then fail_resolver_config() end
-  local url = base .. "/xrpc/com.atproto.identity.resolveHandle?handle=" .. encode_query_value(handle)
-  local resolved = fetch_resolver_json(url)
-  if not resolved or not valid_did(resolved.did) then fail_resolution() end
-  return resolved.did
+  if not base and handle then fail_resolver_config() end
+
+  local resolved = base and fetch_resolver_json(base .. MINI_DOC_PATH .. encode_query_value(did or handle))
+  if resolved and valid_did(resolved.did) and (not did or resolved.did == did) and valid_handle(resolved.handle)
+    and not resolved.handle:find("[^A-Za-z0-9.%-]") and resolved.handle:match("%.[A-Za-z][^.]*$") then
+    local canonical = resolved.handle:lower()
+    if canonical ~= "handle.invalid" and (not handle or canonical == handle) then
+      return resolved.did, canonical
+    end
+  end
+  if handle then fail_resolution() end
+  return did, nil
+end
+
+-- The DID the actor parameter names, for the account view getters
+-- (getProfile, getOrganization). A handle costs one actor_mini_doc lookup;
+-- a DID makes no resolver call.
+local function actor_did()
+  local did, handle = actor_identifier()
+  if handle then did = actor_mini_doc(nil, handle) end
+  return did
 end
 
 local function get_profile()
-  keys_only(params, { actor = true })
-  local actor = scalar(params, "actor")
-  if not actor then invalid("actor must be a DID or handle") end
-
-  local did
-  if actor:sub(1, 4) == "did:" then
-    if not valid_did(actor) then invalid("actor must be a valid DID or handle") end
-    did = actor
-  else
-    local handle = actor:lower()
-    if not valid_handle(handle) then invalid("actor must be a valid DID or handle") end
-    did = resolve_handle(handle)
-  end
-
+  local did = actor_did()
   local rows = query(
     "SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record FROM " .. visible_records() .. " WHERE collection = " .. collection_literal(PROFILE) .. " AND did = $1 AND rkey = 'self' LIMIT 1",
     { did })
