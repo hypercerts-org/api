@@ -15,7 +15,6 @@
     "test:record-validator": "pnpm --filter @hypercerts-org/record-validator run test:integration",
     "e2e": "pnpm --filter @hypercerts-org/happyview-modules run e2e",
     "test:http": "pnpm --filter @hypercerts-org/happyview-modules run test:http",
-    "bench:sql": "node happyview-modules/tests/benchmark/sql.js",
     "parity": "node happyview-modules/tests/parity/run.js",
     "snapshot:export": "node happyview-modules/tests/snapshot/export.js",
     "snapshot:compare": "node happyview-modules/tests/snapshot/compare.js",

@@ -3,10 +3,13 @@
 // own record validator migrations, so new indexes are measured against their
 // absence. Requests are built from each endpoint's Lexicon and the snapshot's
 // own values. Every response must match; every request is timed on both sides.
+// With --fixtures, both sides load the plan tests' seeded records instead.
 //
 //   pnpm snapshot:compare --snapshot <dir> [--base origin/production] [--out <dir>]
+//   pnpm snapshot:compare --fixtures [--base <ref>]
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { availableParallelism } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -14,12 +17,15 @@ import { loadAssets } from "../../tooling/installer.js";
 import { checkLuaBundles } from "../../tooling/lua-bundles.js";
 import { runQuiet } from "../../tooling/task-compose.js";
 import { migrationSources, queryParams, runHandler } from "../pglite/happyview.js";
+import { createPlanDatabase } from "../pglite/plans.js";
+import { luaPool } from "../unit/list-cases/harness.js";
 import { loadSnapshot } from "./snapshot.js";
 
 const packageRoot = fileURLToPath(new URL("../../", import.meta.url));
 const { values } = parseArgs({
   options: {
     snapshot: { type: "string" },
+    fixtures: { type: "boolean" },
     base: { type: "string", default: "origin/production" },
     out: { type: "string", default: "snapshot-report" },
     only: { type: "string" },
@@ -28,7 +34,10 @@ const { values } = parseArgs({
     pages: { type: "string", default: "5" },
   },
 });
-assert.ok(values.snapshot, "Usage: pnpm snapshot:compare --snapshot <dir> [--base <ref>]");
+assert.ok(
+  Boolean(values.snapshot) !== Boolean(values.fixtures),
+  "Usage: pnpm snapshot:compare (--snapshot <dir> | --fixtures) [--base <ref>]",
+);
 const SAMPLES = Number(values.samples);
 const MAX_REQUESTS = Number(values["max-requests"]);
 const PAGES = Number(values.pages);
@@ -89,14 +98,25 @@ const endpoints = assets
   .filter(({ nsid }) => !only || only.has(nsid))
   .toSorted((left, right) => left.nsid.localeCompare(right.nsid));
 
-const meta = JSON.parse(readFileSync(path.join(values.snapshot, "meta.json"), "utf8"));
+const meta = values.fixtures
+  ? { exportedAt: null, counts: {} }
+  : JSON.parse(readFileSync(path.join(values.snapshot, "meta.json"), "utf8"));
+const load = values.fixtures
+  ? createPlanDatabase
+  : (migrations) => loadSnapshot(values.snapshot, migrations);
 log(
-  `Loading the snapshot (${JSON.stringify(meta.counts)}) twice: base and working tree migrations`,
+  values.fixtures
+    ? "Loading the plan tests' records twice: base and working tree migrations"
+    : `Loading the snapshot (${JSON.stringify(meta.counts)}) twice: base and working tree migrations`,
 );
-const dbs = [
-  await loadSnapshot(values.snapshot, baseMigrations()),
-  await loadSnapshot(values.snapshot, migrationSources()),
-];
+const dbs = [await load(baseMigrations()), await load(migrationSources())];
+if (values.fixtures) {
+  const { rows } = await dbs[1].query(
+    "SELECT 'happyview_records' AS name, count(*)::int AS n FROM happyview_records UNION ALL SELECT 'happyview_record_refs', count(*)::int FROM happyview_record_refs UNION ALL SELECT 'hc_validation.invalid_records', count(*)::int FROM hc_validation.invalid_records",
+  );
+  meta.counts = Object.fromEntries(rows.map(({ name, n }) => [name, n]));
+}
+const lua = luaPool(availableParallelism());
 const collections = new Set(
   (await dbs[1].query("SELECT DISTINCT collection FROM happyview_records")).rows.map(
     ({ collection }) => collection,
@@ -286,6 +306,8 @@ async function runBoth(endpoint, searches) {
           name: endpoint.nsid,
           params: queryParams(new URLSearchParams(search), endpoint.parameters[side]),
         })),
+        undefined,
+        lua.run,
       ),
     ),
   );
@@ -400,6 +422,7 @@ for (const endpoint of endpoints) {
     `${endpoint.nsid}: ${mine.length} requests, ${mine.filter((row) => row.difference).length} differ (${Math.round((performance.now() - started) / 1000)} s)`,
   );
 }
+lua.close();
 await Promise.all(dbs.map((db) => db.close()));
 
 // ---- Report -------------------------------------------------------------------
@@ -434,7 +457,7 @@ const differing = results.filter(({ difference: d }) => d);
 const summary = [
   "# Snapshot comparison",
   "",
-  `- Snapshot: exported ${meta.exportedAt} from PostgreSQL ${meta.serverVersion}; ${Object.entries(
+  `- ${values.fixtures ? "Data: the plan tests' seeded records (`tests/pglite/*.sql`)" : `Snapshot: exported ${meta.exportedAt} from PostgreSQL ${meta.serverVersion}`}; ${Object.entries(
     meta.counts,
   )
     .map(([table, count]) => `${table} ${count}`)
