@@ -1,6 +1,8 @@
-local function following_subject_filter(include_total)
+-- Every following page filters subjects in SQL with the same rule as
+-- entity_follow_subject_uri, so stored follows with malformed subjects cannot
+-- make one request scan page after page of rows that are then dropped.
+local function following_subject_filter()
   local supplied = query_string_values(params, "collectionTypes")
-  if not supplied and not include_total then return nil end
   local types = supplied and unique_query_values(supplied, function(item)
     if #item == 0 or #item > 64 then invalid("collectionTypes entries must be 1–64 UTF-8 bytes") end
   end)
@@ -18,14 +20,20 @@ local function following_subject_filter(include_total)
   end
 end
 
+-- A backstop for the SQL filter: if rows still slip through, stop after this
+-- many queries and return a cursor that resumes after the last scanned row.
+local ENTITY_FOLLOWING_MAX_SCANS = 3
+
 local function list_entity_following_page(actor, limit, cursor, direction, include_total)
   local candidates, subjects_by_row = {}, {}
   local scan_cursor = cursor
   local scan_limit = limit + 1
-  local subject_filter = following_subject_filter(include_total)
+  local subject_filter = following_subject_filter()
   local total_count
+  local scans, resume_cursor = 0, nil
 
   while #candidates < limit + 1 do
+    scans = scans + 1
     local batch, batch_cursor, count = entity_follow_query_page("following", actor, scan_limit, scan_cursor,
       direction, include_total and total_count == nil, subject_filter)
     total_count = total_count or count
@@ -39,11 +47,17 @@ local function list_entity_following_page(actor, limit, cursor, direction, inclu
     end
 
     if #candidates == limit + 1 or not batch_cursor then break end
+    if scans >= ENTITY_FOLLOWING_MAX_SCANS then
+      -- Every row of this batch was examined, so resume after its last row.
+      resume_cursor = batch_cursor
+      break
+    end
     scan_cursor = decode_record_cursor(batch_cursor, direction, ENTITY_FOLLOW)
   end
 
   local rows = {}
   for index = 1, math.min(limit, #candidates) do rows[index] = candidates[index] end
+  if resume_cursor then return rows, resume_cursor, subjects_by_row, total_count end
 
   local next_cursor
   if #candidates > limit then next_cursor = next_page_cursor(direction, rows[#rows], "EntityFollowQueryFailed") end

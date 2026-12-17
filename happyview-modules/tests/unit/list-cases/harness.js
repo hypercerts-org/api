@@ -23,7 +23,11 @@ export function lua(value) {
     const fields = value.entries.map(([key, item]) => "[" + lua(key) + "]=" + lua(item));
     return "{" + fields.join(",") + "}";
   }
-  if (typeof value === "string") return JSON.stringify(value);
+  // JSON's \uXXXX escape is \u{XXXX} in Lua 5.4; JSON emits it for control
+  // characters such as a vertical tab. An escaped backslash is left alone.
+  if (typeof value === "string") {
+    return JSON.stringify(value).replace(/(?<!\\)((?:\\\\)*)\\u([0-9a-fA-F]{4})/g, "$1\\u{$2}");
+  }
   if (typeof value === "number" || typeof value === "boolean") return String(value);
   if (Array.isArray(value)) return `{${value.map(lua).join(",")}}`;
   if (typeof value === "object") {
