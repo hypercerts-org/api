@@ -17,6 +17,11 @@ export function migrationSources() {
     .map((file) => readFileSync(new URL(file, migrations), "utf8"));
 }
 
+/** One record validator migration's contents, by file name. */
+export function migrationSource(file) {
+  return readFileSync(new URL(file, migrations), "utf8");
+}
+
 /**
  * An empty database with HappyView's tables and the record validator's
  * migrations, or the given migration file contents.
@@ -30,9 +35,14 @@ export async function createDatabase(sources = migrationSources()) {
 
 /** Applies the given migration file contents in order, as migrate does. */
 export async function applyMigrations(db, sources) {
-  // The validator's migrate applies files in order. A no-transaction file runs
-  // one statement at a time; running every file that way is equivalent here.
+  // The validator's migrate applies files in order: a no-transaction file one
+  // statement at a time, any other file whole, so a function body may contain
+  // semicolons.
   for (const source of sources) {
+    if (!source.startsWith("-- migrate:no-transaction")) {
+      await db.exec(source); // NOSONAR: files run in order
+      continue;
+    }
     for (const statement of source.split(/;[ \t]*$/m)) {
       if (statement.trim()) await db.exec(statement); // NOSONAR: statements run in order
     }

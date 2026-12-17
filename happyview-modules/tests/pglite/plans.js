@@ -47,11 +47,23 @@ export async function queryPlan(db, source, params, { call = 0, generic = true }
 export function recordParses(plan) {
   return Math.max(
     ...nodes(plan).map((node) =>
-      [node.Filter, ...(node.Output ?? [])]
+      [node.Filter, ...(node.Output ?? []).map((text) => withoutChildOutputs(node, text))]
         .filter(Boolean)
         .reduce((sum, text) => sum + (text.match(/\.record\)::jsonb/g)?.length ?? 0), 0),
     ),
   );
+}
+
+// EXPLAIN prints a column a node takes from a child as the child's expression,
+// so a node that passes a parsed value up (or formats it) would look like it
+// parsed again. Remove the child outputs that contain a parse: those are
+// references. A raw column such as r.record is kept, so parsing it counts.
+function withoutChildOutputs(node, text) {
+  const childOutputs = (node.Plans ?? [])
+    .flatMap((child) => child.Output ?? [])
+    .filter((output) => /\.record\)::jsonb/.test(output))
+    .toSorted((a, b) => b.length - a.length);
+  return childOutputs.reduce((remaining, output) => remaining.replaceAll(output, ""), text);
 }
 
 /**

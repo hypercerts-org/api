@@ -271,8 +271,9 @@ test("listBadgeDefinitions defaults to 25 descending and omits a terminal cursor
     queryResults: [[]],
     assertions: `
 assert(#result.badgeDefinitions == 0 and result.cursor == nil)
-assert(calls[1].sql:find("collection = 'app.certified.badge.definition'", 1, true) and calls[1].values[1] == 26)
-assert(calls[1].sql:find('ORDER BY sorted.sort_at DESC, candidate.uri DESC', 1, true))
+assert(calls[1].sql:find("collection = 'app.certified.badge.definition'", 1, true) and #calls[1].values == 0)
+assert(calls[1].sql:find("ORDER BY hc_record_sort_at(record, indexed_at, created_at) DESC, (uri || '') DESC LIMIT 26", 1, true), calls[1].sql)
+assert(calls[1].sql:find('ORDER BY page.sort_at DESC, page.uri DESC', 1, true))
 `,
   });
 });
@@ -312,9 +313,9 @@ test("listBadgeDefinitions applies a strict keyset cursor to the createdAt and U
     queryResults: [[next]],
     assertions: `
 assert(#result.badgeDefinitions == 1 and result.badgeDefinitions[1].uri == '${next.uri}')
-assert(calls[1].sql:find('(sorted.sort_at, candidate.uri) > (($1)::timestamptz, $2)', 1, true))
+assert(calls[1].sql:find("(hc_record_sort_at(record, indexed_at, created_at), (uri || '')) > (($1)::timestamptz, $2)", 1, true), calls[1].sql)
 assert(calls[1].sql:find("collection = 'app.certified.badge.definition'", 1, true))
-assert(calls[1].values[1] == '2025-02-01T00:00:00.000000Z' and calls[1].values[2] == '${prior}')
+assert(calls[1].values[1] == '2025-02-01T00:00:00.000000Z' and calls[1].values[2] == '${prior}' and #calls[1].values == 2)
 `,
   });
 });

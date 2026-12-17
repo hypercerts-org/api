@@ -147,6 +147,7 @@ async function runListFeatures(
       "lua/shared/listQuery.lua",
       "lua/shared/listWhere.lua",
       "lua/shared/createdAtSort.lua",
+      "lua/shared/sortIndexFilters.lua",
       "lua/shared/queryFlag.lua",
       "lua/shared/includeTotal.lua",
       "lua/shared/organizationRecordFilter.lua",
@@ -349,8 +350,9 @@ local cursorJson = result.cursor:gsub('..', function(pair) return string.char(to
 local cursor = json.decode(cursorJson)
 assert(cursor.v == 1 and cursor.d == 'asc')
 assert(cursor.t == '2025-01-02T03:04:05.123456Z' and cursor.u == '${FEATURE_URI}')
-assert(calls[1].sql:find('ORDER BY sorted.sort_at ASC, feature.uri ASC', 1, true))
-assert(calls[1].sql:find("feature.collection = '${FEATURE}'", 1, true) and calls[1].values[1] == 2)
+assert(calls[1].sql:find("ORDER BY hc_record_sort_at(feature.record, feature.indexed_at, feature.created_at) ASC, (feature.uri || '') ASC LIMIT 2", 1, true), calls[1].sql)
+assert(calls[1].sql:find('ORDER BY page.sort_at ASC, page.uri ASC', 1, true))
+assert(calls[1].sql:find("feature.collection = '${FEATURE}'", 1, true) and #calls[1].values == 0, 'the limit is a literal, not a bind')
 assert(calls[2].sql:find("collection = '${PROFILE}'", 1, true) and calls[2].values[1] == '${FEATURE_DID}')
 assert(#calls[2].values == 1, 'the lookahead author must not be hydrated')
 assert(#calls == 3)
@@ -387,9 +389,10 @@ assert(#calls == 3)
     `
 assert(#result.features == 1 and result.features[1].uri == '${nextUri}')
 assert(result.cursor == nil, 'the final page must omit its cursor')
-assert(calls[1].sql:find('(sorted.sort_at, feature.uri) > (($1)::timestamptz, $2)', 1, true))
+assert(calls[1].sql:find("(hc_record_sort_at(feature.record, feature.indexed_at, feature.created_at), (feature.uri || '')) > (($1)::timestamptz, $2)", 1, true), calls[1].sql)
+assert(calls[1].sql:find(' LIMIT 2)', 1, true))
 assert(calls[1].values[1] == '2025-01-02T03:04:05.123456Z')
-assert(calls[1].values[2] == '${FEATURE_URI}' and calls[1].values[3] == 2)
+assert(calls[1].values[2] == '${FEATURE_URI}' and #calls[1].values == 2)
 `,
   );
   assert.equal(nextPage.status, 0, `${nextPage.stderr}${nextPage.stdout}`);

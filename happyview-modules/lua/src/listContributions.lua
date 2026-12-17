@@ -6,14 +6,6 @@ local function contribution_authors()
   end)
 end
 
-local function contribution_sort_key()
-  local created = "contribution.record::jsonb->>'createdAt'"
-  local zoned = "^[0-9]{4}-[0-9]{2}-[0-9]{2}T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]([.][0-9]+)?(Z|[+-]([01][0-9]|2[0-3]):[0-5][0-9])$"
-  return "CASE WHEN jsonb_typeof(contribution.record::jsonb->'createdAt') = 'string' AND " .. created .. " ~ '" .. zoned
-    .. "' AND " .. created .. " !~ '-00:00$' AND pg_input_is_valid(" .. created .. ", 'timestamptz') THEN (" .. created
-    .. ")::timestamptz ELSE COALESCE(contribution.indexed_at::timestamptz, contribution.created_at::timestamptz, 'epoch'::timestamptz) END"
-end
-
 local function query_contributions(authors, limit, cursor, direction)
   local where, values = { "contribution.collection = " .. collection_literal(CONTRIBUTION) }, {}
   local uris = record_uri_values(params, CONTRIBUTION)
@@ -21,7 +13,7 @@ local function query_contributions(authors, limit, cursor, direction)
   if authors then add_in(where, values, "contribution.did", authors) end
   local rows, next_cursor, total_count = query_record_page({
     query = contribution_query, failure = "ContributionQueryFailed",
-    alias = "contribution", sort_key = contribution_sort_key(), where = where, values = values,
+    alias = "contribution", sort_key = created_at_sort("contribution"), where = where, values = values,
     limit = limit, cursor = cursor, direction = direction, include_total = parse_include_total(params),
   })
 

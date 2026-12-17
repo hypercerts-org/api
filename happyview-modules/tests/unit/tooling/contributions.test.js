@@ -12,6 +12,9 @@ const publisherDid = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
 const secondPublisherDid = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
 const contributorDid = "did:plc:cccccccccccccccccccccccc";
 const indexedAt = "2025-01-02T03:04:05.000Z";
+// The indexed sort key a plain page orders by (sortIndexFilters.lua record_sort_key).
+const SORT =
+  "hc_record_sort_at(contribution.record, contribution.indexed_at, contribution.created_at)";
 const contributionUri = `at://${publisherDid}/${CONTRIBUTION}/3jzfcijpj2z2a`;
 
 function row({
@@ -334,10 +337,9 @@ assert(result.contributions[1].uri == ${lua(validUri)})
 assert(result.contributions[2].uri == ${lua(missingUri)})
 assert(result.contributions[3].uri == ${lua(malformedUri)})
 local sql = calls[1].sql
-assert(sql:find('pg_input_is_valid', 1, true), 'only valid createdAt values may be cast')
-assert(sql:find("COALESCE(contribution.indexed_at::timestamptz, contribution.created_at::timestamptz, 'epoch'::timestamptz)", 1, true),
-  'invalid and absent record timestamps fall back to indexed_at, then stored row creation')
-local filter = sql:match('AS contribution WHERE (.-) OFFSET 0')
+assert(sql:find(${lua(`ORDER BY ${SORT} DESC`)}, 1, true),
+  'hc_record_sort_at casts only valid createdAt values and falls back to indexed_at, then stored row creation')
+local filter = sql:match('AS contribution WHERE (.-) ORDER BY')
 assert(filter and not filter:find('createdAt', 1, true), 'timestamp validity must not filter records out')
 `,
   });
@@ -384,8 +386,8 @@ test("listContributions defaults to 25 descending results and omits a cursor for
     assertions: `
 assert(type(result.contributions) == 'table' and #result.contributions == 0)
 assert(result.cursor == nil)
-assert(calls[1].sql:find("collection = '" .. ${lua(CONTRIBUTION)} .. "'", 1, true) and calls[1].values[1] == 26)
-assert(calls[1].sql:find('ORDER BY sorted.sort_at DESC, contribution.uri DESC', 1, true))
+assert(calls[1].sql:find("collection = '" .. ${lua(CONTRIBUTION)} .. "'", 1, true) and #calls[1].values == 0)
+assert(calls[1].sql:find(${lua(`ORDER BY ${SORT} DESC, (contribution.uri || '') DESC LIMIT 26`)}, 1, true))
 assert(#calls == 1, 'empty pages must not hydrate actors')
 `,
   });
@@ -395,7 +397,8 @@ assert(#calls == 1, 'empty pages must not hydrate actors')
     endpoint: "listContributions",
     params: { limit: "100" },
     queryResults: [[]],
-    assertions: "assert(calls[1].values[1] == 101, 'limit 100 must request one lookahead row')",
+    assertions:
+      "assert(calls[1].sql:find(' LIMIT 101) AS page', 1, true), 'limit 100 must request one lookahead row')",
   });
   assert.equal(upperLimit.status, 0, `${upperLimit.stderr}${upperLimit.stdout}`);
 });
