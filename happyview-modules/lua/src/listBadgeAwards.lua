@@ -163,18 +163,18 @@ end
 -- The cursor applies to the page only, so a total counts every match.
 local function indexed_award_page_sql(where, values, limit, cursor, direction, include_total)
   local matches = visible_records("award") .. " WHERE " .. table.concat(where, " AND ")
-  local sort = record_sort_key("award")
+  local sort, key = record_sort_key("award"), record_sort_uri("award")
   local page_filter = ""
   if cursor then
     values[#values + 1], values[#values + 2] = cursor.t, cursor.u
     local operator = direction == "asc" and ">" or "<"
-    page_filter = " AND (" .. sort .. ", award.uri) " .. operator .. " (($" .. (#values - 1) ..
+    page_filter = " AND (" .. sort .. ", " .. key .. ") " .. operator .. " (($" .. (#values - 1) ..
       ")::timestamptz, $" .. #values .. ")"
   end
   local ordering = direction == "asc" and "ASC" or "DESC"
   local page = "(SELECT award.uri, award.did, award.cid, award.indexed_at, award.record AS raw_record, " ..
     "award.record, " .. sort .. " AS sort_at FROM " .. matches .. page_filter .. " ORDER BY " .. sort .. " " ..
-    ordering .. ", award.uri " .. ordering .. " " .. sort_index_limit(limit) .. ") AS award " .. badge_award_page_joins()
+    ordering .. ", " .. key .. " " .. ordering .. " " .. sort_index_limit(limit) .. ") AS award " .. badge_award_page_joins()
   local order = " ORDER BY award.sort_at " .. ordering .. ", award.uri " .. ordering
   if not include_total then return badge_award_columns("award") .. " FROM " .. page .. order end
   -- The left join keeps the count on an empty page.

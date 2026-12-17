@@ -17,20 +17,20 @@ local function keyset_page_rows(page)
   local alias = page.alias or "happyview_records"
   local source = visible_records(page.alias)
   local values = page.values
-  local sort, uri = record_sort_key(page.alias), alias .. ".uri"
+  local sort, uri, key = record_sort_key(page.alias), alias .. ".uri", record_sort_uri(page.alias)
   local where = table.concat(page.where, " AND ")
   local filters = { where }
   if page.cursor then
     values[#values + 1], values[#values + 2] = page.cursor.t, page.cursor.u
     local operator = page.direction == "asc" and ">" or "<"
-    filters[#filters + 1] = "(" .. sort .. ", " .. uri .. ") " .. operator .. " (($" .. (#values - 1) ..
+    filters[#filters + 1] = "(" .. sort .. ", " .. key .. ") " .. operator .. " (($" .. (#values - 1) ..
       ")::timestamptz, $" .. #values .. ")"
   end
   local ordering = page.direction == "asc" and "ASC" or "DESC"
   local rows_sql = "SELECT " .. uri .. ", " .. alias .. ".did, " .. alias .. ".cid, " .. alias ..
     ".indexed_at::text AS indexed_at, " .. alias .. ".record, " .. sort .. " AS sort_at FROM " ..
     source .. " WHERE " .. table.concat(filters, " AND ") ..
-    " ORDER BY " .. sort .. " " .. ordering .. ", " .. uri .. " " .. ordering .. " " .. sort_index_limit(page.limit)
+    " ORDER BY " .. sort .. " " .. ordering .. ", " .. key .. " " .. ordering .. " " .. sort_index_limit(page.limit)
   local columns = "SELECT page.uri, page.did, page.cid, page.indexed_at, page.record, " ..
     "to_char(page.sort_at AT TIME ZONE 'UTC', " .. TIMESTAMP_FORMAT .. ") AS sort_timestamp"
   local order = " ORDER BY page.sort_at " .. ordering .. ", page.uri " .. ordering

@@ -358,7 +358,7 @@ dofile('lua/endpoints/listAcknowledgements.lua')
 local first = handle()
 assert(#first.acknowledgements == 0 and first.cursor == nil)
 assert(calls[1].sql:find("collection = '${ACKNOWLEDGEMENT}'", 1, true) and #calls[1].values == 0)
-assert(calls[1].sql:find("ORDER BY hc_record_sort_at(acknowledgement.record, acknowledgement.indexed_at, acknowledgement.created_at) DESC, acknowledgement.uri DESC LIMIT 26", 1, true), calls[1].sql)
+assert(calls[1].sql:find("ORDER BY hc_record_sort_at(acknowledgement.record, acknowledgement.indexed_at, acknowledgement.created_at) DESC, (acknowledgement.uri || '') DESC LIMIT 26", 1, true), calls[1].sql)
 assert(calls[1].sql:find('ORDER BY page.sort_at DESC, page.uri DESC', 1, true))
 params = { limit = '100' }
 local second = handle()
@@ -520,8 +520,8 @@ local second_cursor_json = second.cursor:gsub('..', function(pair) return string
 local second_cursor = json.decode(second_cursor_json)
 assert(second_cursor.t == '2026-01-01T00:00:00.000000Z' and second_cursor.u == '${secondUri}')
 -- The createdAt, indexed_at, created_at fallback is hc_record_sort_at's (migration 012).
-assert(calls[1].sql:find("ORDER BY hc_record_sort_at(acknowledgement.record, acknowledgement.indexed_at, acknowledgement.created_at) ASC, acknowledgement.uri ASC LIMIT 2", 1, true), calls[1].sql)
-assert(calls[4].sql:find("(hc_record_sort_at(acknowledgement.record, acknowledgement.indexed_at, acknowledgement.created_at), acknowledgement.uri) > (($1)::timestamptz, $2)", 1, true), calls[4].sql)
+assert(calls[1].sql:find("ORDER BY hc_record_sort_at(acknowledgement.record, acknowledgement.indexed_at, acknowledgement.created_at) ASC, (acknowledgement.uri || '') ASC LIMIT 2", 1, true), calls[1].sql)
+assert(calls[4].sql:find("(hc_record_sort_at(acknowledgement.record, acknowledgement.indexed_at, acknowledgement.created_at), (acknowledgement.uri || '')) > (($1)::timestamptz, $2)", 1, true), calls[4].sql)
 assert(calls[4].values[1] == '2025-01-01T00:00:00.000000Z' and calls[4].values[2] == '${firstUri}' and #calls[4].values == 2)
 assert(not calls[1].sql:find('sorted.sort_at IS NOT NULL', 1, true), 'bad createdAt rows use timestamp fallbacks instead of being dropped')
 `;

@@ -1060,14 +1060,14 @@ assert(cursor.d == 'desc' and cursor.t == '${fallbackTimestamp}' and cursor.u ==
 local sql = calls[1].sql
 -- hc_record_sort_at (migration 012) falls back from a missing or invalid createdAt
 -- to indexed_at, then the row's created_at; the cursor echoes the row's sort_timestamp.
-assert(sql:find("ORDER BY hc_record_sort_at(award.record, award.indexed_at, award.created_at) DESC, award.uri DESC LIMIT 2", 1, true), sql)
+assert(sql:find("ORDER BY hc_record_sort_at(award.record, award.indexed_at, award.created_at) DESC, (award.uri || '') DESC LIMIT 2", 1, true), sql)
 assert(sql:find('ORDER BY award.sort_at DESC, award.uri DESC', 1, true))
 assert(#calls[1].values == 0)
 params.cursor = result.cursor
 local next_page = handle()
 assert(#next_page.badgeAwards == 0)
 local cursor_sql = calls[4].sql
-assert(cursor_sql:find("(hc_record_sort_at(award.record, award.indexed_at, award.created_at), award.uri) < (($1)::timestamptz, $2)", 1, true), cursor_sql)
+assert(cursor_sql:find("(hc_record_sort_at(award.record, award.indexed_at, award.created_at), (award.uri || '')) < (($1)::timestamptz, $2)", 1, true), cursor_sql)
 assert(calls[4].values[1] == '${fallbackTimestamp}' and calls[4].values[2] == '${first.uri}' and #calls[4].values == 2)
 `,
   });
@@ -1107,14 +1107,14 @@ assert(cursor.d == 'desc' and cursor.t == '${fallbackTimestamp}' and cursor.u ==
 local sql = calls[1].sql
 -- hc_record_sort_at (migration 012) falls back from a missing or invalid createdAt
 -- to indexed_at, then the row's created_at; the cursor echoes the row's sort_timestamp.
-assert(sql:find("ORDER BY hc_record_sort_at(response.record, response.indexed_at, response.created_at) DESC, response.uri DESC LIMIT 2", 1, true), sql)
+assert(sql:find("ORDER BY hc_record_sort_at(response.record, response.indexed_at, response.created_at) DESC, (response.uri || '') DESC LIMIT 2", 1, true), sql)
 assert(sql:find('ORDER BY page.sort_at DESC, page.uri DESC', 1, true))
 assert(#calls[1].values == 0)
 params.cursor = result.cursor
 local next_page = handle()
 assert(#next_page.badgeResponses == 0)
 local cursor_sql = calls[4].sql
-assert(cursor_sql:find("(hc_record_sort_at(response.record, response.indexed_at, response.created_at), response.uri) < (($1)::timestamptz, $2)", 1, true), cursor_sql)
+assert(cursor_sql:find("(hc_record_sort_at(response.record, response.indexed_at, response.created_at), (response.uri || '')) < (($1)::timestamptz, $2)", 1, true), cursor_sql)
 assert(calls[4].values[1] == '${fallbackTimestamp}' and calls[4].values[2] == '${first.uri}' and #calls[4].values == 2)
 `,
   });

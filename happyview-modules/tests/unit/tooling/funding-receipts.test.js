@@ -347,8 +347,8 @@ test("listReceipts rejects invalid mixed party entries before querying and binds
     params: { sortDirection: "desc", cursor: cursor({ direction: "desc" }), limit: "1" },
     queryResults: [[row], []],
     assertions: `
-assert(calls[1].sql:find("(${SORT}, receipt.uri) < (($1)::timestamptz, $2)", 1, true))
-assert(calls[1].sql:find("ORDER BY ${SORT} DESC, receipt.uri DESC LIMIT 2", 1, true))
+assert(calls[1].sql:find("(${SORT}, (receipt.uri || '')) < (($1)::timestamptz, $2)", 1, true))
+assert(calls[1].sql:find("ORDER BY ${SORT} DESC, (receipt.uri || '') DESC LIMIT 2", 1, true))
 assert(calls[1].values[1] == '2025-01-02T03:04:05.000000Z')
 assert(calls[1].values[2] == 'at://${author}/${collection}/cursor')
 assert(#calls[1].values == 2)

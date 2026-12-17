@@ -656,7 +656,7 @@ local sql = calls[1].sql
 assert(not sql:find('did IN', 1, true), 'discovery listing must not restrict actor DIDs')
 assert(not sql:find('strpos', 1, true))
 -- hc_record_sort_at sorts by a valid zoned createdAt, else indexed_at, then the row's created_at.
-assert(sql:find("ORDER BY ${SORT} ASC, happyview_records.uri ASC LIMIT 2", 1, true))
+assert(sql:find("ORDER BY ${SORT} ASC, (uri || '') ASC LIMIT 2", 1, true))
 assert(sql:find('ORDER BY page.sort_at ASC, page.uri ASC', 1, true))
 assert(result.cursor ~= nil)
 local tokenJson = result.cursor:gsub('..', function(pair) return string.char(tonumber(pair, 16)) end)
@@ -744,8 +744,8 @@ test("listProfiles and searchProfiles apply the same direction-bound keyset curs
       ? `assert(calls[1].sql:find('(sorted.sort_at, candidate.uri) >', 1, true))
 assert(calls[1].sql:find('ORDER BY sorted.sort_at ASC, candidate.uri ASC', 1, true))
 assert(calls[1].values[${cursorIndex + 2}] == 2)`
-      : `assert(calls[1].sql:find("(${SORT}, happyview_records.uri) > (($1)::timestamptz, $2)", 1, true))
-assert(calls[1].sql:find("ORDER BY ${SORT} ASC, happyview_records.uri ASC LIMIT 2", 1, true))
+      : `assert(calls[1].sql:find("(${SORT}, (uri || '')) > (($1)::timestamptz, $2)", 1, true))
+assert(calls[1].sql:find("ORDER BY ${SORT} ASC, (uri || '') ASC LIMIT 2", 1, true))
 assert(#calls[1].values == 2)`;
     runLua({
       endpoint,
@@ -775,7 +775,7 @@ test("listProfiles and blank searchProfiles share defaults, views, and terminal 
       assertions: `
 assert(#result.profiles == 0 and result.cursor == nil)
 assert(calls[1].sql:find("collection = '${collection}'", 1, true) and #calls[1].values == 0)
-assert(calls[1].sql:find("ORDER BY ${SORT} DESC, happyview_records.uri DESC LIMIT 26", 1, true))
+assert(calls[1].sql:find("ORDER BY ${SORT} DESC, (uri || '') DESC LIMIT 26", 1, true))
 assert(not calls[1].sql:find('strpos', 1, true))
 `,
     });

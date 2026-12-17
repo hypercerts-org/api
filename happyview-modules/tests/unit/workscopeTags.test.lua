@@ -227,7 +227,7 @@ test("listing safely casts only valid zoned createdAt before timestamp fallbacks
   -- hc_record_sort_at (record validator migration 012) casts only a valid
   -- zoned createdAt and otherwise falls back to the guarded index time, then
   -- the row creation time; its rules are tested against the database.
-  assert_contains(sql, "ORDER BY " .. SORT .. " DESC, workscope_tag.uri DESC LIMIT 2",
+  assert_contains(sql, "ORDER BY " .. SORT .. " DESC, (workscope_tag.uri || '') DESC LIMIT 2",
     "fallback timestamps retain stable timestamp-and-URI ordering")
   assert_equal(sql:find("::timestamptz END", 1, true), nil, "no timestamp is cast inline")
 end)
@@ -239,7 +239,7 @@ test("ascending order and defaults are honored and cursors are direction-bound",
   local first = list_workscope_tags()
   assert_equal(first.workscopeTags[1].uri, uri_older)
   local query = db.calls[1]
-  assert_contains(query.sql, "ORDER BY " .. SORT .. " ASC, workscope_tag.uri ASC LIMIT 2")
+  assert_contains(query.sql, "ORDER BY " .. SORT .. " ASC, (workscope_tag.uri || '') ASC LIMIT 2")
   assert_equal(#query.values, 0)
 
   db.calls = {}
@@ -260,7 +260,7 @@ test("ascending order and defaults are honored and cursors are direction-bound",
   db.list_rows = {}
   list_workscope_tags()
   query = db.calls[1]
-  assert_contains(query.sql, "ORDER BY " .. SORT .. " DESC, workscope_tag.uri DESC LIMIT 26",
+  assert_contains(query.sql, "ORDER BY " .. SORT .. " DESC, (workscope_tag.uri || '') DESC LIMIT 26",
     "default page size is 25 with one lookahead")
   assert_equal(#query.values, 0)
 end)

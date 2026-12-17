@@ -512,7 +512,7 @@ test("organization visibility omission includes unlisted and unspecified records
 assert(#result.actors == 2 and result.actors[1].organization.record.visibility == 'unlisted')
 assert(result.actors[2].organization.record.visibility == nil and result.actors[2].profile == NULL)
 assert(not calls[1].sql:find('visibility', 1, true))
-assert(calls[1].sql:find("ORDER BY ${SORT} DESC, organization.uri DESC LIMIT 26", 1, true), 'sorts by createdAt with the indexed_at and created_at fallbacks')
+assert(calls[1].sql:find("ORDER BY ${SORT} DESC, (organization.uri || '') DESC LIMIT 26", 1, true), 'sorts by createdAt with the indexed_at and created_at fallbacks')
 assert(#calls[1].values == 0)
 `,
   });
@@ -565,8 +565,8 @@ test("organization listing cursors are direction-bound and use a strict keyset p
     tables: { page: [row], organizations: [row] },
     assertions: `
 assert(#result.actors == 1 and result.cursor == nil)
-assert(calls[1].sql:find("(${SORT}, organization.uri) < (($1)::timestamptz, $2)", 1, true))
-assert(calls[1].sql:find("ORDER BY ${SORT} DESC, organization.uri DESC LIMIT 2", 1, true))
+assert(calls[1].sql:find("(${SORT}, (organization.uri || '')) < (($1)::timestamptz, $2)", 1, true))
+assert(calls[1].sql:find("ORDER BY ${SORT} DESC, (organization.uri || '') DESC LIMIT 2", 1, true))
 assert(calls[1].values[1] == '2025-01-02T03:04:05.000000Z')
 assert(calls[1].values[2] == 'at://${actor}/${organizationCollection}/self')
 assert(#calls[1].values == 2)

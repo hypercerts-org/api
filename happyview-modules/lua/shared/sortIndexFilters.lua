@@ -1,7 +1,9 @@
 -- Filters with which a page may walk the sort index and stop after limit + 1
--- rows: the collection, an rkey and a list of record URIs (at most a page of
--- rows). Any other filter keeps the parsed path, where the filter's own index
--- narrows the rows before they are sorted:
+-- rows: the collection and an rkey. Any other filter keeps the parsed path,
+-- where the filter's own index narrows the rows before they are sorted:
+-- - a list of record URIs is at most a page of rows, which the primary key
+--   finds directly; a page that walked the sort index testing them could read
+--   the whole collection to find them;
 -- - a JSON field, an EXISTS or a text search has a guessed selectivity, and a
 --   page that walked the sort index testing it could read the whole
 --   collection to find a rare match;
@@ -12,7 +14,6 @@
 local SORT_INDEX_FILTERS = {
   "^collection = '[^']*'$",
   "^rkey = '[^']*'$",
-  "^uri IN %([%$%d, ]+%)$",
   "^FALSE$",
 }
 
@@ -50,4 +51,11 @@ end
 local function record_sort_key(alias)
   local prefix = alias and (alias .. ".") or ""
   return "hc_record_sort_at(" .. prefix .. "record, " .. prefix .. "indexed_at, " .. prefix .. "created_at)"
+end
+
+-- The tie-breaker as the index stores it: the URI as an expression, so pages
+-- order and continue by the index while lookups by URI (uri = ..., uri IN ...)
+-- do not match it and keep the primary key. Same text, same order as uri.
+local function record_sort_uri(alias)
+  return "(" .. (alias and (alias .. ".") or "") .. "uri || '')"
 end

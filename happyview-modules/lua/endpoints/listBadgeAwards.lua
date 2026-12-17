@@ -375,9 +375,11 @@ local function created_at_sort(alias)
 end
 
 -- Filters with which a page may walk the sort index and stop after limit + 1
--- rows: the collection, an rkey and a list of record URIs (at most a page of
--- rows). Any other filter keeps the parsed path, where the filter's own index
--- narrows the rows before they are sorted:
+-- rows: the collection and an rkey. Any other filter keeps the parsed path,
+-- where the filter's own index narrows the rows before they are sorted:
+-- - a list of record URIs is at most a page of rows, which the primary key
+--   finds directly; a page that walked the sort index testing them could read
+--   the whole collection to find them;
 -- - a JSON field, an EXISTS or a text search has a guessed selectivity, and a
 --   page that walked the sort index testing it could read the whole
 --   collection to find a rare match;
@@ -388,7 +390,6 @@ end
 local SORT_INDEX_FILTERS = {
   "^collection = '[^']*'$",
   "^rkey = '[^']*'$",
-  "^uri IN %([%$%d, ]+%)$",
   "^FALSE$",
 }
 
@@ -426,6 +427,13 @@ end
 local function record_sort_key(alias)
   local prefix = alias and (alias .. ".") or ""
   return "hc_record_sort_at(" .. prefix .. "record, " .. prefix .. "indexed_at, " .. prefix .. "created_at)"
+end
+
+-- The tie-breaker as the index stores it: the URI as an expression, so pages
+-- order and continue by the index while lookups by URI (uri = ..., uri IN ...)
+-- do not match it and keep the primary key. Same text, same order as uri.
+local function record_sort_uri(alias)
+  return "(" .. (alias and (alias .. ".") or "") .. "uri || '')"
 end
 
 local NULL = json.decode("null")
@@ -696,18 +704,18 @@ end
 -- The cursor applies to the page only, so a total counts every match.
 local function indexed_award_page_sql(where, values, limit, cursor, direction, include_total)
   local matches = visible_records("award") .. " WHERE " .. table.concat(where, " AND ")
-  local sort = record_sort_key("award")
+  local sort, key = record_sort_key("award"), record_sort_uri("award")
   local page_filter = ""
   if cursor then
     values[#values + 1], values[#values + 2] = cursor.t, cursor.u
     local operator = direction == "asc" and ">" or "<"
-    page_filter = " AND (" .. sort .. ", award.uri) " .. operator .. " (($" .. (#values - 1) ..
+    page_filter = " AND (" .. sort .. ", " .. key .. ") " .. operator .. " (($" .. (#values - 1) ..
       ")::timestamptz, $" .. #values .. ")"
   end
   local ordering = direction == "asc" and "ASC" or "DESC"
   local page = "(SELECT award.uri, award.did, award.cid, award.indexed_at, award.record AS raw_record, " ..
     "award.record, " .. sort .. " AS sort_at FROM " .. matches .. page_filter .. " ORDER BY " .. sort .. " " ..
-    ordering .. ", award.uri " .. ordering .. " " .. sort_index_limit(limit) .. ") AS award " .. badge_award_page_joins()
+    ordering .. ", " .. key .. " " .. ordering .. " " .. sort_index_limit(limit) .. ") AS award " .. badge_award_page_joins()
   local order = " ORDER BY award.sort_at " .. ordering .. ", award.uri " .. ordering
   if not include_total then return badge_award_columns("award") .. " FROM " .. page .. order end
   -- The left join keeps the count on an empty page.

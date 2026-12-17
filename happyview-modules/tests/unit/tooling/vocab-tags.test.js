@@ -280,7 +280,7 @@ test("listVocabTags defaults to 25 descending and omits a terminal cursor", asyn
 assert(#result.vocabTags == 0 and result.cursor == nil)
 assert(#calls == 1)
 assert(calls[1].sql:find("collection = 'org.hypercerts.vocab.tag'", 1, true) and #calls[1].values == 0)
-assert(calls[1].sql:find("ORDER BY ${SORT} DESC, happyview_records.uri DESC LIMIT 26", 1, true))
+assert(calls[1].sql:find("ORDER BY ${SORT} DESC, (uri || '') DESC LIMIT 26", 1, true))
 `,
   });
 });
@@ -343,7 +343,7 @@ test("listVocabTags pages by indexedAt then row created_at fallback and keeps nu
 assert(#result.vocabTags == 1 and result.vocabTags[1].uri == '${malformedCreatedAtUri}')
 assert(result.vocabTags[1].record.createdAt == 'not-a-datetime')
 -- hc_record_sort_at falls back to indexed_at, then the stored row's created_at.
-assert(calls[1].sql:find("ORDER BY ${SORT} ASC, happyview_records.uri ASC LIMIT 2", 1, true))
+assert(calls[1].sql:find("ORDER BY ${SORT} ASC, (uri || '') ASC LIMIT 2", 1, true))
 local firstCursor = json.decode(result.cursor:gsub('..', function(pair) return string.char(tonumber(pair, 16)) end))
 assert(firstCursor.t == '${firstFallback}' and firstCursor.u == '${malformedCreatedAtUri}')
 `,
@@ -360,7 +360,7 @@ assert(firstCursor.t == '${firstFallback}' and firstCursor.u == '${malformedCrea
     assertions: `
 assert(#result.vocabTags == 1 and result.vocabTags[1].uri == '${secondUri}')
 assert(result.vocabTags[1].indexedAt == NULL and result.vocabTags[1].record.createdAt == nil)
-assert(calls[1].sql:find("(${SORT}, happyview_records.uri) > (($1)::timestamptz, $2)", 1, true))
+assert(calls[1].sql:find("(${SORT}, (uri || '')) > (($1)::timestamptz, $2)", 1, true))
 local nextCursor = json.decode(result.cursor:gsub('..', function(pair) return string.char(tonumber(pair, 16)) end))
 assert(nextCursor.t == '${rowFallback}' and nextCursor.u == '${secondUri}')
 `,

@@ -531,9 +531,11 @@ local function created_at_sort(alias)
 end
 
 -- Filters with which a page may walk the sort index and stop after limit + 1
--- rows: the collection, an rkey and a list of record URIs (at most a page of
--- rows). Any other filter keeps the parsed path, where the filter's own index
--- narrows the rows before they are sorted:
+-- rows: the collection and an rkey. Any other filter keeps the parsed path,
+-- where the filter's own index narrows the rows before they are sorted:
+-- - a list of record URIs is at most a page of rows, which the primary key
+--   finds directly; a page that walked the sort index testing them could read
+--   the whole collection to find them;
 -- - a JSON field, an EXISTS or a text search has a guessed selectivity, and a
 --   page that walked the sort index testing it could read the whole
 --   collection to find a rare match;
@@ -544,7 +546,6 @@ end
 local SORT_INDEX_FILTERS = {
   "^collection = '[^']*'$",
   "^rkey = '[^']*'$",
-  "^uri IN %([%$%d, ]+%)$",
   "^FALSE$",
 }
 
@@ -582,6 +583,13 @@ end
 local function record_sort_key(alias)
   local prefix = alias and (alias .. ".") or ""
   return "hc_record_sort_at(" .. prefix .. "record, " .. prefix .. "indexed_at, " .. prefix .. "created_at)"
+end
+
+-- The tie-breaker as the index stores it: the URI as an expression, so pages
+-- order and continue by the index while lookups by URI (uri = ..., uri IN ...)
+-- do not match it and keep the primary key. Same text, same order as uri.
+local function record_sort_uri(alias)
+  return "(" .. (alias and (alias .. ".") or "") .. "uri || '')"
 end
 
 -- An optional true/false query flag: nil when omitted. HappyView can hand
@@ -667,20 +675,20 @@ local function keyset_page_rows(page)
   local alias = page.alias or "happyview_records"
   local source = visible_records(page.alias)
   local values = page.values
-  local sort, uri = record_sort_key(page.alias), alias .. ".uri"
+  local sort, uri, key = record_sort_key(page.alias), alias .. ".uri", record_sort_uri(page.alias)
   local where = table.concat(page.where, " AND ")
   local filters = { where }
   if page.cursor then
     values[#values + 1], values[#values + 2] = page.cursor.t, page.cursor.u
     local operator = page.direction == "asc" and ">" or "<"
-    filters[#filters + 1] = "(" .. sort .. ", " .. uri .. ") " .. operator .. " (($" .. (#values - 1) ..
+    filters[#filters + 1] = "(" .. sort .. ", " .. key .. ") " .. operator .. " (($" .. (#values - 1) ..
       ")::timestamptz, $" .. #values .. ")"
   end
   local ordering = page.direction == "asc" and "ASC" or "DESC"
   local rows_sql = "SELECT " .. uri .. ", " .. alias .. ".did, " .. alias .. ".cid, " .. alias ..
     ".indexed_at::text AS indexed_at, " .. alias .. ".record, " .. sort .. " AS sort_at FROM " ..
     source .. " WHERE " .. table.concat(filters, " AND ") ..
-    " ORDER BY " .. sort .. " " .. ordering .. ", " .. uri .. " " .. ordering .. " " .. sort_index_limit(page.limit)
+    " ORDER BY " .. sort .. " " .. ordering .. ", " .. key .. " " .. ordering .. " " .. sort_index_limit(page.limit)
   local columns = "SELECT page.uri, page.did, page.cid, page.indexed_at, page.record, " ..
     "to_char(page.sort_at AT TIME ZONE 'UTC', " .. TIMESTAMP_FORMAT .. ") AS sort_timestamp"
   local order = " ORDER BY page.sort_at " .. ordering .. ", page.uri " .. ordering

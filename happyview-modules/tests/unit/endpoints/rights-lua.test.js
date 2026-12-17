@@ -222,7 +222,7 @@ test("listRights paginates in both directions and rejects a cursor used with ano
         local ascending = sql:find("ORDER BY page.sort_at ASC, page.uri ASC", 1, true) ~= nil
         local direction = ascending and "asc" or "desc"
         local matches = {}
-        local has_cursor = sql:find("(hc_record_sort_at(rights.record, rights.indexed_at, rights.created_at), rights.uri) " .. (ascending and ">" or "<") .. " (($" .. (#values - 1) .. ")::timestamptz, $" .. #values .. ")", 1, true) ~= nil
+        local has_cursor = sql:find("(hc_record_sort_at(rights.record, rights.indexed_at, rights.created_at), (rights.uri || '')) " .. (ascending and ">" or "<") .. " (($" .. (#values - 1) .. ")::timestamptz, $" .. #values .. ")", 1, true) ~= nil
         local cursor_time, cursor_uri
         if has_cursor then
           cursor_time, cursor_uri = values[#values - 1], values[#values]

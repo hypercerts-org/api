@@ -4,6 +4,7 @@
 //   - Writes between page reads show up on the next read.
 //   - Plain pages of every chronological list walk the index; pages filtered
 //     on a JSON field or an author keep their own path.
+//   - Lookups by URI keep the primary key.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test, { after } from "node:test";
@@ -133,7 +134,11 @@ function assertPageFromIndex(plan, label, { cursor = false } = {}) {
   }
   if (cursor) {
     assert.ok(
-      scans.some((scan) => /ROW\(hc_record_sort_at\(/.test(scan["Index Cond"] ?? "")),
+      scans.some((scan) =>
+        /ROW\(hc_record_sort_at\(.*\((\w+\.)?uri \|\| ''::text\)\) [<>] ROW\(/.test(
+          scan["Index Cond"] ?? "",
+        ),
+      ),
       `${label}: the cursor is not part of the index scan's condition`,
     );
   }
@@ -191,6 +196,73 @@ test("a page filtered on a JSON field or an author keeps its own path, not the s
         `${name} ${JSON.stringify(params)} walks the sort index`,
       );
       if (index) assert.ok(used.includes(index), `${name} does not use ${index}`);
+    }
+  }
+});
+
+// PostgreSQL can match uri = ANY (...) to an index's third column and scan
+// every entry of the collection for it (PostgreSQL 18 skip-scans the sort
+// column; 17 reads the collection's range). The index stores the URI as
+// (uri || ''), so a lookup by URI never becomes a condition on this index and
+// keeps the primary key.
+test("the sort index cannot serve a lookup by URI, even as the only index (S3)", async () => {
+  const own = await createDatabase();
+  const { rows } = await own.query(
+    "SELECT indexname FROM pg_indexes WHERE tablename = 'happyview_records' AND indexname <> 'hc_record_sort'",
+  );
+  await own.exec("ALTER TABLE happyview_records DROP CONSTRAINT IF EXISTS happyview_records_pkey");
+  for (const { indexname } of rows) await own.exec(`DROP INDEX IF EXISTS "${indexname}"`);
+  await own.exec("SET enable_seqscan = off");
+  for (const lookup of ["uri = ANY ($1::text[])", "uri = ($1::text[])[1]"]) {
+    const { rows: plan } = await own.query(
+      `EXPLAIN (FORMAT JSON) SELECT uri FROM happyview_records WHERE collection = 'org.hypercerts.claim.activity' AND ${lookup}`,
+      [["at://did:plc:a/org.hypercerts.claim.activity/1"]],
+    );
+    const scans = nodes(plan[0]["QUERY PLAN"][0].Plan).filter(
+      (node) => node["Index Name"] === "hc_record_sort",
+    );
+    assert.ok(scans.length > 0, `${lookup}: the plan does not read the sort index`);
+    for (const scan of scans) {
+      assert.doesNotMatch(scan["Index Cond"] ?? "", /\buri = /, `${lookup} is an index condition`);
+    }
+  }
+  await own.close();
+});
+
+test("lookups by URI are never a condition on the sort index (S3)", async () => {
+  const uris = async (collection) =>
+    (
+      await plans.query(
+        "SELECT uri FROM happyview_records WHERE collection = $1 ORDER BY uri LIMIT 100",
+        [collection],
+      )
+    ).rows.map((row) => row.uri);
+  const activities = await uris("org.hypercerts.claim.activity");
+  const cases = [
+    ["listActivities", { uris: activities }],
+    ["searchActivities", { search: "test", uris: activities }],
+    ["listCollections", { uris: await uris("org.hypercerts.collection") }],
+    ["listContributions", { uris: await uris("org.hypercerts.claim.contribution") }],
+    [
+      "listContributorInformation",
+      { uris: await uris("org.hypercerts.claim.contributorInformation") },
+    ],
+    [
+      "searchBadgeDefinitions",
+      { search: "ltd", uris: await uris("app.certified.badge.definition") },
+    ],
+  ];
+  for (const [name, params] of cases) {
+    assert.ok(params.uris.length > 0, `${name}: no fixture URIs`);
+    for (const generic of [true, false]) {
+      const plan = await queryPlan(plans, source(name), params, { generic });
+      for (const scan of nodes(plan).filter((node) => node["Index Name"] === "hc_record_sort")) {
+        assert.doesNotMatch(
+          scan["Index Cond"] ?? "",
+          /\(uri = /,
+          `${name} ${generic ? "generic" : "custom"}: looks up URIs in the sort index`,
+        );
+      }
     }
   }
 });

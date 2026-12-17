@@ -387,7 +387,7 @@ test("listContributions defaults to 25 descending results and omits a cursor for
 assert(type(result.contributions) == 'table' and #result.contributions == 0)
 assert(result.cursor == nil)
 assert(calls[1].sql:find("collection = '" .. ${lua(CONTRIBUTION)} .. "'", 1, true) and #calls[1].values == 0)
-assert(calls[1].sql:find(${lua(`ORDER BY ${SORT} DESC, contribution.uri DESC LIMIT 26`)}, 1, true))
+assert(calls[1].sql:find(${lua(`ORDER BY ${SORT} DESC, (contribution.uri || '') DESC LIMIT 26`)}, 1, true))
 assert(#calls == 1, 'empty pages must not hydrate actors')
 `,
   });
