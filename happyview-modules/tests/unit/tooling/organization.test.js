@@ -8,6 +8,9 @@ import { lua } from "../helpers/lua.js";
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
 const organizationCollection = "app.certified.actor.organization";
+// The indexed sort key a plain page orders by (sortIndexFilters.lua record_sort_key).
+const SORT =
+  "hc_record_sort_at(organization.record, organization.indexed_at, organization.created_at)";
 const profileCollection = "app.certified.actor.profile";
 const locationCollection = "app.certified.location";
 const actor = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
@@ -509,9 +512,8 @@ test("organization visibility omission includes unlisted and unspecified records
 assert(#result.actors == 2 and result.actors[1].organization.record.visibility == 'unlisted')
 assert(result.actors[2].organization.record.visibility == nil and result.actors[2].profile == NULL)
 assert(not calls[1].sql:find('visibility', 1, true))
-assert(calls[1].sql:find('indexed_at', 1, true) and calls[1].sql:find('created_at', 1, true))
-assert(calls[1].sql:find('ORDER BY sorted.sort_at DESC, organization.uri DESC', 1, true))
-assert(calls[1].values[1] == 26)
+assert(calls[1].sql:find("ORDER BY ${SORT} DESC, (organization.uri || '') DESC LIMIT 26", 1, true), 'sorts by createdAt with the indexed_at and created_at fallbacks')
+assert(#calls[1].values == 0)
 `,
   });
 });
@@ -563,11 +565,11 @@ test("organization listing cursors are direction-bound and use a strict keyset p
     tables: { page: [row], organizations: [row] },
     assertions: `
 assert(#result.actors == 1 and result.cursor == nil)
-assert(calls[1].sql:find('(sorted.sort_at, organization.uri) <', 1, true))
-assert(calls[1].sql:find('ORDER BY sorted.sort_at DESC, organization.uri DESC', 1, true))
+assert(calls[1].sql:find("(${SORT}, (organization.uri || '')) < (($1)::timestamptz, $2)", 1, true))
+assert(calls[1].sql:find("ORDER BY ${SORT} DESC, (organization.uri || '') DESC LIMIT 2", 1, true))
 assert(calls[1].values[1] == '2025-01-02T03:04:05.000000Z')
 assert(calls[1].values[2] == 'at://${actor}/${organizationCollection}/self')
-assert(calls[1].values[3] == 2)
+assert(#calls[1].values == 2)
 `,
   });
   runLua({

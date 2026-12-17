@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { PGlite } from "@electric-sql/pglite";
+import { migrationSource } from "../../pglite/happyview.js";
 import { runCases } from "../list-cases/harness.js";
 
 const COLLECTION = "org.hypercerts.collection";
@@ -62,6 +63,8 @@ async function database(rows) {
     CREATE SCHEMA hc_validation;
     CREATE TABLE hc_validation.invalid_records (uri text PRIMARY KEY, cid text, collection text);
   `);
+  // The lists sort by hc_record_sort_at.
+  await db.exec(migrationSource("012_record_sort_timestamp.sql"));
   for (const r of rows) {
     await db.query("INSERT INTO happyview_records VALUES ($1, $2, $3, $4, $5, $6, $7, $7)", [
       r.uri,
@@ -83,7 +86,7 @@ async function page(db, endpoint, params) {
   const [captured] = runCases(source(endpoint), [{ name: endpoint, params }]);
   assert.ok(captured.calls[0], captured.outcome.error);
   const { sql, binds } = captured.calls[0];
-  const queried = await db.query(sql, binds ?? []);
+  const queried = await db.query(sql, Array.isArray(binds) ? binds : []);
   // HappyView's db.raw leaves SQL NULL columns out of the row.
   const rows = queried.rows.map((found) =>
     Object.fromEntries(Object.entries(found).filter(([, value]) => value !== null)),

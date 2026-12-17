@@ -110,6 +110,7 @@ async function listRightsSources() {
     read("lua/shared/listQuery.lua"),
     read("lua/shared/listWhere.lua"),
     read("lua/shared/createdAtSort.lua"),
+    read("lua/shared/sortIndexFilters.lua"),
     read("lua/shared/queryFlag.lua"),
     read("lua/shared/includeTotal.lua"),
     read("lua/shared/rankedKeyset.lua"),
@@ -218,13 +219,13 @@ test("listRights paginates in both directions and rejects a cursor used with ano
         if sql:find("collection = 'app.certified.actor.profile'", 1, true) or sql:find("collection = 'app.certified.actor.organization'", 1, true) then return {} end
         assert(sql:find("collection = 'org.hypercerts.claim.rights'", 1, true))
         query_count = query_count + 1
-        local ascending = sql:find("ORDER BY sorted.sort_at ASC", 1, true) ~= nil
+        local ascending = sql:find("ORDER BY page.sort_at ASC, page.uri ASC", 1, true) ~= nil
         local direction = ascending and "asc" or "desc"
         local matches = {}
-        local has_cursor = sql:find("(sorted.sort_at, rights.uri)", 1, true) ~= nil
+        local has_cursor = sql:find("(hc_record_sort_at(rights.record, rights.indexed_at, rights.created_at), (rights.uri || '')) " .. (ascending and ">" or "<") .. " (($" .. (#values - 1) .. ")::timestamptz, $" .. #values .. ")", 1, true) ~= nil
         local cursor_time, cursor_uri
         if has_cursor then
-          cursor_time, cursor_uri = values[#values - 2], values[#values - 1]
+          cursor_time, cursor_uri = values[#values - 1], values[#values]
         end
         for _, row in ipairs(rows) do
           local include = true
@@ -241,7 +242,9 @@ test("listRights paginates in both directions and rejects a cursor used with ano
             (left.sort_timestamp ~= right.sort_timestamp or left.uri ~= right.uri))
         end)
         local result = {}
-        for index = 1, math.min(values[#values], #matches) do result[index] = matches[index] end
+        local limit = tonumber(sql:match(" LIMIT (%d+)%) AS page "))
+        assert(limit, "the limit is written into the SQL, not bound")
+        for index = 1, math.min(limit, #matches) do result[index] = matches[index] end
         return result
       end
     }`,

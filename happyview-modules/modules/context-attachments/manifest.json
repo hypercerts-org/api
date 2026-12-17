@@ -64,6 +64,7 @@
         "../../lua/shared/listWhere.lua",
         "../../lua/shared/arrayContains.lua",
         "../../lua/shared/createdAtSort.lua",
+        "../../lua/shared/sortIndexFilters.lua",
         "../../lua/shared/queryFlag.lua",
         "../../lua/shared/includeTotal.lua",
         "../../lua/shared/rankedKeyset.lua",

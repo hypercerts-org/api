@@ -1058,16 +1058,17 @@ assert(#result.badgeAwards == 1 and result.cursor ~= nil)
 local cursor = json.decode(result.cursor)
 assert(cursor.d == 'desc' and cursor.t == '${fallbackTimestamp}' and cursor.u == '${first.uri}')
 local sql = calls[1].sql
-assert(sql:find("jsonb_typeof(award.record::jsonb->'createdAt') = 'string'", 1, true))
-assert(sql:find("pg_input_is_valid(award.record::jsonb->>'createdAt', 'timestamptz')", 1, true))
-assert(sql:find('COALESCE(award.indexed_at::timestamptz, award.created_at::timestamptz)', 1, true))
+-- hc_record_sort_at (migration 012) falls back from a missing or invalid createdAt
+-- to indexed_at, then the row's created_at; the cursor echoes the row's sort_timestamp.
+assert(sql:find("ORDER BY hc_record_sort_at(award.record, award.indexed_at, award.created_at) DESC, (award.uri || '') DESC LIMIT 2", 1, true), sql)
 assert(sql:find('ORDER BY award.sort_at DESC, award.uri DESC', 1, true))
+assert(#calls[1].values == 0)
 params.cursor = result.cursor
 local next_page = handle()
 assert(#next_page.badgeAwards == 0)
 local cursor_sql = calls[4].sql
-assert(cursor_sql:find('(sort_at, uri) <', 1, true))
-assert(calls[4].values[1] == '${fallbackTimestamp}' and calls[4].values[2] == '${first.uri}')
+assert(cursor_sql:find("(hc_record_sort_at(award.record, award.indexed_at, award.created_at), (award.uri || '')) < (($1)::timestamptz, $2)", 1, true), cursor_sql)
+assert(calls[4].values[1] == '${fallbackTimestamp}' and calls[4].values[2] == '${first.uri}' and #calls[4].values == 2)
 `,
   });
 });
@@ -1104,16 +1105,17 @@ assert(#result.badgeResponses == 1 and result.cursor ~= nil)
 local cursor = json.decode(result.cursor)
 assert(cursor.d == 'desc' and cursor.t == '${fallbackTimestamp}' and cursor.u == '${first.uri}')
 local sql = calls[1].sql
-assert(sql:find("jsonb_typeof(response.record::jsonb->'createdAt') = 'string'", 1, true))
-assert(sql:find("pg_input_is_valid(response.record::jsonb->>'createdAt', 'timestamptz')", 1, true))
-assert(sql:find('COALESCE(response.indexed_at::timestamptz, response.created_at::timestamptz)', 1, true))
-assert(sql:find('ORDER BY sorted.sort_at DESC, response.uri DESC', 1, true))
+-- hc_record_sort_at (migration 012) falls back from a missing or invalid createdAt
+-- to indexed_at, then the row's created_at; the cursor echoes the row's sort_timestamp.
+assert(sql:find("ORDER BY hc_record_sort_at(response.record, response.indexed_at, response.created_at) DESC, (response.uri || '') DESC LIMIT 2", 1, true), sql)
+assert(sql:find('ORDER BY page.sort_at DESC, page.uri DESC', 1, true))
+assert(#calls[1].values == 0)
 params.cursor = result.cursor
 local next_page = handle()
 assert(#next_page.badgeResponses == 0)
 local cursor_sql = calls[4].sql
-assert(cursor_sql:find('(sorted.sort_at, response.uri) <', 1, true))
-assert(calls[4].values[1] == '${fallbackTimestamp}' and calls[4].values[2] == '${first.uri}')
+assert(cursor_sql:find("(hc_record_sort_at(response.record, response.indexed_at, response.created_at), (response.uri || '')) < (($1)::timestamptz, $2)", 1, true), cursor_sql)
+assert(calls[4].values[1] == '${fallbackTimestamp}' and calls[4].values[2] == '${first.uri}' and #calls[4].values == 2)
 `,
   });
 });

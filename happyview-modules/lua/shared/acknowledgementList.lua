@@ -21,16 +21,6 @@ local function acknowledgement_filter_values(key, format)
   end)
 end
 
-local function acknowledgement_sort_expression()
-  local created = "acknowledgement.record::jsonb->>'createdAt'"
-  local pattern = "^[0-9]{4}-[0-9]{2}-[0-9]{2}T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]([.][0-9]+)?(Z|[+-]([01][0-9]|2[0-3]):[0-5][0-9])$"
-  local record_timestamp = "CASE WHEN jsonb_typeof(acknowledgement.record::jsonb->'createdAt') = 'string' AND " .. created ..
-    " ~ '" .. pattern .. "' AND " .. created .. " !~ '-00:00$' AND pg_input_is_valid(" .. created ..
-    ", 'timestamptz') THEN (" .. created .. ")::timestamptz ELSE NULL END"
-  return "COALESCE(" .. record_timestamp .. ", acknowledgement.indexed_at::timestamptz, " ..
-    "acknowledgement.created_at::timestamptz)"
-end
-
 local function acknowledgement_list_query(authors, subjects, limit, cursor, direction)
   local where, values = { "acknowledgement.collection = " .. collection_literal(ACKNOWLEDGEMENT) }, {}
   local uris = record_uri_values(params, ACKNOWLEDGEMENT)
@@ -41,7 +31,7 @@ local function acknowledgement_list_query(authors, subjects, limit, cursor, dire
 
   return query_record_page({
     query = acknowledgement_query, failure = "AcknowledgementQueryFailed",
-    alias = "acknowledgement", sort_key = acknowledgement_sort_expression(), where = where, values = values,
+    alias = "acknowledgement", sort_key = created_at_sort("acknowledgement"), where = where, values = values,
     limit = limit, cursor = cursor, direction = direction, include_total = parse_include_total(params),
   })
 end

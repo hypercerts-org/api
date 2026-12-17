@@ -317,10 +317,11 @@ assert(result.evmLinks[2].record.createdAt == nil, 'the source record must not b
 assert(result.evmLinks[2].record.proof.signature == 'preserve-missing-time')
 assert(result.evmLinks[2].indexedAt == null, 'SQL NULL indexed_at must be explicit JSON null')
 local sql = list_queries[1].sql
-assert(sql:find("jsonb_typeof(link.record::jsonb->'createdAt') = 'string'", 1, true))
-assert(sql:find('pg_input_is_valid', 1, true), 'untrusted timestamp casts must be guarded')
-assert(sql:find('COALESCE(link.indexed_at::timestamptz, link.created_at::timestamptz)', 1, true), 'missing or invalid timestamps must fall back to index then row creation time')
-assert(sql:find('ORDER BY sorted.sort_at ASC, link.uri ASC', 1, true))
+-- hc_record_sort_at (migration 012) falls back from an invalid or missing
+-- createdAt to indexed_at, then the row's created_at, without dropping the row.
+assert(sql:find("ORDER BY hc_record_sort_at(link.record, link.indexed_at, link.created_at) ASC, (link.uri || '') ASC LIMIT 3", 1, true), sql)
+assert(sql:find('ORDER BY page.sort_at ASC, page.uri ASC', 1, true))
+assert(not sql:find('sort_at IS NOT NULL', 1, true), 'records without a valid createdAt must not be dropped')
 `,
   });
 });

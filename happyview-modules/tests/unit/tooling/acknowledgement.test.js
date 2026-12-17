@@ -357,12 +357,13 @@ db = {
 dofile('lua/endpoints/listAcknowledgements.lua')
 local first = handle()
 assert(#first.acknowledgements == 0 and first.cursor == nil)
-assert(calls[1].sql:find("collection = '${ACKNOWLEDGEMENT}'", 1, true) and calls[1].values[1] == 26)
-assert(calls[1].sql:find('ORDER BY sorted.sort_at DESC, acknowledgement.uri DESC', 1, true))
+assert(calls[1].sql:find("collection = '${ACKNOWLEDGEMENT}'", 1, true) and #calls[1].values == 0)
+assert(calls[1].sql:find("ORDER BY hc_record_sort_at(acknowledgement.record, acknowledgement.indexed_at, acknowledgement.created_at) DESC, (acknowledgement.uri || '') DESC LIMIT 26", 1, true), calls[1].sql)
+assert(calls[1].sql:find('ORDER BY page.sort_at DESC, page.uri DESC', 1, true))
 params = { limit = '100' }
 local second = handle()
 assert(#second.acknowledgements == 0 and second.cursor == nil)
-assert(calls[2].values[1] == 101, 'the maximum page size fetches one lookahead row')
+assert(calls[2].sql:find(' LIMIT 101)', 1, true) and #calls[2].values == 0, 'the maximum page size fetches one lookahead row')
 fail_query = true
 local ok, failure = pcall(handle)
 assert(not ok and tostring(failure):find('AcknowledgementQueryFailed:', 1, true))
@@ -518,9 +519,10 @@ assert(second.acknowledgements[1].indexedAt == NULL)
 local second_cursor_json = second.cursor:gsub('..', function(pair) return string.char(tonumber(pair, 16)) end)
 local second_cursor = json.decode(second_cursor_json)
 assert(second_cursor.t == '2026-01-01T00:00:00.000000Z' and second_cursor.u == '${secondUri}')
-assert(calls[1].sql:find('COALESCE(', 1, true))
-assert(calls[1].sql:find('acknowledgement.indexed_at::timestamptz', 1, true))
-assert(calls[1].sql:find('acknowledgement.created_at::timestamptz', 1, true))
+-- The createdAt, indexed_at, created_at fallback is hc_record_sort_at's (migration 012).
+assert(calls[1].sql:find("ORDER BY hc_record_sort_at(acknowledgement.record, acknowledgement.indexed_at, acknowledgement.created_at) ASC, (acknowledgement.uri || '') ASC LIMIT 2", 1, true), calls[1].sql)
+assert(calls[4].sql:find("(hc_record_sort_at(acknowledgement.record, acknowledgement.indexed_at, acknowledgement.created_at), (acknowledgement.uri || '')) > (($1)::timestamptz, $2)", 1, true), calls[4].sql)
+assert(calls[4].values[1] == '2025-01-01T00:00:00.000000Z' and calls[4].values[2] == '${firstUri}' and #calls[4].values == 2)
 assert(not calls[1].sql:find('sorted.sort_at IS NOT NULL', 1, true), 'bad createdAt rows use timestamp fallbacks instead of being dropped')
 `;
   return spawnSync("lua5.4", ["-e", source], { cwd: root, encoding: "utf8" });

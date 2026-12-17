@@ -133,7 +133,8 @@ function record(nsid, label, head, base) {
   differences.push({ endpoint: nsid, label: label.slice(0, 300), diff });
 }
 
-async function call(nsid, search) {
+/** The working tree's outcome; with `{ minted: "base" }`, the base's outcome once both ran. */
+async function call(nsid, search, { minted = "head" } = {}) {
   const endpoint = endpoints.get(nsid);
   const params = queryParams(search, endpoint.parameters);
   // A Lua runtime error is a 500 in HappyView, so it compares as an error.
@@ -151,8 +152,9 @@ async function call(nsid, search) {
     return head;
   }
   const label = `${nsid}?${search}${scriptVariables ? " (switch-off)" : ""}`;
-  record(nsid, label, head, await run(endpoint.base));
-  return head;
+  const base = await run(endpoint.base);
+  record(nsid, label, head, base);
+  return minted === "base" ? base : head;
 }
 
 // HappyView's answers: the handler's result, or its 500 for a Lua error.
@@ -191,7 +193,9 @@ async function runSuites(files) {
   for (const line of failed) process.stdout.write(`  ${line}\n`);
 }
 
-// Up to three pages each way, with totals where a list has them.
+// Up to three pages each way, with totals where a list has them. Each next
+// page uses the cursor the base minted, so both handlers answer a cursor from
+// the base: a cursor issued before a deploy must keep working after it.
 async function walk(nsid, { properties }) {
   for (const sortDirection of properties.sortDirection ? ["desc", "asc"] : [undefined]) {
     let cursor;
@@ -200,7 +204,7 @@ async function walk(nsid, { properties }) {
       if (sortDirection) search.set("sortDirection", sortDirection);
       if (properties.includeTotal) search.set("includeTotal", "true");
       if (cursor) search.set("cursor", cursor);
-      cursor = (await call(nsid, search)).result?.cursor;
+      cursor = (await call(nsid, search, { minted: "base" })).result?.cursor;
     }
   }
 }

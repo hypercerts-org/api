@@ -20,6 +20,7 @@ const sharedSources = [
   "lua/shared/listCursor.lua",
   "lua/shared/listQuery.lua",
   "lua/shared/createdAtSort.lua",
+  "lua/shared/sortIndexFilters.lua",
   "lua/shared/queryFlag.lua",
   "lua/shared/includeTotal.lua",
   "lua/shared/rankedKeyset.lua",
@@ -121,6 +122,8 @@ const tagRow = {
   indexed_at: "2025-02-01T00:00:01.000Z",
   record: "tag-record",
 };
+// The indexed sort key a plain page orders by (sortIndexFilters.lua record_sort_key); vocab tags use no alias.
+const SORT = "hc_record_sort_at(record, indexed_at, created_at)";
 const firstAuthor = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
 const secondAuthor = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
 const pageTimestamp = "2025-02-01T00:00:00.000000Z";
@@ -276,8 +279,8 @@ test("listVocabTags defaults to 25 descending and omits a terminal cursor", asyn
     assertions: `
 assert(#result.vocabTags == 0 and result.cursor == nil)
 assert(#calls == 1)
-assert(calls[1].sql:find("collection = 'org.hypercerts.vocab.tag'", 1, true) and calls[1].values[1] == 26)
-assert(calls[1].sql:find('ORDER BY sorted.sort_at DESC, candidate.uri DESC', 1, true))
+assert(calls[1].sql:find("collection = 'org.hypercerts.vocab.tag'", 1, true) and #calls[1].values == 0)
+assert(calls[1].sql:find("ORDER BY ${SORT} DESC, (uri || '') DESC LIMIT 26", 1, true))
 `,
   });
 });
@@ -339,8 +342,8 @@ test("listVocabTags pages by indexedAt then row created_at fallback and keeps nu
     assertions: `
 assert(#result.vocabTags == 1 and result.vocabTags[1].uri == '${malformedCreatedAtUri}')
 assert(result.vocabTags[1].record.createdAt == 'not-a-datetime')
-assert(calls[1].sql:find('COALESCE(indexed_at::timestamptz, created_at::timestamptz)', 1, true))
-assert(calls[1].sql:find('ORDER BY sorted.sort_at ASC, candidate.uri ASC', 1, true))
+-- hc_record_sort_at falls back to indexed_at, then the stored row's created_at.
+assert(calls[1].sql:find("ORDER BY ${SORT} ASC, (uri || '') ASC LIMIT 2", 1, true))
 local firstCursor = json.decode(result.cursor:gsub('..', function(pair) return string.char(tonumber(pair, 16)) end))
 assert(firstCursor.t == '${firstFallback}' and firstCursor.u == '${malformedCreatedAtUri}')
 `,
@@ -357,7 +360,7 @@ assert(firstCursor.t == '${firstFallback}' and firstCursor.u == '${malformedCrea
     assertions: `
 assert(#result.vocabTags == 1 and result.vocabTags[1].uri == '${secondUri}')
 assert(result.vocabTags[1].indexedAt == NULL and result.vocabTags[1].record.createdAt == nil)
-assert(calls[1].sql:find('(sorted.sort_at, candidate.uri) > (($1)::timestamptz, $2)', 1, true))
+assert(calls[1].sql:find("(${SORT}, (uri || '')) > (($1)::timestamptz, $2)", 1, true))
 local nextCursor = json.decode(result.cursor:gsub('..', function(pair) return string.char(tonumber(pair, 16)) end))
 assert(nextCursor.t == '${rowFallback}' and nextCursor.u == '${secondUri}')
 `,
