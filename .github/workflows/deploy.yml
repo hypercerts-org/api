@@ -123,8 +123,12 @@ jobs:
         env:
           COMMIT: ${{ inputs.commit }}
           BRANCH: ${{ needs.resolve.outputs.branch }}
+        # Resolve the branch by its exact ref. "origin/<branch>" resolves to a tag of
+        # that name before the remote branch, so a pushed tag could stand in for it.
         run: |
-          git merge-base --is-ancestor "$COMMIT" "origin/$BRANCH" || {
+          tip=$(git show-ref --verify --hash "refs/remotes/origin/$BRANCH") || {
+            echo "::error::refs/remotes/origin/$BRANCH was not fetched, so $COMMIT cannot be checked against $BRANCH." >&2; exit 1; }
+          git merge-base --is-ancestor "$COMMIT" "$tip" || {
             echo "::error::$COMMIT is not on $BRANCH. Only commits that were merged to the environment's branch can be redeployed to it." >&2; exit 1; }
 
       - name: Set up pnpm
@@ -144,7 +148,8 @@ jobs:
           HAPPYVIEW_BASE_URL: ${{ vars.HAPPYVIEW_BASE_URL }}
           HAPPYVIEW_ADMIN_TOKEN: ${{ secrets.HAPPYVIEW_ADMIN_TOKEN }}
           # Optional read-only URL for this environment's HappyView database. When set, the installer
-          # refuses to install unless the record validator's hc_validation schema exists there.
+          # refuses to install unless the record validator's migrations (hc_validation.invalid_records,
+          # the functions of migrations 011 and 012, and a valid hc_record_sort index) have run there.
           HYPERCERTS_VALIDATION_DATABASE_URL: ${{ secrets.HYPERCERTS_VALIDATION_DATABASE_URL }}
         # The repo is the source of truth: replace any differing installed assets.
         run: pnpm --filter @hypercerts-org/happyview-modules install:api --override

@@ -12,6 +12,8 @@ const root = fileURLToPath(new URL("../../../", import.meta.url));
 const collection = "app.certified.actor.profile";
 const actor = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
 const secondActor = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
+// The indexed sort key a plain profile page orders by (sortIndexFilters.lua record_sort_key).
+const SORT = "hc_record_sort_at(record, indexed_at, created_at)";
 const indexedAt = "2025-01-02T03:04:05.000Z";
 
 function profileRow(did, id, record, createdAt) {
@@ -184,11 +186,15 @@ test("profile module installs all four endpoint Lexicons and generated handlers"
     "lex:org.hypercerts.api.defs#profileView",
   );
   assert.match(getProfile.defs.main.description, /configured resolver/i);
+  assert.match(getProfile.defs.main.description, /resolveMiniDoc/);
+  assert.match(getProfile.defs.main.description, /same handle/i);
+  assert.match(getProfile.defs.main.description, /A DID makes no resolver call/);
+  assert.doesNotMatch(getProfile.defs.main.description, /resolveHandle/);
   assert.match(
     getProfile.defs.main.description,
     /no DID document is fetched for independent verification/i,
   );
-  assert.doesNotMatch(getProfile.defs.main.description, /claims the handle|alsoKnownAs/i);
+  assert.doesNotMatch(getProfile.defs.main.description, /alsoKnownAs/i);
   assert.ok(
     getProfile.defs.main.errors.some(
       ({ name, description }) =>
@@ -222,15 +228,26 @@ test("profile module installs all four endpoint Lexicons and generated handlers"
 
   const listParameters = listProfiles.defs.main.parameters.properties;
   const searchParameters = searchProfiles.defs.main.parameters.properties;
-  assert.deepEqual(Object.keys(listParameters).sort(), ["cursor", "limit", "sortDirection"]);
+  assert.deepEqual(Object.keys(listParameters).sort(), [
+    "cursor",
+    "excludeUnlisted",
+    "hasOrganizationRecord",
+    "includeTotal",
+    "limit",
+    "sortDirection",
+  ]);
   assert.equal(listParameters.actors, undefined, "listing must not expose an actor filter");
   assert.equal(listParameters.search, undefined, "listing must not expose text search");
   assert.deepEqual(searchProfiles.defs.main.parameters.required, ["search"]);
   assert.deepEqual(Object.keys(searchParameters).sort(), [
     "actors",
     "cursor",
+    "excludeUnlisted",
+    "hasOrganizationRecord",
+    "includeTotal",
     "limit",
     "search",
+    "sortBy",
     "sortDirection",
   ]);
   assert.equal(searchParameters.actors.items.format, "did");
@@ -324,7 +341,7 @@ test("getProfiles accepts opaque percent sequences in DIDs and queries them unch
     assertions: `
 assert(#result.profiles == 1 and result.profiles[1].actor == '${broadDid}')
 assert(result.profiles[1].profile == JSON_NULL)
-assert(#calls == 1 and calls[1].values[2] == '${broadDid}')
+assert(#calls == 1 and calls[1].values[1] == '${broadDid}')
 `,
   });
 });
@@ -347,7 +364,7 @@ assert(result.profile.record['$type'] == '${collection}')
 assert(result.profile.record.displayName == 'Forest Commons')
 assert(result.profile.record.description == 'A profile with its original fields')
 assert(result.profile.organization == nil and #calls == 1 and #httpCalls == 0)
-assert(calls[1].values[1] == '${collection}' and calls[1].values[2] == '${actor}')
+assert(calls[1].sql:find("collection = '${collection}'", 1, true) and calls[1].values[1] == '${actor}')
 assert(calls[1].sql:find("rkey = 'self'", 1, true))
 `,
   });
@@ -399,7 +416,7 @@ test("profile record views preserve false indexedAt and propagate record decodin
   });
 });
 
-test("getProfile resolves a handle once through the configured resolver and does not fetch a DID document", () => {
+test("getProfile resolves a handle with one resolveMiniDoc lookup and does not fetch a DID document", () => {
   const record = { displayName: "Alice", createdAt: "2025-01-01T00:00:00Z" };
   const row = profileRow(actor, "alice", record, record.createdAt);
   runLua({
@@ -407,12 +424,14 @@ test("getProfile resolves a handle once through the configured resolver and does
     params: { actor: "alice.example" },
     rows: [row],
     resolverUrl: "https://resolver.example",
-    httpResponses: [{ status: 200, body: "resolved-handle", value: { did: actor } }],
+    httpResponses: [
+      { status: 200, body: "resolved-handle", value: { did: actor, handle: "alice.example" } },
+    ],
     assertions: `
 assert(result.profile.did == '${actor}' and result.profile.record.displayName == 'Alice')
 assert(#httpCalls == 1 and #calls == 1)
-assert(httpCalls[1] == 'https://resolver.example/xrpc/com.atproto.identity.resolveHandle?handle=alice.example')
-assert(calls[1].values[2] == '${actor}')
+assert(httpCalls[1] == 'https://resolver.example/xrpc/blue.microcosm.identity.resolveMiniDoc?identifier=alice.example')
+assert(calls[1].values[1] == '${actor}')
 `,
   });
 });
@@ -425,9 +444,11 @@ test("getProfile accepts a valid IPv4 resolver base URL", () => {
     params: { actor: "alice.example" },
     rows: [row],
     resolverUrl: "https://192.0.2.10:8443",
-    httpResponses: [{ status: 200, body: "ipv4-resolver", value: { did: actor } }],
+    httpResponses: [
+      { status: 200, body: "ipv4-resolver", value: { did: actor, handle: "alice.example" } },
+    ],
     assertions: `
-assert(#httpCalls == 1 and httpCalls[1] == 'https://192.0.2.10:8443/xrpc/com.atproto.identity.resolveHandle?handle=alice.example')
+assert(#httpCalls == 1 and httpCalls[1] == 'https://192.0.2.10:8443/xrpc/blue.microcosm.identity.resolveMiniDoc?identifier=alice.example')
 assert(result.profile.did == '${actor}')
 `,
   });
@@ -441,9 +462,11 @@ test("getProfile accepts a valid bracketed IPv6 resolver base URL", () => {
     params: { actor: "alice.example" },
     rows: [row],
     resolverUrl: "https://[2001:db8::1]",
-    httpResponses: [{ status: 200, body: "ipv6-resolver", value: { did: actor } }],
+    httpResponses: [
+      { status: 200, body: "ipv6-resolver", value: { did: actor, handle: "alice.example" } },
+    ],
     assertions: `
-assert(#httpCalls == 1 and httpCalls[1] == 'https://[2001:db8::1]/xrpc/com.atproto.identity.resolveHandle?handle=alice.example')
+assert(#httpCalls == 1 and httpCalls[1] == 'https://[2001:db8::1]/xrpc/blue.microcosm.identity.resolveMiniDoc?identifier=alice.example')
 assert(result.profile.did == '${actor}')
 `,
   });
@@ -456,9 +479,11 @@ test("handle lookup without resolver configuration uses the Slingshot default", 
     endpoint: "getProfile",
     params: { actor: "alice.example" },
     rows: [row],
-    httpResponses: [{ status: 200, body: "default-resolver", value: { did: actor } }],
+    httpResponses: [
+      { status: 200, body: "default-resolver", value: { did: actor, handle: "alice.example" } },
+    ],
     assertions: `
-assert(#httpCalls == 1 and httpCalls[1] == 'https://slingshot.microcosm.blue/xrpc/com.atproto.identity.resolveHandle?handle=alice.example', tostring(httpCalls[1]))
+assert(#httpCalls == 1 and httpCalls[1] == 'https://slingshot.microcosm.blue/xrpc/blue.microcosm.identity.resolveMiniDoc?identifier=alice.example', tostring(httpCalls[1]))
 assert(result.profile.did == '${actor}')
 `,
   });
@@ -499,7 +524,9 @@ test("resolver transport and invalid DID responses stay distinct from indexed Re
     endpoint: "getProfile",
     params: { actor: "alice.example" },
     resolverUrl: "https://resolver.example",
-    httpResponses: [{ status: 200, body: "invalid-did", value: { did: "not-a-did" } }],
+    httpResponses: [
+      { status: 200, body: "invalid-did", value: { did: "not-a-did", handle: "alice.example" } },
+    ],
     expectError: "HandleResolutionFailed:",
     expectedHttpCalls: 1,
   });
@@ -507,18 +534,26 @@ test("resolver transport and invalid DID responses stay distinct from indexed Re
     endpoint: "getProfile",
     params: { actor: "alice.example" },
     resolverUrl: "https://resolver.example",
-    httpResponses: [{ status: 200, body: "broad-did", value: { did: "did:plc:abc%GG" } }],
+    httpResponses: [
+      { status: 200, body: "broad-did", value: { did: "did:plc:abc%GG", handle: "alice.example" } },
+    ],
     expectError: "RecordNotFound:",
     expectedCalls: 1,
     expectedHttpCalls: 1,
     errorAssertions:
-      "assert(calls[1].values[2] == 'did:plc:abc%GG', 'resolver DID must reach profile lookup unchanged')",
+      "assert(calls[1].values[1] == 'did:plc:abc%GG', 'resolver DID must reach profile lookup unchanged')",
   });
   runLua({
     endpoint: "getProfile",
     params: { actor: "alice.example" },
     resolverUrl: "https://resolver.example",
-    httpResponses: [{ status: 200, body: "trailing-percent-did", value: { did: "did:plc:abc%" } }],
+    httpResponses: [
+      {
+        status: 200,
+        body: "trailing-percent-did",
+        value: { did: "did:plc:abc%", handle: "alice.example" },
+      },
+    ],
     expectError: "HandleResolutionFailed:",
     expectedCalls: 0,
     expectedHttpCalls: 1,
@@ -527,7 +562,9 @@ test("resolver transport and invalid DID responses stay distinct from indexed Re
     endpoint: "getProfile",
     params: { actor: "alice.example" },
     resolverUrl: "https://resolver.example",
-    httpResponses: [{ status: 200, body: "resolved-handle", value: { did: actor } }],
+    httpResponses: [
+      { status: 200, body: "resolved-handle", value: { did: actor, handle: "alice.example" } },
+    ],
     expectError: "RecordNotFound:",
     expectedCalls: 1,
     expectedHttpCalls: 1,
@@ -538,6 +575,50 @@ test("resolver transport and invalid DID responses stay distinct from indexed Re
     expectError: "RecordNotFound:",
     expectedCalls: 1,
     expectedHttpCalls: 0,
+  });
+});
+
+test("getProfile rejects a handle whose resolved DID does not claim it back (TECH-1063)", () => {
+  for (const [body, value] of [
+    ["one-way", { did: actor, handle: "mallory.example" }],
+    ["no-handle", { did: actor }],
+    ["handle-invalid", { did: actor, handle: "handle.invalid" }],
+  ]) {
+    runLua({
+      endpoint: "getProfile",
+      params: { actor: "alice.example" },
+      rows: [profileRow(actor, "alice", { displayName: "Alice" }, "2025-01-01T00:00:00Z")],
+      resolverUrl: "https://resolver.example",
+      httpResponses: [{ status: 200, body, value }],
+      expectError: "HandleResolutionFailed:",
+      expectedCalls: 0,
+      expectedHttpCalls: 1,
+    });
+  }
+});
+
+test("getProfile matches a handle case-insensitively and makes no resolver call for a DID", () => {
+  const record = { displayName: "Alice", createdAt: "2025-01-01T00:00:00Z" };
+  const row = profileRow(actor, "alice", record, record.createdAt);
+  runLua({
+    endpoint: "getProfile",
+    params: { actor: "Alice.Example" },
+    rows: [row],
+    httpResponses: [
+      { status: 200, body: "mixed-case", value: { did: actor, handle: "ALICE.example" } },
+    ],
+    assertions: `
+assert(#httpCalls == 1 and httpCalls[1] == 'https://slingshot.microcosm.blue/xrpc/blue.microcosm.identity.resolveMiniDoc?identifier=alice.example', tostring(httpCalls[1]))
+assert(result.profile.did == '${actor}' and calls[1].values[1] == '${actor}')
+`,
+  });
+  // Even a broken resolver setting cannot affect a DID lookup.
+  runLua({
+    endpoint: "getProfile",
+    params: { actor },
+    rows: [row],
+    resolverUrl: "http://resolver.example",
+    assertions: `assert(#httpCalls == 0 and #calls == 1 and result.profile.did == '${actor}')`,
   });
 });
 
@@ -570,16 +651,13 @@ assert(#result.profiles == 1 and result.profiles[1].uri == '${first.uri}')
 assert(result.profiles[1].record.displayName == '100%_Forest')
 assert(result.profiles[1].did == '${actor}' and result.profiles[1].cid == '${first.cid}')
 assert(result.profiles[1].indexedAt == '${indexedAt}' and result.profiles[1].organization == nil)
-assert(calls[1].values[1] == '${collection}' and calls[1].values[2] == 2)
+assert(calls[1].sql:find("collection = '${collection}'", 1, true) and #calls[1].values == 0)
 local sql = calls[1].sql
 assert(not sql:find('did IN', 1, true), 'discovery listing must not restrict actor DIDs')
 assert(not sql:find('strpos', 1, true))
-assert(sql:find("jsonb_typeof(record::jsonb->'createdAt') = 'string'", 1, true))
-assert(sql:find("record::jsonb->>'createdAt' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]([.][0-9]+)?(Z|[+-]([01][0-9]|2[0-3]):[0-5][0-9])$'", 1, true))
-assert(sql:find("record::jsonb->>'createdAt' !~ '-00:00$'", 1, true))
-assert(sql:find("pg_input_is_valid(record::jsonb->>'createdAt', 'timestamptz')", 1, true))
-assert(sql:find('COALESCE(indexed_at::timestamptz, created_at::timestamptz)', 1, true))
-assert(sql:find('ORDER BY sorted.sort_at ASC, uri ASC', 1, true))
+-- hc_record_sort_at sorts by a valid zoned createdAt, else indexed_at, then the row's created_at.
+assert(sql:find("ORDER BY ${SORT} ASC, (uri || '') ASC LIMIT 2", 1, true))
+assert(sql:find('ORDER BY page.sort_at ASC, page.uri ASC', 1, true))
 assert(result.cursor ~= nil)
 local tokenJson = result.cursor:gsub('..', function(pair) return string.char(tonumber(pair, 16)) end)
 local token = json.decode(tokenJson)
@@ -624,14 +702,14 @@ assert(#result.profiles == 1 and result.profiles[1].uri == '${first.uri}')
 assert(result.profiles[1].record.displayName == '100%_Forest')
 assert(result.profiles[1].did == '${actor}' and result.profiles[1].cid == '${first.cid}')
 assert(result.profiles[1].indexedAt == '${indexedAt}' and result.profiles[1].organization == nil)
-assert(calls[1].values[1] == '${collection}')
-assert(calls[1].values[2] == '${actor}' and calls[1].values[3] == '${secondActor}')
-assert(calls[1].values[4] == '100%_forest' and calls[1].values[5] == 2)
+assert(calls[1].sql:find("collection = '${collection}'", 1, true))
+assert(calls[1].values[1] == '${actor}' and calls[1].values[2] == '${secondActor}')
+assert(calls[1].values[3] == '%100!%!_FOREST%' and calls[1].values[4] == 2)
 local sql = calls[1].sql
-assert(sql:find('did IN ($2, $3)', 1, true))
-assert(sql:find('AND', 1, true) and sql:find('strpos', 1, true))
+assert(sql:find('did IN ($1, $2)', 1, true))
+assert(sql:find("AND (lower(happyview_records.record::jsonb->>'displayName') LIKE lower($3) ESCAPE '!' OR lower(happyview_records.record::jsonb->>'description') LIKE lower($3) ESCAPE '!')", 1, true))
 assert(not sql:find('100%%_forest', 1, true), 'search text must stay a bound literal, not SQL pattern syntax')
-assert(sql:find('ORDER BY sorted.sort_at ASC, uri ASC', 1, true))
+assert(sql:find('ORDER BY sorted.sort_at ASC, candidate.uri ASC', 1, true))
 assert(result.cursor ~= nil)
 local tokenJson = result.cursor:gsub('..', function(pair) return string.char(tonumber(pair, 16)) end)
 local token = json.decode(tokenJson)
@@ -660,7 +738,15 @@ test("listProfiles and searchProfiles apply the same direction-bound keyset curs
       cursor: cursor({ direction: "asc", timestamp: "2025-01-02T00:00:00.000000Z", uri: before }),
       ...(searchEnabled ? { search: "forest" } : {}),
     };
-    const cursorIndex = searchEnabled ? 3 : 2;
+    const cursorIndex = searchEnabled ? 2 : 1;
+    // A text search keeps the parsed path (bound limit); the plain list walks the sort index.
+    const keyset = searchEnabled
+      ? `assert(calls[1].sql:find('(sorted.sort_at, candidate.uri) >', 1, true))
+assert(calls[1].sql:find('ORDER BY sorted.sort_at ASC, candidate.uri ASC', 1, true))
+assert(calls[1].values[${cursorIndex + 2}] == 2)`
+      : `assert(calls[1].sql:find("(${SORT}, (uri || '')) > (($1)::timestamptz, $2)", 1, true))
+assert(calls[1].sql:find("ORDER BY ${SORT} ASC, (uri || '') ASC LIMIT 2", 1, true))
+assert(#calls[1].values == 2)`;
     runLua({
       endpoint,
       params,
@@ -669,11 +755,9 @@ test("listProfiles and searchProfiles apply the same direction-bound keyset curs
 assert(#result.profiles == 1 and result.profiles[1].uri == '${row.uri}')
 assert(result.profiles[1].record.displayName == 'Forest group')
 assert(result.cursor == nil)
-assert(calls[1].sql:find('(sorted.sort_at, uri) >', 1, true))
-assert(calls[1].sql:find('ORDER BY sorted.sort_at ASC, uri ASC', 1, true))
+${keyset}
 assert(calls[1].values[${cursorIndex}] == '2025-01-02T00:00:00.000000Z')
 assert(calls[1].values[${cursorIndex + 1}] == '${before}')
-assert(calls[1].values[${cursorIndex + 2}] == 2)
 `,
     });
   }
@@ -690,8 +774,8 @@ test("listProfiles and blank searchProfiles share defaults, views, and terminal 
       rows: [],
       assertions: `
 assert(#result.profiles == 0 and result.cursor == nil)
-assert(calls[1].values[1] == '${collection}' and calls[1].values[2] == 26)
-assert(calls[1].sql:find('ORDER BY sorted.sort_at DESC, uri DESC', 1, true))
+assert(calls[1].sql:find("collection = '${collection}'", 1, true) and #calls[1].values == 0)
+assert(calls[1].sql:find("ORDER BY ${SORT} DESC, (uri || '') DESC LIMIT 26", 1, true))
 assert(not calls[1].sql:find('strpos', 1, true))
 `,
     });

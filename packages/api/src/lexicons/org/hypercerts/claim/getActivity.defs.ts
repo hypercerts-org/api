@@ -67,12 +67,12 @@ const activityContributorView = /*#__PURE__*/ l.typedObject<ActivityContributorV
 
 export { activityContributorView };
 
-/** Contributor-information record matched by the source reference's URI and CID; newer versions are not substituted. */
+/** Current indexed contributor-information record matched by the source reference's AT-URI; its cid may differ from contributorIdentity.cid if the record was edited. */
 type ContributorInformationView = { $type?: "org.hypercerts.claim.getActivity#contributorInformationView";"uri":l.AtUriString;"cid":l.CidString;"indexedAt":l.DatetimeString | null;"did":l.DidString;"record":ClaimContributorInformation.Main };
 
 export type { ContributorInformationView };
 
-/** Contributor-information record matched by the source reference's URI and CID; newer versions are not substituted. */
+/** Current indexed contributor-information record matched by the source reference's AT-URI; its cid may differ from contributorIdentity.cid if the record was edited. */
 const contributorInformationView = /*#__PURE__*/ l.typedObject<ContributorInformationView>($nsid, "contributorInformationView", /*#__PURE__*/ l.object({"uri":/*#__PURE__*/ l.string({"format":"at-uri"}),"cid":/*#__PURE__*/ l.string({"format":"cid"}),"indexedAt":/*#__PURE__*/ l.nullable(/*#__PURE__*/ l.string({"format":"datetime"})),"did":/*#__PURE__*/ l.string({"format":"did"}),"record":/*#__PURE__*/ l.ref<ClaimContributorInformation.Main>((() => ClaimContributorInformation.main) as any)}));
 
 export { contributorInformationView };

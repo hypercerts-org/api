@@ -1,0 +1,92 @@
+{
+  "lexicon": 1,
+  "id": "app.certified.actor.searchActors",
+  "defs": {
+    "main": {
+      "type": "query",
+      "description": "Searches accounts by name: the account profile's displayName and the organization record's legalName. Returns one actor view per account, even when both names match, so people and organizations come back in one shape. Any account with a visible profile or organization record can match, including an organization without a profile. Descriptions, handles and DIDs are not searched. Search and other filters combine with AND; values within each array filter combine with OR, and duplicate values are ignored. Known gaps: no accent folding (atolye does not find Atölye), no Turkish dotless i (KADIN does not find Kadın), and a + in the query string is a literal plus, so send spaces as %20. Authentication is not required.",
+      "parameters": {
+        "type": "params",
+        "required": ["search"],
+        "properties": {
+          "search": {
+            "type": "string",
+            "description": "Literal, case-insensitive substring of the account profile's displayName or of the organization's legalName; accounts without one of the two records match on the other alone. Surrounding whitespace is trimmed, blank input applies no text filter, and a multi-word term matches as one phrase."
+          },
+          "actors": {
+            "type": "array",
+            "maxLength": 100,
+            "description": "Account DIDs to include, up to 100; an account matches any of them, and handles are not resolved. Each result is an account, so this filter replaces the authors and uris filters of record searches.",
+            "items": { "type": "string", "format": "did" }
+          },
+          "hasOrganizationRecord": {
+            "type": "boolean",
+            "description": "Filter by whether the account has an app.certified.actor.organization/self record. false keeps accounts without one, regardless of profile presence; it does not prove the account is a person."
+          },
+          "excludeUnlisted": {
+            "type": "boolean",
+            "default": false,
+            "description": "When true, leave out accounts whose organization record has visibility unlisted. Accounts without an organization record, and organizations with another or no visibility, stay."
+          },
+          "sortBy": {
+            "type": "string",
+            "enum": ["createdAt", "relevance"],
+            "default": "createdAt",
+            "description": "createdAt orders by creation time, then DID, following sortDirection. relevance puts the best matches first, scoring the better of the two names: name equal to the search term, then name starting with it, then a word in the name starting with it, then the name containing it. Ties keep the createdAt order, so a blank search term returns the createdAt order. Cursors are bound to sortBy."
+          },
+          "sortDirection": {
+            "type": "string",
+            "default": "desc",
+            "enum": ["asc", "desc"],
+            "description": "Order of createdAt, then DID, and with sortBy=relevance of ties within a rank; defaults to desc. An account's createdAt is the earlier of its profile's and its organization record's: each record's valid zoned createdAt, otherwise indexedAt, falling back to row creation time."
+          },
+          "limit": {
+            "type": "integer",
+            "default": 25,
+            "minimum": 1,
+            "maximum": 100,
+            "description": "Maximum accounts per page; defaults to 25."
+          },
+          "includeTotal": {
+            "type": "boolean",
+            "default": false,
+            "description": "When true, include totalCount: the exact number of accounts matching the search and all filters, before cursor and limit, also on an empty page. Omit or set to false to skip counting. A total reads every match, so a broad term, or one without three consecutive letters or digits, costs more."
+          },
+          "cursor": {
+            "type": "string",
+            "maxLength": 8192,
+            "description": "Opaque next-page cursor bound to sortBy and sortDirection; keep all other query parameters unchanged between pages."
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": { "type": "ref", "ref": "#output" }
+      },
+      "errors": [
+        { "name": "InvalidRequest", "description": "A filter or pagination parameter is invalid, repeated where scalar, or unsupported." },
+        { "name": "ActorQueryFailed", "description": "The indexed profiles, organizations or primary locations could not be queried." }
+      ]
+    },
+    "output": {
+      "type": "object",
+      "required": ["actors"],
+      "properties": {
+        "actors": {
+          "type": "array",
+          "description": "One view per matching account, as getActors returns it: handles are omitted, and the profile, organization and primary location are nullable.",
+          "items": { "type": "ref", "ref": "org.hypercerts.api.defs#actorView" }
+        },
+        "cursor": {
+          "type": "string",
+          "description": "Next-page cursor; omitted when pagination is complete."
+        },
+        "totalCount": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Exact number of accounts matching the search and all filters before pagination. Present only when includeTotal is true, even on an empty page."
+        }
+      }
+    }
+  }
+}

@@ -169,10 +169,10 @@ assert(result.badgeDefinition.record.title == 'Verified watershed')
 assert(result.badgeDefinition.record.icon.ref['$link'] == 'baf-icon' and result.badgeDefinition.record.allowedIssuers[1] == '${author}')
 assert(result.badgeDefinition.author.did == '${author}' and result.badgeDefinition.author.profile.record.displayName == 'River Trust')
 assert(result.badgeDefinition.author.organization == NULL)
-assert(calls[1].sql:find('WHERE collection = $1 AND uri = $2', 1, true))
-assert(calls[1].values[1] == 'app.certified.badge.definition' and calls[1].values[2] == '${definition.uri}')
-assert(calls[2].values[1] == '${profileCollection}' and calls[2].values[2] == '${author}')
-assert(calls[3].values[1] == '${organizationCollection}' and calls[3].values[2] == '${author}')
+assert(calls[1].sql:find("WHERE collection = 'app.certified.badge.definition' AND uri = $1", 1, true))
+assert(calls[1].sql:find("collection = 'app.certified.badge.definition'", 1, true) and calls[1].values[1] == '${definition.uri}')
+assert(calls[2].sql:find("collection = '${profileCollection}'", 1, true) and calls[2].values[1] == '${author}')
+assert(calls[3].sql:find("collection = '${organizationCollection}'", 1, true) and calls[3].values[1] == '${author}')
 `,
   });
 });
@@ -250,14 +250,14 @@ assert(result.badgeDefinitions[1].record.icon.ref['$link'] == 'baf-icon')
 assert(result.badgeDefinitions[1].record.allowedIssuers[2] == '${secondAuthor}')
 assert(result.badgeDefinitions[1].author.profile.record.displayName == 'Forest Alliance')
 assert(result.badgeDefinitions[1].author.organization == NULL)
-assert(calls[1].sql:find('did IN ($2,$3)', 1, true))
-assert(calls[1].sql:find("record::jsonb->>'badgeType' IN ($4,$5)", 1, true))
-assert(calls[1].sql:find('ORDER BY sorted.sort_at ASC, uri ASC', 1, true))
-assert(calls[1].values[1] == 'app.certified.badge.definition')
-assert(calls[1].values[2] == '${author}' and calls[1].values[3] == '${secondAuthor}')
-assert(calls[1].values[4] == 'certification' and calls[1].values[5] == 'award' and calls[1].values[6] == 2)
-assert(calls[2].values[1] == '${profileCollection}' and #calls[2].values == 2 and calls[2].values[2] == '${author}')
-assert(calls[3].values[1] == '${organizationCollection}' and #calls[3].values == 2 and calls[3].values[2] == '${author}')
+assert(calls[1].sql:find('did IN ($1,$2)', 1, true))
+assert(calls[1].sql:find("record::jsonb->>'badgeType' IN ($3,$4)", 1, true))
+assert(calls[1].sql:find('ORDER BY sorted.sort_at ASC, candidate.uri ASC', 1, true))
+assert(calls[1].sql:find("collection = 'app.certified.badge.definition'", 1, true))
+assert(calls[1].values[1] == '${author}' and calls[1].values[2] == '${secondAuthor}')
+assert(calls[1].values[3] == 'certification' and calls[1].values[4] == 'award' and calls[1].values[5] == 2)
+assert(calls[2].sql:find("collection = '${profileCollection}'", 1, true) and #calls[2].values == 1 and calls[2].values[1] == '${author}')
+assert(calls[3].sql:find("collection = '${organizationCollection}'", 1, true) and #calls[3].values == 1 and calls[3].values[1] == '${author}')
 local token = json.decode(result.cursor:gsub('..', function(pair) return string.char(tonumber(pair, 16)) end))
 assert(token.v == 1 and token.d == 'asc' and token.t == '${first.sort_timestamp}' and token.u == '${first.uri}')
 `,
@@ -271,8 +271,9 @@ test("listBadgeDefinitions defaults to 25 descending and omits a terminal cursor
     queryResults: [[]],
     assertions: `
 assert(#result.badgeDefinitions == 0 and result.cursor == nil)
-assert(calls[1].values[1] == 'app.certified.badge.definition' and calls[1].values[2] == 26)
-assert(calls[1].sql:find('ORDER BY sorted.sort_at DESC, uri DESC', 1, true))
+assert(calls[1].sql:find("collection = 'app.certified.badge.definition'", 1, true) and #calls[1].values == 0)
+assert(calls[1].sql:find("ORDER BY hc_record_sort_at(record, indexed_at, created_at) DESC, (uri || '') DESC LIMIT 26", 1, true), calls[1].sql)
+assert(calls[1].sql:find('ORDER BY page.sort_at DESC, page.uri DESC', 1, true))
 `,
   });
 });
@@ -312,9 +313,9 @@ test("listBadgeDefinitions applies a strict keyset cursor to the createdAt and U
     queryResults: [[next]],
     assertions: `
 assert(#result.badgeDefinitions == 1 and result.badgeDefinitions[1].uri == '${next.uri}')
-assert(calls[1].sql:find('(sorted.sort_at, uri) > (($2)::timestamptz, $3)', 1, true))
-assert(calls[1].values[1] == 'app.certified.badge.definition')
-assert(calls[1].values[2] == '2025-02-01T00:00:00.000000Z' and calls[1].values[3] == '${prior}')
+assert(calls[1].sql:find("(hc_record_sort_at(record, indexed_at, created_at), (uri || '')) > (($1)::timestamptz, $2)", 1, true), calls[1].sql)
+assert(calls[1].sql:find("collection = 'app.certified.badge.definition'", 1, true))
+assert(calls[1].values[1] == '2025-02-01T00:00:00.000000Z' and calls[1].values[2] == '${prior}' and #calls[1].values == 2)
 `,
   });
 });

@@ -1,5 +1,5 @@
 local function valid_funding_record_uri(value)
-  local valid, collection = valid_record_uri(value)
+  local valid, collection = valid_bounded_record_uri(value)
   if not valid or not valid_nsid(collection) then return false, collection end
   return true, collection
 end
@@ -10,12 +10,6 @@ local function funding_receipt_filter_values(key, format)
   return unique_query_values(supplied, function(item)
     if format == "did" and not valid_did(item) then
       invalid(key .. " entry " .. string.format("%q", item) .. " must be a valid DID")
-    elseif format == "receiptUri" then
-      local valid, collection = valid_funding_record_uri(item)
-      if not valid or collection ~= RECEIPT then
-        invalid(key .. " entry " .. string.format("%q", item) ..
-          " must be a full org.hypercerts.funding.receipt AT-URI with a DID authority")
-      end
     elseif format == "atUri" then
       local valid = valid_funding_record_uri(item)
       if not valid then
@@ -69,7 +63,7 @@ local function add_funding_receipt_party_filter(where, values, key, items)
 end
 
 local function query_funding_receipts(authors, uris, from_values, to_values, for_uris, transaction_ids, limit, cursor, direction, include_total)
-  local where, values = { "receipt.collection = $1" }, { RECEIPT }
+  local where, values = { "receipt.collection = " .. collection_literal(RECEIPT) }, {}
   add_funding_receipt_array_filter(where, values, authors, "receipt.did")
   add_funding_receipt_array_filter(where, values, uris, "receipt.uri")
   add_funding_receipt_party_filter(where, values, "from", from_values)
@@ -77,53 +71,14 @@ local function query_funding_receipts(authors, uris, from_values, to_values, for
   add_funding_receipt_array_filter(where, values, for_uris, "receipt.record::jsonb->'for'->>'uri'")
   add_funding_receipt_array_filter(where, values, transaction_ids, "receipt.record::jsonb->>'transactionId'")
 
-  local filter_sql = include_total and table.concat(where, " AND ")
-  if cursor then
-    values[#values + 1] = cursor.t
-    local timestamp = "$" .. #values
-    values[#values + 1] = cursor.u
-    local uri = "$" .. #values
-    local operator = direction == "asc" and ">" or "<"
-    where[#where + 1] = "(sorted.sort_at, receipt.uri) " .. operator ..
-      " ((" .. timestamp .. ")::timestamptz, " .. uri .. ")"
-  end
-
-  values[#values + 1] = limit + 1
-  local ordering = direction == "asc" and "ASC" or "DESC"
-  local sql = "SELECT " .. (include_total and "sorted.sort_at AS sort_at, " or "") ..
-    "receipt.uri, receipt.did, receipt.cid, receipt.indexed_at::text AS indexed_at, " ..
-    "receipt.record::text AS record, to_char(sorted.sort_at AT TIME ZONE 'UTC', " ..
-    "'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS sort_timestamp " ..
-    "FROM " .. visible_records("receipt") .. " CROSS JOIN LATERAL (SELECT " ..
-    created_at_sort("receipt") .. " AS sort_at) AS sorted WHERE " .. table.concat(where, " AND ") ..
-    " ORDER BY sorted.sort_at " .. ordering .. ", receipt.uri " .. ordering .. " LIMIT $" .. #values
-  if include_total then
-    sql = "WITH total AS (SELECT COUNT(*) AS total_count FROM " .. visible_records("receipt") .. " WHERE " .. filter_sql ..
-      "), page AS (" .. sql .. ") " ..
-      "SELECT page.uri, page.did, page.cid, page.indexed_at, page.record, page.sort_timestamp, total.total_count " ..
-      "FROM total LEFT JOIN page ON TRUE ORDER BY page.sort_at " .. ordering .. ", page.uri " .. ordering
-  end
-  local rows = receipt_query(sql, values)
-  local total_count
-  if include_total then
-    total_count = rows[1] and tonumber(rows[1].total_count)
-    if not total_count or total_count < 0 or total_count > 9007199254740991 or total_count % 1 ~= 0 then
-      error("ReceiptQueryFailed: receipt count unavailable", 0)
-    end
-    if rows[1].uri == nil then rows = {} end
-  end
-  local more = #rows > limit
-  if more then rows[#rows] = nil end
-
+  local rows, next_cursor, total_count = query_record_page({
+    query = receipt_query, failure = "ReceiptQueryFailed", record_name = "receipt", alias = "receipt",
+    sort_key = created_at_sort("receipt"), where = where, values = values, limit = limit, cursor = cursor,
+    direction = direction, include_total = include_total,
+  })
   local receipts = {}
   for _, row in ipairs(rows) do receipts[#receipts + 1] = funding_receipt_view(row) end
   hydrate_funding_receipt_views(receipts)
-
-  local next_cursor
-  if more then
-    local last = rows[#rows]
-    next_cursor = cursor_encode({ v = 1, d = direction, t = last.sort_timestamp, u = last.uri })
-  end
   return receipts, next_cursor, total_count
 end
 
@@ -142,7 +97,7 @@ local function funding_receipts_response()
   })
 
   local authors = funding_receipt_filter_values("authors", "did")
-  local uris = funding_receipt_filter_values("uris", "receiptUri")
+  local uris = record_uri_values(params, RECEIPT)
   local from_values = funding_receipt_filter_values("from", "party")
   local to_values = funding_receipt_filter_values("to", "party")
   local for_uris = funding_receipt_filter_values("forUris", "atUri")
