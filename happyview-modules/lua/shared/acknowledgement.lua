@@ -25,14 +25,14 @@ local function hydrate_acknowledgement_authors(views)
 
   local profiles, organizations = {}, {}
   local function load(collection, target)
-    local values, marks = { collection }, {}
+    local values, marks = {}, {}
     for _, did in ipairs(dids) do
       values[#values + 1] = did
       marks[#marks + 1] = "$" .. #values
     end
     local rows = acknowledgement_query(
       "SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record " ..
-        "FROM " .. visible_records() .. " WHERE collection = $1 AND rkey = 'self' AND did IN (" .. table.concat(marks, ",") .. ")",
+        "FROM " .. visible_records() .. " WHERE collection = " .. collection_literal(collection) .. " AND rkey = 'self' AND did IN (" .. table.concat(marks, ",") .. ")",
       values)
     for _, row in ipairs(rows) do target[row.did] = row end
   end

@@ -237,6 +237,9 @@ importers:
       '@atcute/cid':
         specifier: 2.4.1
         version: 2.4.1
+      '@electric-sql/pglite':
+        specifier: 0.6.3
+        version: 0.6.3
       '@types/node':
         specifier: 24.3.0
         version: 24.3.0
@@ -642,6 +645,9 @@ packages:
 
   '@codemirror/view@6.43.13':
     resolution: {integrity: sha512-sihaFrUzAsYBQsL9J2t69y8nfMQGwcYmggAZsk+kjPbjYZMyuf2hU8tUNTZ+P+isb6XRr8JE22TZlJxBoVdH1A==}
+
+  '@electric-sql/pglite@0.6.3':
+    resolution: {integrity: sha512-iTCYXXUbH81ZxLZ2A79/pOSpVfPlP2lzxmWSCKTfvI6C6MoXuouHPl/PJwSPbvdq9YzJX+Vqp0SmsmykrUAYOQ==}
 
   '@floating-ui/core@1.8.0':
     resolution: {integrity: sha512-0CIZ5itps/8x7BG8dEIhs53BvCUH2PCoogtakwRTut+Arm58sJooJ0AuZhLw2HJYIR5cMLNPBSS728sPho2khQ==}
@@ -3145,6 +3151,8 @@ snapshots:
       crelt: 1.0.7
       style-mod: 4.1.4
       w3c-keyname: 2.2.8
+
+  '@electric-sql/pglite@0.6.3': {}
 
   '@floating-ui/core@1.8.0':
     dependencies:

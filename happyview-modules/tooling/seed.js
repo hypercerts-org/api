@@ -74,7 +74,7 @@ function collectAtUris(value, found = new Set()) {
 // record when it indexes it. Fixtures are inserted directly, so the count queries that
 // read refs (getReactionCounts, getCommentCounts, getFollowerCounts) need the same rows.
 /** @param {SeedRow[]} rows @returns {{ sql: string; params: unknown[] }[]} */
-function refSeedSql(rows) {
+export function refSeedSql(rows) {
   return rows.flatMap((row) =>
     [...collectAtUris(row.record)].map((target) => ({
       sql: "INSERT INTO happyview_record_refs (source_uri, target_uri, collection) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING",
@@ -100,19 +100,19 @@ function sqlInput(
   ].join("\n");
 }
 
+/** The rows every disposable test database gets before suite fixtures. @type {SeedRow[]} */
+export const sharedSeedRows = [
+  ...locationRecords,
+  ...profileRecords,
+  ...organizationRecords,
+  ...actorFollowRecords,
+  ...actorFollowProfileRecords,
+  ...actorFollowOrganizationRecords,
+  ...activityFixtureRows,
+];
+
 /** @param {NodeJS.ProcessEnv} [env] @param {SeedRow[]} [rows] @returns {string} */
-export function buildSeedInput(
-  env = process.env,
-  rows = [
-    ...locationRecords,
-    ...profileRecords,
-    ...organizationRecords,
-    ...actorFollowRecords,
-    ...actorFollowProfileRecords,
-    ...actorFollowOrganizationRecords,
-    ...activityFixtureRows,
-  ],
-) {
+export function buildSeedInput(env = process.env, rows = sharedSeedRows) {
   disposableTarget(env);
   const records = sqlInput(seedSql(rows, { disposableTestTarget: true }));
   const refs = refSeedSql(rows);

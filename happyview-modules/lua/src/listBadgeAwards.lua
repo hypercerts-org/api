@@ -1,6 +1,5 @@
 local AWARD = "app.certified.badge.award"
 local DEFINITION = "app.certified.badge.definition"
-local RESPONSE = "app.certified.badge.response"
 local RESPONSE_STATUSES = { accepted = true, rejected = true, unanswered = true }
 
 local function valid_badge_award_uri(value)
@@ -101,14 +100,6 @@ local function add_subject_filter(where, values, subjects)
   else where[#where + 1] = "(" .. table.concat(clauses, " OR ") .. ")" end
 end
 
-local function recipient_did_expression()
-  local subject = "award.record::jsonb->'subject'"
-  return "CASE WHEN jsonb_typeof(" .. subject .. ") = 'string' THEN award.record::jsonb->>'subject' " ..
-    "WHEN jsonb_typeof(" .. subject .. ") = 'object' AND " .. subject .. "->>'$type' = 'app.certified.defs#did' " ..
-    "AND jsonb_typeof(" .. subject .. "->'did') = 'string' THEN " .. subject .. "->>'did' " ..
-    "ELSE split_part(" .. subject .. "->>'uri', '/', 3) END"
-end
-
 local function badge_award_view(row)
   local view = record_view(row)
   view.indexedAt = row.indexed_at or NULL
@@ -141,94 +132,135 @@ local function badge_award_view(row)
   return view
 end
 
+-- Joins each award (as `award`) to the current indexed version of its badge definition as `badge`,
+-- by AT-URI: editing a definition must not drop its earlier awards (TECH-1066).
+local function badge_definition_join()
+  return "LEFT JOIN " .. visible_records("badge") .. " ON badge.collection = " .. collection_literal(DEFINITION) .. " " ..
+    "AND badge.uri = award.record::jsonb->'badge'->>'uri'"
+end
+
+-- Joins the page's awards to their badge definition and recipient response.
+local function badge_award_page_joins()
+  return badge_definition_join() .. " " .. badge_award_recipient_response_join()
+end
+
+-- The response columns of a page whose awards (as `award`) carry their badge
+-- and response joins; `keys` names the relation holding the page's sort_at.
+local function badge_award_columns(keys)
+  return "SELECT award.uri, award.did, award.cid, award.indexed_at::text AS indexed_at, " ..
+    "award.raw_record AS record, to_char(" .. keys .. ".sort_at AT TIME ZONE 'UTC', " ..
+    "'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS sort_timestamp, " ..
+    "badge.uri AS badge_uri, badge.cid AS badge_cid, badge.indexed_at::text AS badge_indexed_at, " ..
+    "badge.did AS badge_did, badge.record::text AS badge_record, " ..
+    "recipient_response.uri AS recipient_response_uri, recipient_response.cid AS recipient_response_cid, " ..
+    "recipient_response.indexed_at::text AS recipient_response_indexed_at, " ..
+    "recipient_response.did AS recipient_response_did, recipient_response.record::text AS recipient_response_record"
+end
+
+-- Awards filtered only by columns with statistics (see sort_index_filters):
+-- order and cut the stored awards by the indexed sort key, so the page reads
+-- about limit + 1 awards, and join the badge and response to the page only.
+-- The cursor applies to the page only, so a total counts every match.
+local function indexed_award_page_sql(where, values, limit, cursor, direction, include_total)
+  local matches = visible_records("award") .. " WHERE " .. table.concat(where, " AND ")
+  local sort, key = record_sort_key("award"), record_sort_uri("award")
+  local page_filter = ""
+  if cursor then
+    values[#values + 1], values[#values + 2] = cursor.t, cursor.u
+    local operator = direction == "asc" and ">" or "<"
+    page_filter = " AND (" .. sort .. ", " .. key .. ") " .. operator .. " (($" .. (#values - 1) ..
+      ")::timestamptz, $" .. #values .. ")"
+  end
+  local ordering = direction == "asc" and "ASC" or "DESC"
+  local page = "(SELECT award.uri, award.did, award.cid, award.indexed_at, award.record AS raw_record, " ..
+    "award.record, " .. sort .. " AS sort_at FROM " .. matches .. page_filter .. " ORDER BY " .. sort .. " " ..
+    ordering .. ", " .. key .. " " .. ordering .. " " .. sort_index_limit(limit) .. ") AS award " .. badge_award_page_joins()
+  local order = " ORDER BY award.sort_at " .. ordering .. ", award.uri " .. ordering
+  if not include_total then return badge_award_columns("award") .. " FROM " .. page .. order end
+  -- The left join keeps the count on an empty page.
+  return "WITH total AS (SELECT COUNT(*) AS total_count FROM " .. matches .. ") " .. badge_award_columns("award") ..
+    ", total.total_count FROM total LEFT JOIN (" .. page .. ") ON TRUE" .. order
+end
+
+-- Awards with any other filter: parse each matching award once for its sort
+-- key and filters, so the filter's own index narrows them before the sort, and
+-- join the badge and response to the page only. The cursor applies to the
+-- page only, so a total counts every match.
+local function parsed_award_page_sql(where, joins, joined_where, values, limit, cursor, direction, include_total)
+  local page_filter = ""
+  if cursor then
+    values[#values + 1] = cursor.t
+    local cursor_timestamp = "($" .. #values .. ")::timestamptz"
+    values[#values + 1] = cursor.u
+    local operator = direction == "asc" and ">" or "<"
+    page_filter = " WHERE (sort_at, uri) " .. operator .. " (" .. cursor_timestamp .. ", $" .. #values .. ")"
+  end
+  values[#values + 1] = limit + 1
+  local ordering = direction == "asc" and "ASC" or "DESC"
+  local matches = parsed_records(visible_records("award"), table.concat(where, " AND "), "award") ..
+    " CROSS JOIN LATERAL (SELECT " .. created_at_sort("award") .. " AS sort_at) sorted" ..
+    (#joined_where > 0 and " " .. table.concat(joins, " ") .. " WHERE " .. table.concat(joined_where, " AND ") or "")
+  local page_order = " ORDER BY sort_at " .. ordering .. ", uri " .. ordering .. " LIMIT $" .. #values
+  -- `keys` names the page's (uri, sort_at) keys: `sorted` when counted, else the award.
+  local keys = include_total and "sorted" or "award"
+  local order = " ORDER BY " .. keys .. ".sort_at " .. ordering .. ", " .. keys .. ".uri " .. ordering
+  if include_total then
+    -- Share only keys between count and page, fetching awards after LIMIT.
+    -- Bound each URI lookup even when a generic plan overestimates the page.
+    -- The left join keeps the count on an empty page.
+    return "WITH matching AS (SELECT award.uri, sorted.sort_at FROM " .. matches .. "), " ..
+      "total AS (SELECT COUNT(*) AS total_count FROM matching), " ..
+      "page AS (SELECT * FROM matching" .. page_filter .. page_order .. ") " ..
+      badge_award_columns(keys) .. ", total.total_count FROM total LEFT JOIN (page AS sorted CROSS JOIN LATERAL " ..
+      "(SELECT uri, did, cid, indexed_at, record AS raw_record, record FROM " .. visible_records() ..
+      " WHERE uri = sorted.uri LIMIT 1) AS award " .. badge_award_page_joins() .. ") ON TRUE" .. order
+  end
+  -- A top-N sort keeps only the page's awards, so carry them along.
+  return "WITH matching AS (SELECT award.*, sorted.sort_at FROM " .. matches .. ") " ..
+    badge_award_columns(keys) .. " FROM (SELECT * FROM matching" .. page_filter .. page_order .. ") AS award " ..
+    badge_award_page_joins() .. order
+end
+
 local function list_badge_awards(authors, badge_uris, badge_types, subjects, responses, limit, cursor, direction,
   include_total)
-  local where, values = { "award.collection = $1" }, { AWARD }
+  local where, values = { "award.collection = " .. collection_literal(AWARD) }, {}
+  local uris = record_uri_values(params, AWARD)
+  if uris then add_in(where, values, "award.uri", uris) end
   add_filter(where, values, "award.did", authors)
   if badge_uris then
     local uri_expression = "award.record::jsonb->'badge'->>'uri'"
     add_filter(where, values, uri_expression, badge_uris)
   end
   add_subject_filter(where, values, subjects)
-  if badge_types then add_filter(where, values, "badge.record::jsonb->>'badgeType'", badge_types) end
+  -- Filters on the badge or response add only the join they read.
+  local joins, joined_where = {}, {}
+  if badge_types then
+    joins[#joins + 1] = badge_definition_join()
+    add_filter(joined_where, values, "badge.record::jsonb->>'badgeType'", badge_types)
+  end
   if responses then
-    if #responses == 0 then where[#where + 1] = "FALSE"
+    joins[#joins + 1] = badge_award_recipient_response_join()
+    if #responses == 0 then joined_where[#joined_where + 1] = "FALSE"
     else
       local placeholders = {}
       for _, status in ipairs(responses) do
         values[#values + 1] = status
         placeholders[#placeholders + 1] = "$" .. #values
       end
-      where[#where + 1] = "COALESCE(recipient_response.record::jsonb->>'response', 'unanswered') IN (" ..
+      joined_where[#joined_where + 1] = "COALESCE(recipient_response.record::jsonb->>'response', 'unanswered') IN (" ..
         table.concat(placeholders, ",") .. ")"
     end
   end
-  -- The cursor is kept out of `where` so that, when a total is requested, the
-  -- count and the page share one `matched` set and differ only by cursor/limit.
-  local cursor_timestamp, cursor_uri
-  if cursor then
-    values[#values + 1] = cursor.t
-    cursor_timestamp = "($" .. #values .. ")::timestamptz"
-    values[#values + 1] = cursor.u
-    cursor_uri = "$" .. #values
-  end
-  local operator = direction == "asc" and ">" or "<"
-  values[#values + 1] = limit + 1
-  local ordering = direction == "asc" and "ASC" or "DESC"
-  local page_columns = "page.uri, page.did, page.cid, page.indexed_at, page.record, page.sort_timestamp, " ..
-    "page.badge_uri, page.badge_cid, page.badge_indexed_at, page.badge_did, page.badge_record, " ..
-    "page.recipient_response_uri, page.recipient_response_cid, page.recipient_response_indexed_at, " ..
-    "page.recipient_response_did, page.recipient_response_record"
-  local select_from = "SELECT award.uri, award.did, award.cid, award.indexed_at::text AS indexed_at, " ..
-    "award.record::text AS record, to_char(sorted.sort_at AT TIME ZONE 'UTC', " ..
-    "'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS sort_timestamp, " ..
-    "badge.uri AS badge_uri, badge.cid AS badge_cid, badge.indexed_at::text AS badge_indexed_at, " ..
-    "badge.did AS badge_did, badge.record::text AS badge_record, " ..
-    "recipient_response.uri AS recipient_response_uri, recipient_response.cid AS recipient_response_cid, " ..
-    "recipient_response.indexed_at::text AS recipient_response_indexed_at, " ..
-    "recipient_response.did AS recipient_response_did, recipient_response.record::text AS recipient_response_record " ..
-    "FROM " .. visible_records("award") .. " CROSS JOIN LATERAL (SELECT " .. created_at_sort("award") .. " AS sort_at) sorted " ..
-    "LEFT JOIN " .. visible_records("badge") .. " ON badge.collection = '" .. DEFINITION .. "' " ..
-    "AND badge.uri = award.record::jsonb->'badge'->>'uri' " ..
-    "LEFT JOIN LATERAL (SELECT response.uri, response.cid, response.indexed_at, response.did, response.record " ..
-    "FROM " .. visible_records("response") .. " WHERE response.collection = '" .. RESPONSE .. "' " ..
-    "AND response.did = " .. recipient_did_expression() .. " " ..
-    "AND response.record::jsonb->'badgeAward'->>'uri' = award.uri " ..
-    "AND response.record::jsonb->'badgeAward'->>'cid' = award.cid " ..
-    "AND response.record::jsonb->>'response' IN ('accepted', 'rejected') " ..
-    "ORDER BY response.indexed_at DESC NULLS LAST, response.uri DESC LIMIT 1) AS recipient_response ON TRUE " ..
-    "WHERE " .. table.concat(where, " AND ")
   local sql
-  if include_total then
-    local page_filter = ""
-    if cursor then
-      page_filter = " WHERE (sort_at, uri) " .. operator .. " (" .. cursor_timestamp .. ", " .. cursor_uri .. ")"
-    end
-    -- sort_at stays inside the CTEs: HappyView cannot decode raw timestamptz output columns.
-    local matched = select_from:gsub("^SELECT ", "SELECT sorted.sort_at, ", 1)
-    sql = "WITH matched AS (" .. matched .. "), " ..
-      "total AS (SELECT COUNT(*) AS total_count FROM matched), " ..
-      "page AS (SELECT * FROM matched" .. page_filter .. " ORDER BY sort_at " .. ordering ..
-      ", uri " .. ordering .. " LIMIT $" .. #values .. ") " ..
-      "SELECT " .. page_columns .. ", total.total_count FROM total LEFT JOIN page ON TRUE " ..
-      "ORDER BY page.sort_at " .. ordering .. ", page.uri " .. ordering
+  if #joined_where == 0 and sort_index_filters(where) then
+    sql = indexed_award_page_sql(where, values, limit, cursor, direction, include_total)
   else
-    local cursor_filter = ""
-    if cursor then
-      cursor_filter = " AND (sorted.sort_at, award.uri) " .. operator .. " (" .. cursor_timestamp .. ", " .. cursor_uri .. ")"
-    end
-    sql = select_from .. cursor_filter .. " ORDER BY sorted.sort_at " .. ordering ..
-      ", award.uri " .. ordering .. " LIMIT $" .. #values
+    sql = parsed_award_page_sql(where, joins, joined_where, values, limit, cursor, direction, include_total)
   end
   local rows = query(sql, values)
   local total_count
   if include_total then
-    total_count = rows[1] and tonumber(rows[1].total_count)
-    if not total_count or total_count < 0 or total_count % 1 ~= 0 then
-      error("BadgeAwardQueryFailed: badge award count unavailable", 0)
-    end
-    -- `total LEFT JOIN page` yields one row with a NULL page when the page is empty.
-    if rows[1].uri == nil then rows = {} end
+    rows, total_count = counted_page_rows(rows, "BadgeAwardQueryFailed: badge award count unavailable")
   end
   local more = #rows > limit
   if more then rows[#rows] = nil end
@@ -257,6 +289,7 @@ end
 
 local function handle_list_badge_awards()
   keys_only(params, {
+    uris = true,
     authors = true, badgeUris = true, badgeTypes = true, subjects = true, responses = true,
     sortDirection = true, limit = true, cursor = true, includeTotal = true,
   })

@@ -1,6 +1,5 @@
 local AWARD = "app.certified.badge.award"
 local DEFINITION = "app.certified.badge.definition"
-local RESPONSE = "app.certified.badge.response"
 
 local function valid_badge_award_uri(value)
   local valid, collection = valid_record_uri(value)
@@ -16,16 +15,7 @@ local function query(sql, values)
   return result
 end
 
-local function recipient_did_expression()
-  local subject = "award.record::jsonb->'subject'"
-  return "CASE WHEN jsonb_typeof(" .. subject .. ") = 'string' THEN award.record::jsonb->>'subject' " ..
-    "WHEN jsonb_typeof(" .. subject .. ") = 'object' AND " .. subject .. "->>'$type' = 'app.certified.defs#did' " ..
-    "AND jsonb_typeof(" .. subject .. "->'did') = 'string' THEN " .. subject .. "->>'did' " ..
-    "ELSE split_part(" .. subject .. "->>'uri', '/', 3) END"
-end
-
 local function get_badge_award(uri)
-  local recipient_did = recipient_did_expression()
   local sql = "SELECT award.uri, award.did, award.cid, award.indexed_at::text AS indexed_at, " ..
     "award.record::text AS record, badge.uri AS badge_uri, badge.cid AS badge_cid, " ..
     "badge.indexed_at::text AS badge_indexed_at, badge.did AS badge_did, badge.record::text AS badge_record, " ..
@@ -33,16 +23,11 @@ local function get_badge_award(uri)
     "recipient_response.indexed_at::text AS recipient_response_indexed_at, " ..
     "recipient_response.did AS recipient_response_did, recipient_response.record::text AS recipient_response_record " ..
     "FROM " .. visible_records("award") .. " " ..
-    "LEFT JOIN " .. visible_records("badge") .. " ON badge.collection = $3 " ..
+    "LEFT JOIN " .. visible_records("badge") .. " ON badge.collection = " .. collection_literal(DEFINITION) .. " " ..
     "AND badge.uri = award.record::jsonb->'badge'->>'uri' " ..
-    "LEFT JOIN LATERAL (SELECT response.uri, response.cid, response.indexed_at, response.did, response.record " ..
-    "FROM " .. visible_records("response") .. " WHERE response.collection = $4 AND response.did = " .. recipient_did .. " " ..
-    "AND response.record::jsonb->'badgeAward'->>'uri' = award.uri " ..
-    "AND response.record::jsonb->'badgeAward'->>'cid' = award.cid " ..
-    "AND response.record::jsonb->>'response' IN ('accepted', 'rejected') " ..
-    "ORDER BY response.indexed_at DESC NULLS LAST, response.uri DESC LIMIT 1) AS recipient_response ON TRUE " ..
-    "WHERE award.collection = $1 AND award.uri = $2 LIMIT 1"
-  local rows = query(sql, { AWARD, uri, DEFINITION, RESPONSE })
+    badge_award_recipient_response_join() .. " " ..
+    "WHERE award.collection = " .. collection_literal(AWARD) .. " AND award.uri = $1 LIMIT 1"
+  local rows = query(sql, { uri })
   if #rows == 0 then error("RecordNotFound: badge award is not indexed", 0) end
 
   local row = rows[1]

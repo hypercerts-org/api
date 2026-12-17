@@ -21,31 +21,18 @@ local function query(sql, values)
 end
 
 local function list_badge_responses(badge_award, limit, cursor, direction)
-  local where, values = { "response.collection = $1" }, { RESPONSE }
+  local where, values = { "response.collection = " .. collection_literal(RESPONSE) }, {}
+  local uris = record_uri_values(params, RESPONSE)
+  if uris then add_in(where, values, "response.uri", uris) end
   if badge_award then
     values[#values + 1] = badge_award
     where[#where + 1] = "response.record::jsonb->'badgeAward'->>'uri' = $" .. #values
   end
-  if cursor then
-    values[#values + 1] = cursor.t
-    local timestamp = "$" .. #values
-    values[#values + 1] = cursor.u
-    local uri = "$" .. #values
-    local operator = direction == "asc" and ">" or "<"
-    where[#where + 1] = "(sorted.sort_at, response.uri) " .. operator ..
-      " ((" .. timestamp .. ")::timestamptz, " .. uri .. ")"
-  end
-  values[#values + 1] = limit + 1
-  local ordering = direction == "asc" and "ASC" or "DESC"
-  local sql = "SELECT response.uri, response.did, response.cid, response.indexed_at::text AS indexed_at, " ..
-    "response.record::text AS record, to_char(sorted.sort_at AT TIME ZONE 'UTC', " ..
-    "'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS sort_timestamp " ..
-    "FROM " .. visible_records("response") .. " CROSS JOIN LATERAL (SELECT " .. created_at_sort("response") .. " AS sort_at) sorted " ..
-    "WHERE " .. table.concat(where, " AND ") .. " ORDER BY sorted.sort_at " .. ordering ..
-    ", response.uri " .. ordering .. " LIMIT $" .. #values
-  local rows = query(sql, values)
-  local more = #rows > limit
-  if more then rows[#rows] = nil end
+  local rows, next_cursor, total_count = query_record_page({
+    query = query, failure = "BadgeResponseQueryFailed",
+    alias = "response", sort_key = created_at_sort("response"), where = where, values = values,
+    limit = limit, cursor = cursor, direction = direction, include_total = parse_include_total(params),
+  })
   local views, authors = {}, {}
   for _, row in ipairs(rows) do
     local view = record_view(row)
@@ -63,16 +50,11 @@ local function list_badge_responses(badge_award, limit, cursor, direction)
       author.organization.indexedAt = author.organization.indexedAt or NULL
     end
   end
-  local next_cursor
-  if more then
-    local last = rows[#rows]
-    next_cursor = cursor_encode({ v = 1, d = direction, t = last.sort_timestamp, u = last.uri })
-  end
-  return views, next_cursor
+  return views, next_cursor, total_count
 end
 
 local function handle_list_badge_responses()
-  keys_only(params, { badgeAward = true, sortDirection = true, limit = true, cursor = true })
+  keys_only(params, { uris = true, badgeAward = true, sortDirection = true, limit = true, includeTotal = true, cursor = true })
   local badge_award = scalar(params, "badgeAward")
   if badge_award and not valid_badge_award_uri(badge_award) then
     invalid("badgeAward must be a full app.certified.badge.award AT-URI with a DID authority")
@@ -80,8 +62,8 @@ local function handle_list_badge_responses()
   local limit = parse_list_limit(params)
   local direction = parse_sort_direction(params)
   local cursor = decode_record_cursor(scalar(params, "cursor"), direction, valid_badge_response_uri)
-  local views, next_cursor = list_badge_responses(badge_award, limit, cursor, direction)
-  local result = { badgeResponses = toarray(views) }
+  local views, next_cursor, total_count = list_badge_responses(badge_award, limit, cursor, direction)
+  local result = { badgeResponses = toarray(views), totalCount = total_count }
   if next_cursor then result.cursor = next_cursor end
   return result
 end

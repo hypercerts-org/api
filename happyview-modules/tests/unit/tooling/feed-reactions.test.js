@@ -129,16 +129,16 @@ db = {
   raw = function(sql, values)
     calls[#calls + 1] = { sql = sql, values = values }
     if ${failure === "reaction-counts" ? "true" : "false"} then error('injected reaction count query failure') end
-    if ${failure === "reaction" ? "true" : "false"} and values[1] == '${collections.Like}' then error('injected query failure') end
-    if ${failure === "repost" ? "true" : "false"} and values[1] == '${collections.Repost}' then error('injected query failure') end
-    if ${failure === "profile" ? "true" : "false"} and values[1] == '${profileCollection}' then error('injected profile failure') end
-    if ${failure === "organization" ? "true" : "false"} and values[1] == '${organizationCollection}' then error('injected organization failure') end
+    if ${failure === "reaction" ? "true" : "false"} and sql:find("collection = '${collections.Like}'", 1, true) then error('injected query failure') end
+    if ${failure === "repost" ? "true" : "false"} and sql:find("collection = '${collections.Repost}'", 1, true) then error('injected query failure') end
+    if ${failure === "profile" ? "true" : "false"} and sql:find("collection = '${profileCollection}'", 1, true) then error('injected profile failure') end
+    if ${failure === "organization" ? "true" : "false"} and sql:find("collection = '${organizationCollection}'", 1, true) then error('injected organization failure') end
     if ${failure === "actorReactions" ? "true" : "false"} and '${endpoint}' == 'getActorReactions' then error('injected actor reactions failure') end
     if '${endpoint}' == 'getActorReactions' then return ${queryResultLua} end
-    if values[1] == '${collections.Like}' or values[1] == '${collections.Repost}' then return rows end
-    if values[1] == '${profileCollection}' then return profiles end
-    if values[1] == '${organizationCollection}' then return organizations end
-    error('unexpected collection ' .. tostring(values[1]))
+    if sql:find("collection = '${collections.Like}'", 1, true) or sql:find("collection = '${collections.Repost}'", 1, true) then return rows end
+    if sql:find("collection = '${profileCollection}'", 1, true) then return profiles end
+    if sql:find("collection = '${organizationCollection}'", 1, true) then return organizations end
+    error('unexpected query ' .. sql)
   end,
 }
 dofile('${endpointPath}')
@@ -195,11 +195,11 @@ assert(item.like.record.via.uri == 'at://did:plc:dddddddddddddddddddddddd/app.ce
 assert(item.like.record.signatures[1].signature == 'AQID')
 assert(item.like.via == nil and item.like.signatures == nil, 'record extensions stay inside the raw record')
 assert(#calls == 3, 'query the page and hydrate only its profile and organization sidecars')
-assert(calls[1].values[1] == '${collections.Like}' and calls[1].values[2] == '${subject}')
-assert(calls[2].values[1] == '${profileCollection}' and calls[2].values[2] == '${actor}')
-assert(calls[2].values[3] == nil, 'do not hydrate the lookahead actor')
-assert(calls[3].values[1] == '${organizationCollection}' and calls[3].values[2] == '${actor}')
-assert(calls[3].values[3] == nil, 'do not hydrate the lookahead actor')
+assert(calls[1].sql:find("collection = '${collections.Like}'", 1, true) and calls[1].values[1] == '${subject}')
+assert(calls[2].sql:find("collection = '${profileCollection}'", 1, true) and calls[2].values[1] == '${actor}')
+assert(calls[2].values[2] == nil, 'do not hydrate the lookahead actor')
+assert(calls[3].sql:find("collection = '${organizationCollection}'", 1, true) and calls[3].values[1] == '${actor}')
+assert(calls[3].values[2] == nil, 'do not hydrate the lookahead actor')
 local token_json = result.cursor:gsub('..', function(pair) return string.char(tonumber(pair, 16)) end)
 local token = decode_cursor(token_json)
 assert(token.v == 1 and token.d == 'desc' and token.t == '2025-01-03T00:00:00.000000Z' and token.u == '${like.uri}')
@@ -224,8 +224,8 @@ assert(result.repostCount == 1 and #result.reposts == 1 and result.cursor == nil
 assert(result.reposts[1].did == '${actor}')
 assert(result.reposts[1].profile == NULL_VALUE and result.reposts[1].organization == NULL_VALUE)
 assert(result.reposts[1].repost.record.via.uri == 'at://did:plc:eeeeeeeeeeeeeeeeeeeeeeee/app.certified.feed.repost/origin')
-assert(calls[1].values[1] == '${collections.Repost}' and calls[1].values[2] == '${subject}')
-assert(calls[1].values[3] == 26, 'subject queries default to 25 and fetch one lookahead')
+assert(calls[1].sql:find("collection = '${collections.Repost}'", 1, true) and calls[1].values[1] == '${subject}')
+assert(calls[1].values[2] == 26, 'subject queries default to 25 and fetch one lookahead')
 `,
   });
 
@@ -344,8 +344,8 @@ assert(result.${outputKey}[1].record['$type'] == '${collection}')
 assert(result.${outputKey}[1].record.subject.uri == '${subject}')
 assert(result.${outputKey}[1].record.subject.cid == 'bafy-subject-${row.uri.split("/").at(-1)}')
 assert(result.${outputKey}[1].profile == nil and result.${outputKey}[1].organization == nil, 'actor queries return raw records only')
-assert(#calls == 1 and calls[1].values[1] == '${collection}' and calls[1].values[2] == '${actor}')
-assert(calls[1].values[3] == 26, 'limit defaults to 25 and fetches one lookahead')
+assert(#calls == 1 and calls[1].sql:find("collection = '${collection}'", 1, true) and calls[1].values[1] == '${actor}')
+assert(calls[1].values[2] == 26, 'limit defaults to 25 and fetches one lookahead')
 `,
     });
   }
@@ -353,7 +353,7 @@ assert(calls[1].values[3] == 26, 'limit defaults to 25 and fetches one lookahead
   runLua({
     endpoint: "getActorLikes",
     params: { actor, limit: "100" },
-    assertions: "assert(#result.likes == 0 and calls[1].values[3] == 101)",
+    assertions: "assert(#result.likes == 0 and calls[1].values[2] == 101)",
   });
 });
 

@@ -11,13 +11,13 @@
           "authors": {
             "type": "array",
             "maxLength": 100,
-            "description": "Publisher repository DIDs, including facilitator, personal, and group repositories.",
+            "description": "DIDs of the repositories that published the records, up to 100; a record matches any of them. Includes facilitator, personal and group repositories.",
             "items": { "type": "string", "format": "did" }
           },
           "uris": {
             "type": "array",
             "maxLength": 100,
-            "description": "Funding-receipt AT-URIs with a DID authority, matched by URI only, not CID.",
+            "description": "Select these org.hypercerts.funding.receipt records by AT-URI with a DID authority, up to 100. Matching uses the URI, not a CID version. Results follow the list's sort order, not input order.",
             "items": { "type": "string", "format": "at-uri" }
           },
           "from": {
@@ -46,7 +46,8 @@
           },
           "includeTotal": {
             "type": "boolean",
-            "description": "When true, include the exact number of indexed receipts matching all filters before cursor and limit. Omit or set to false to skip counting."
+            "default": false,
+            "description": "When true, include totalCount: the exact number of visible records matching all filters, before cursor and limit, also on an empty page. Omit or set to false to skip counting."
           },
           "sortDirection": {
             "type": "string",
@@ -62,7 +63,7 @@
             "description": "Maximum receipts per page; default 25."
           },
           "cursor": {
-            "type": "string",
+            "type": "string", "maxLength": 8192,
             "description": "Opaque cursor bound to sortDirection; keep all other parameters unchanged between pages."
           }
         }

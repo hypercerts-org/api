@@ -48,6 +48,10 @@ const activitySpecs = [
     record: {
       title: "Wetland restoration",
       shortDescription: "A tied activity row.",
+      description: {
+        $type: "org.hypercerts.defs#descriptionString",
+        value: "Monitoring water quality in Marereni.",
+      },
       createdAt: tiedCreatedAt,
     },
   },
@@ -56,6 +60,10 @@ const activitySpecs = [
     record: {
       title: "Community monitoring",
       shortDescription: "Another tied activity row.",
+      description: {
+        $type: "pub.leaflet.pages.linearDocument",
+        blocks: [{ block: { $type: "pub.leaflet.blocks.text", plaintext: "Marereni" } }],
+      },
       createdAt: tiedCreatedAt,
     },
   },

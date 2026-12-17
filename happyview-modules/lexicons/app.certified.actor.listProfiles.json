@@ -8,9 +8,23 @@
       "parameters": {
         "type": "params",
         "properties": {
+          "includeTotal": {
+            "type": "boolean",
+            "default": false,
+            "description": "When true, include totalCount: the exact number of visible records matching all filters, before cursor and limit, also on an empty page. Omit or set to false to skip counting. Accounts that also have an organization record count too."
+          },
           "sortDirection": { "type": "string", "default": "desc", "description": "Sort by a valid zoned createdAt, otherwise indexedAt, falling back to row creation time; URI breaks ties. Default desc.", "enum": ["asc", "desc"] },
           "limit": { "type": "integer", "default": 25, "description": "Page size; default 25.", "minimum": 1, "maximum": 100 },
-          "cursor": { "type": "string", "description": "Opaque cursor bound to sortDirection; keep parameters unchanged between pages. Pages are not a snapshot." }
+          "hasOrganizationRecord": {
+            "type": "boolean",
+            "description": "Filter by whether the account has an app.certified.actor.organization/self record. false keeps accounts without one, regardless of profile presence; it does not prove the account is a person."
+          },
+          "excludeUnlisted": {
+            "type": "boolean",
+            "default": false,
+            "description": "When true, leave out accounts whose organization record has visibility unlisted. Accounts without an organization record, and organizations with another or no visibility, stay."
+          },
+          "cursor": { "type": "string", "maxLength": 8192, "description": "Opaque cursor bound to sortDirection; keep parameters unchanged between pages. Pages are not a snapshot." }
         }
       },
       "output": {
@@ -18,7 +32,7 @@
         "schema": { "type": "ref", "ref": "#output" }
       },
       "errors": [
-        { "name": "InvalidRequest", "description": "A pagination parameter is invalid, repeated where scalar, or unsupported." },
+        { "name": "InvalidRequest", "description": "A parameter is invalid, repeated or unsupported." },
         { "name": "ProfileQueryFailed", "description": "The indexed profiles could not be queried." }
       ]
     },
@@ -30,7 +44,8 @@
           "type": "array",
           "items": { "type": "ref", "ref": "org.hypercerts.api.defs#profileView" }
         },
-        "cursor": { "type": "string", "description": "Opaque cursor for the next page; omitted when pagination is complete." }
+        "cursor": { "type": "string", "description": "Opaque cursor for the next page; omitted when pagination is complete." },
+        "totalCount": { "type": "integer", "minimum": 0, "description": "Exact number of visible indexed profiles before cursor and limit. Present only when includeTotal is true, even on an empty page." }
       }
     }
   }

@@ -21,6 +21,19 @@ local function visible_records(alias, joiner)
   return "(SELECT r.* FROM happyview_records AS r WHERE NOT EXISTS (SELECT 1 FROM hc_validation.invalid_records AS i WHERE i.uri = r.uri AND i.cid = r.cid AND i.collection = r.collection)) AS " .. name
 end
 
+-- A handler's fixed collection name as an SQL string literal. PostgreSQL can
+-- only use a partial index (`WHERE collection = '...'`) when the query shows
+-- the name: behind a bound parameter, a reused generic plan cannot prove the
+-- index applies and silently skips it. Pass only constants from handler code,
+-- never request input, which stays bound. The name may contain only NSID
+-- characters, so it can never end the quoted literal.
+local function collection_literal(collection)
+  if type(collection) ~= "string" or not collection:match("^%a[%w%.%-]*$") then
+    error("collection_literal: not a fixed collection name", 0)
+  end
+  return "'" .. collection .. "'"
+end
+
 local function valid_did(value)
   if type(value) ~= "string" or #value > 2048 then return false end
   local method, specific = value:match("^did:([a-z]+):(.+)$")
@@ -49,15 +62,6 @@ local function scalar(params, key)
   end
   return tostring(value)
 end
-
--- luacheck: push ignore 211
--- Like scalar(), but a boolean comes back as "true" or "false": HappyView can hand
--- boolean-typed query parameters to Lua as booleans rather than strings.
-local function scalar_or_boolean(values, key)
-  if type(values[key]) == "boolean" then return tostring(values[key]) end
-  return scalar(values, key)
-end
--- luacheck: pop
 
 local NULL = json.decode("null")
 
@@ -103,17 +107,25 @@ end
 
 local CREATED_AT_SORT_PATTERN = "^[0-9]{4}-[0-9]{2}-[0-9]{2}T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]([.][0-9]+)?(Z|[+-]([01][0-9]|2[0-3]):[0-5][0-9])$"
 
+local function fallback_timestamp(column, guarded)
+  if not guarded then return column .. "::timestamptz" end
+  return "CASE WHEN pg_input_is_valid(" .. column .. ", 'timestamptz') THEN " .. column .. "::timestamptz END"
+end
+
 -- Sort key for a happyview_records row: the record's own createdAt when it is a
 -- valid timestamp, otherwise COALESCE(indexed_at, created_at). `alias` is the
--- table alias; nil selects unqualified columns.
-local function created_at_sort(alias)
+-- table alias; nil selects unqualified columns. When `guarded_fallback` is true,
+-- indexed_at and created_at are checked with pg_input_is_valid before casting
+-- (matching hc_record_sort_at and workscopeTagList's historical fallback rule).
+local function created_at_sort(alias, guarded_fallback)
   local prefix = alias and (alias .. ".") or ""
   local record, indexed_at, created_at = prefix .. "record", prefix .. "indexed_at", prefix .. "created_at"
   local created = record .. "::jsonb->>'createdAt'"
   return "CASE WHEN jsonb_typeof(" .. record .. "::jsonb->'createdAt') = 'string' AND " .. created ..
     " ~ '" .. CREATED_AT_SORT_PATTERN .. "' AND " .. created .. " !~ '-00:00$' AND pg_input_is_valid(" .. created ..
-    ", 'timestamptz') THEN (" .. created .. ")::timestamptz ELSE COALESCE(" .. indexed_at ..
-    "::timestamptz, " .. created_at .. "::timestamptz) END"
+    ", 'timestamptz') THEN (" .. created .. ")::timestamptz ELSE COALESCE(" ..
+    fallback_timestamp(indexed_at, guarded_fallback) .. ", " ..
+    fallback_timestamp(created_at, guarded_fallback) .. ") END"
 end
 
 local FOLLOW = "app.certified.graph.follow"
@@ -127,8 +139,8 @@ end
 
 local function query_follow(actor, subject)
   local rows = query(
-    "SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record FROM " .. visible_records() .. " CROSS JOIN LATERAL (SELECT " .. created_at_sort() .. " AS sort_at) sorted WHERE collection = $1 AND did = $2 AND record::jsonb->>'subject' = $3 AND " .. account_follow_filter_sql() .. " ORDER BY sorted.sort_at ASC, uri ASC LIMIT 1",
-    { FOLLOW, actor, subject })
+    "SELECT uri, did, cid, indexed_at::text AS indexed_at, record::text AS record FROM " .. visible_records() .. " CROSS JOIN LATERAL (SELECT " .. created_at_sort() .. " AS sort_at) sorted WHERE collection = " .. collection_literal(FOLLOW) .. " AND did = $1 AND record::jsonb->>'subject' = $2 AND " .. account_follow_filter_sql() .. " ORDER BY sorted.sort_at ASC, uri ASC LIMIT 1",
+    { actor, subject })
   if #rows == 0 then return NULL end
   return record_view(rows[1])
 end
