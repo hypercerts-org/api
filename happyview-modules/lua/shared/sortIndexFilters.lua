@@ -11,26 +11,58 @@
 --   does not see the value, reads that author's rows by the author index and
 --   sorts them, computing the indexed sort key for each one; the parsed path
 --   does the same sort more cheaply.
+-- The 20 collections covered by the partial index hc_record_sort
+-- (record validator migration 013). Keep this set identical to that index's
+-- WHERE collection IN (...) predicate so a new chronological list on an
+-- unindexed collection stays on the parsed path until an index covers it.
+local SORT_INDEX_COLLECTIONS = {
+  ["app.certified.actor.organization"] = true,
+  ["app.certified.actor.profile"] = true,
+  ["app.certified.badge.award"] = true,
+  ["app.certified.badge.definition"] = true,
+  ["app.certified.badge.response"] = true,
+  ["app.certified.link.evm"] = true,
+  ["app.certified.location"] = true,
+  ["org.hypercerts.claim.activity"] = true,
+  ["org.hypercerts.claim.contribution"] = true,
+  ["org.hypercerts.claim.contributorInformation"] = true,
+  ["org.hypercerts.claim.rights"] = true,
+  ["org.hypercerts.collection"] = true,
+  ["org.hypercerts.context.acknowledgement"] = true,
+  ["org.hypercerts.context.attachment"] = true,
+  ["org.hypercerts.context.evaluation"] = true,
+  ["org.hypercerts.context.measurement"] = true,
+  ["org.hypercerts.entity.feature"] = true,
+  ["org.hypercerts.funding.receipt"] = true,
+  ["org.hypercerts.vocab.tag"] = true,
+  ["org.hypercerts.workscope.tag"] = true,
+}
+
 local SORT_INDEX_FILTERS = {
-  "^collection = '[^']*'$",
   "^rkey = '[^']*'$",
   "^FALSE$",
 }
 
 -- condition without its table alias ("award.did IN ($1)" -> "did IN ($1)").
+-- Returns (allowed, is_indexed_collection).
 local function sort_index_filter(condition)
   local column_condition = condition:gsub("^[%w_]+%.", "", 1)
+  local collection = column_condition:match("^collection = '([^']*)'$")
+  if collection ~= nil then return SORT_INDEX_COLLECTIONS[collection] == true, true end
   for _, pattern in ipairs(SORT_INDEX_FILTERS) do
-    if column_condition:match(pattern) then return true end
+    if column_condition:match(pattern) then return true, false end
   end
-  return false
+  return false, false
 end
 
 local function sort_index_filters(where)
+  local has_collection = false
   for _, condition in ipairs(where) do
-    if not sort_index_filter(condition) then return false end
+    local allowed, is_collection = sort_index_filter(condition)
+    if not allowed then return false end
+    if is_collection then has_collection = true end
   end
-  return true
+  return has_collection
 end
 
 -- LIMIT for a page that walks the sort index: limit + 1 (one row of lookahead)

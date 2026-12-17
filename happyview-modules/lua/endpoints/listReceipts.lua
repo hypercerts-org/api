@@ -412,17 +412,25 @@ end
 
 local CREATED_AT_SORT_PATTERN = "^[0-9]{4}-[0-9]{2}-[0-9]{2}T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]([.][0-9]+)?(Z|[+-]([01][0-9]|2[0-3]):[0-5][0-9])$"
 
+local function fallback_timestamp(column, guarded)
+  if not guarded then return column .. "::timestamptz" end
+  return "CASE WHEN pg_input_is_valid(" .. column .. ", 'timestamptz') THEN " .. column .. "::timestamptz END"
+end
+
 -- Sort key for a happyview_records row: the record's own createdAt when it is a
 -- valid timestamp, otherwise COALESCE(indexed_at, created_at). `alias` is the
--- table alias; nil selects unqualified columns.
-local function created_at_sort(alias)
+-- table alias; nil selects unqualified columns. When `guarded_fallback` is true,
+-- indexed_at and created_at are checked with pg_input_is_valid before casting
+-- (matching hc_record_sort_at and workscopeTagList's historical fallback rule).
+local function created_at_sort(alias, guarded_fallback)
   local prefix = alias and (alias .. ".") or ""
   local record, indexed_at, created_at = prefix .. "record", prefix .. "indexed_at", prefix .. "created_at"
   local created = record .. "::jsonb->>'createdAt'"
   return "CASE WHEN jsonb_typeof(" .. record .. "::jsonb->'createdAt') = 'string' AND " .. created ..
     " ~ '" .. CREATED_AT_SORT_PATTERN .. "' AND " .. created .. " !~ '-00:00$' AND pg_input_is_valid(" .. created ..
-    ", 'timestamptz') THEN (" .. created .. ")::timestamptz ELSE COALESCE(" .. indexed_at ..
-    "::timestamptz, " .. created_at .. "::timestamptz) END"
+    ", 'timestamptz') THEN (" .. created .. ")::timestamptz ELSE COALESCE(" ..
+    fallback_timestamp(indexed_at, guarded_fallback) .. ", " ..
+    fallback_timestamp(created_at, guarded_fallback) .. ") END"
 end
 
 -- Filters with which a page may walk the sort index and stop after limit + 1
@@ -438,26 +446,58 @@ end
 --   does not see the value, reads that author's rows by the author index and
 --   sorts them, computing the indexed sort key for each one; the parsed path
 --   does the same sort more cheaply.
+-- The 20 collections covered by the partial index hc_record_sort
+-- (record validator migration 013). Keep this set identical to that index's
+-- WHERE collection IN (...) predicate so a new chronological list on an
+-- unindexed collection stays on the parsed path until an index covers it.
+local SORT_INDEX_COLLECTIONS = {
+  ["app.certified.actor.organization"] = true,
+  ["app.certified.actor.profile"] = true,
+  ["app.certified.badge.award"] = true,
+  ["app.certified.badge.definition"] = true,
+  ["app.certified.badge.response"] = true,
+  ["app.certified.link.evm"] = true,
+  ["app.certified.location"] = true,
+  ["org.hypercerts.claim.activity"] = true,
+  ["org.hypercerts.claim.contribution"] = true,
+  ["org.hypercerts.claim.contributorInformation"] = true,
+  ["org.hypercerts.claim.rights"] = true,
+  ["org.hypercerts.collection"] = true,
+  ["org.hypercerts.context.acknowledgement"] = true,
+  ["org.hypercerts.context.attachment"] = true,
+  ["org.hypercerts.context.evaluation"] = true,
+  ["org.hypercerts.context.measurement"] = true,
+  ["org.hypercerts.entity.feature"] = true,
+  ["org.hypercerts.funding.receipt"] = true,
+  ["org.hypercerts.vocab.tag"] = true,
+  ["org.hypercerts.workscope.tag"] = true,
+}
+
 local SORT_INDEX_FILTERS = {
-  "^collection = '[^']*'$",
   "^rkey = '[^']*'$",
   "^FALSE$",
 }
 
 -- condition without its table alias ("award.did IN ($1)" -> "did IN ($1)").
+-- Returns (allowed, is_indexed_collection).
 local function sort_index_filter(condition)
   local column_condition = condition:gsub("^[%w_]+%.", "", 1)
+  local collection = column_condition:match("^collection = '([^']*)'$")
+  if collection ~= nil then return SORT_INDEX_COLLECTIONS[collection] == true, true end
   for _, pattern in ipairs(SORT_INDEX_FILTERS) do
-    if column_condition:match(pattern) then return true end
+    if column_condition:match(pattern) then return true, false end
   end
-  return false
+  return false, false
 end
 
 local function sort_index_filters(where)
+  local has_collection = false
   for _, condition in ipairs(where) do
-    if not sort_index_filter(condition) then return false end
+    local allowed, is_collection = sort_index_filter(condition)
+    if not allowed then return false end
+    if is_collection then has_collection = true end
   end
-  return true
+  return has_collection
 end
 
 -- LIMIT for a page that walks the sort index: limit + 1 (one row of lookahead)
@@ -603,8 +643,10 @@ end
 
 local function record_page_rows(page)
   local rank = page.rank_sql
+  local standard_sort = page.sort_key == created_at_sort(page.alias)
+    or page.sort_key == created_at_sort(page.alias, true)
   -- The index serves only the standard order, and only filters it can trust.
-  if not rank and page.sort_key == created_at_sort(page.alias) and sort_index_filters(page.where) then
+  if not rank and standard_sort and sort_index_filters(page.where) then
     return keyset_page_rows(page)
   end
   local alias = page.alias or "candidate"

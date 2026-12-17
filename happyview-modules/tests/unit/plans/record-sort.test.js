@@ -22,9 +22,9 @@ const source = (name) =>
 
 const ROW = "2026-03-04T05:06:07.123456+00:00";
 
-test("inserts, createdAt updates and deletes show up on the next page read (B5)", async () => {
+test("inserts, createdAt updates and deletes show up on the next index-backed page read and cursor walk (B5)", async () => {
   const own = await createDatabase();
-  const uri = (n) => `at://did:plc:writer/app.certified.actor.profile/${n}`;
+  const uri = (n) => `at://did:plc:writer${n}/app.certified.actor.profile/self`;
   const insert = (n, createdAt) =>
     own.query(
       "INSERT INTO happyview_records (uri, did, collection, rkey, record, cid, indexed_at, created_at) VALUES ($1, $2, 'app.certified.actor.profile', 'self', $3, $4, $5, $5)",
@@ -36,24 +36,69 @@ test("inserts, createdAt updates and deletes show up on the next page read (B5)"
         ROW,
       ],
     );
-  const page = async () => {
-    const [{ outcome }] = await runHandler(own, source("listProfiles"), [
-      { name: "page", params: { limit: 10 } },
-    ]);
-    return outcome.result.profiles.map((profile) => profile.uri);
+  // Seed enough older filler rows that PostgreSQL naturally walks hc_record_sort
+  // instead of choosing a Seq Scan + Sort on a tiny table.
+  await own.exec(`
+    INSERT INTO happyview_records (uri, did, collection, rkey, record, cid, indexed_at, created_at)
+    SELECT 'at://did:plc:filler' || i || '/app.certified.actor.profile/self',
+           'did:plc:filler' || i, 'app.certified.actor.profile', 'self',
+           jsonb_build_object('$type', 'app.certified.actor.profile', 'createdAt', '2024-01-01T00:00:00Z')::text,
+           'cidfiller' || i, '${ROW}', '${ROW}'
+    FROM generate_series(1, 500) AS i;
+    ANALYZE happyview_records;
+  `);
+  const page = async (params = { limit: 3 }) => {
+    const [{ outcome }] = await runHandler(own, source("listProfiles"), [{ name: "page", params }]);
+    return {
+      uris: outcome.result.profiles.map((profile) => profile.uri),
+      cursor: outcome.result.cursor,
+    };
   };
   await insert(1, "2025-01-01T00:00:00Z");
   await insert(2, "2025-02-01T00:00:00Z");
-  assert.deepEqual(await page(), [uri(2), uri(1)]);
+  const plan = await queryPlan(own, source("listProfiles"), { limit: 3 });
+  assertPageFromIndex(plan, "B5 listProfiles");
+
+  assert.deepEqual((await page({ limit: 2 })).uris, [uri(2), uri(1)]);
   await insert(3, "2025-03-01T00:00:00Z");
-  assert.deepEqual(await page(), [uri(3), uri(2), uri(1)]);
+  const first = await page({ limit: 2 });
+  assert.deepEqual(first.uris, [uri(3), uri(2)]);
+  assert.ok(first.cursor, "B5 cursor expected");
+  assert.deepEqual((await page({ limit: 1, cursor: first.cursor })).uris, [uri(1)]);
+
+  // Update record 1's createdAt past record 3, and verify both page 1 and the cursor page reflect it.
   await own.query("UPDATE happyview_records SET record = $2 WHERE uri = $1", [
     uri(1),
     JSON.stringify({ $type: "app.certified.actor.profile", createdAt: "2025-04-01T00:00:00Z" }),
   ]);
-  assert.deepEqual(await page(), [uri(1), uri(3), uri(2)]);
+  const afterUpdate = await page({ limit: 2 });
+  assert.deepEqual(afterUpdate.uris, [uri(1), uri(3)]);
+  assert.deepEqual((await page({ limit: 1, cursor: afterUpdate.cursor })).uris, [uri(2)]);
+
+  // Delete record 3 and verify it disappears immediately from index reads.
   await own.query("DELETE FROM happyview_records WHERE uri = $1", [uri(3)]);
-  assert.deepEqual(await page(), [uri(1), uri(2)]);
+  assert.deepEqual((await page({ limit: 2 })).uris, [uri(1), uri(2)]);
+  await own.close();
+});
+
+test("listWorkscopeTags tolerates malformed indexed_at on both plain and filtered paths (B1, B3)", async () => {
+  const own = await createDatabase();
+  const uri = "at://did:plc:wsbad/org.hypercerts.workscope.tag/badidx";
+  await own.query(
+    `INSERT INTO happyview_records (uri, did, collection, rkey, record, cid, indexed_at, created_at)
+     VALUES ($1, 'did:plc:wsbad', 'org.hypercerts.workscope.tag', 'badidx', $2, 'cidbad', 'not-a-date', '2025-01-01T00:00:00Z')`,
+    [uri, JSON.stringify({ $type: "org.hypercerts.workscope.tag", createdAt: "not-a-date" })],
+  );
+  for (const params of [{ limit: 10 }, { authors: "did:plc:wsbad", limit: 10 }]) {
+    const [{ outcome }] = await runHandler(own, source("listWorkscopeTags"), [
+      { name: "ws", params },
+    ]);
+    assert.equal(outcome.error, undefined, JSON.stringify(params));
+    assert.deepEqual(
+      outcome.result.workscopeTags.map((tag) => tag.uri),
+      [uri],
+    );
+  }
   await own.close();
 });
 
@@ -144,16 +189,54 @@ function assertPageFromIndex(plan, label, { cursor = false } = {}) {
   }
 }
 
+const UNFILTERED_SEARCHES = [
+  "searchActivities",
+  "searchCollections",
+  "searchProfiles",
+  "searchOrganizations",
+  "searchBadgeDefinitions",
+];
+
 for (const name of Object.keys(LISTS)) {
   for (const direction of ["desc", "asc"]) {
     for (const generic of [true, false]) {
       const mode = generic ? "generic" : "custom";
-      test(`${name} ${direction} first and cursor pages walk hc_record_sort, ${mode} plan (P1)`, async () => {
+      test(`${name} ${direction} first, cursor, limit=100 and counted pages walk hc_record_sort, ${mode} plan (P1)`, async () => {
         const cursor = await cursorFor(name, direction);
         for (const params of [
           { limit: 25, sortDirection: direction },
           { limit: 25, sortDirection: direction, cursor },
           { limit: 100, sortDirection: direction },
+          { limit: 25, sortDirection: direction, includeTotal: true },
+        ]) {
+          const plan = await assertPlan(plans, source(name), params, {
+            indexes: ["hc_record_sort"],
+            seqScan: false,
+            generic,
+          });
+          assertPageFromIndex(plan, `${name} ${JSON.stringify(params)}`, {
+            cursor: Boolean(params.cursor),
+          });
+        }
+      });
+    }
+  }
+}
+
+for (const name of UNFILTERED_SEARCHES) {
+  for (const direction of ["desc", "asc"]) {
+    for (const generic of [true, false]) {
+      const mode = generic ? "generic" : "custom";
+      test(`${name} unfiltered (search='') ${direction} pages walk hc_record_sort, ${mode} plan (P1)`, async () => {
+        const [{ outcome }] = await runHandler(plans, source(name), [
+          { name: "cursor", params: { search: "", limit: 2, sortDirection: direction } },
+        ]);
+        const cursor = outcome.result?.cursor;
+        assert.ok(cursor, `${name} returned no cursor`);
+        for (const params of [
+          { search: "", limit: 25, sortDirection: direction },
+          { search: "", limit: 25, sortDirection: direction, cursor },
+          { search: "", limit: 25, sortDirection: direction, includeTotal: true },
         ]) {
           const plan = await assertPlan(plans, source(name), params, {
             indexes: ["hc_record_sort"],
@@ -229,7 +312,7 @@ test("the sort index cannot serve a lookup by URI, even as the only index (S3)",
   await own.close();
 });
 
-test("lookups by URI are never a condition on the sort index (S3)", async () => {
+test("lookups by URI never read the sort index (S3)", async () => {
   const uris = async (collection) =>
     (
       await plans.query(
@@ -256,13 +339,11 @@ test("lookups by URI are never a condition on the sort index (S3)", async () => 
     assert.ok(params.uris.length > 0, `${name}: no fixture URIs`);
     for (const generic of [true, false]) {
       const plan = await queryPlan(plans, source(name), params, { generic });
-      for (const scan of nodes(plan).filter((node) => node["Index Name"] === "hc_record_sort")) {
-        assert.doesNotMatch(
-          scan["Index Cond"] ?? "",
-          /\(uri = /,
-          `${name} ${generic ? "generic" : "custom"}: looks up URIs in the sort index`,
-        );
-      }
+      const used = nodes(plan).map((node) => node["Index Name"]);
+      assert.ok(
+        !used.includes("hc_record_sort"),
+        `${name} ${generic ? "generic" : "custom"}: reads the sort index for a URI lookup`,
+      );
     }
   }
 });

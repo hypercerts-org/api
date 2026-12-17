@@ -59,9 +59,13 @@ test("the catalog query names what each migration state lacks", async () => {
   const sources = migrationSources();
   const contributors = sources.findIndex((sql) => sql.includes("hc_activity_contributor_keys"));
   const sort = sources.findIndex((sql) => sql.includes("FUNCTION hc_record_sort_at"));
+  const sortIndex = sources.findIndex((sql) =>
+    sql.includes("INDEX CONCURRENTLY IF NOT EXISTS hc_record_sort"),
+  );
   for (const [applied, missing] of [
     [sources, []],
-    [sources.slice(0, sort), ["hc_record_sort_at(text,text,text)"]],
+    [sources.slice(0, sortIndex), ["hc_record_sort"]],
+    [sources.slice(0, sort), ["hc_record_sort_at(text,text,text)", "hc_record_sort"]],
     [
       sources.slice(0, contributors),
       [
@@ -69,6 +73,7 @@ test("the catalog query names what each migration state lacks", async () => {
         "hc_activity_contributor_keys(jsonb)",
         "hc_gin_keys(text[])",
         "hc_record_sort_at(text,text,text)",
+        "hc_record_sort",
       ],
     ],
     [
@@ -79,6 +84,7 @@ test("the catalog query names what each migration state lacks", async () => {
         "hc_activity_contributor_keys(jsonb)",
         "hc_gin_keys(text[])",
         "hc_record_sort_at(text,text,text)",
+        "hc_record_sort",
       ],
     ],
   ]) {
@@ -89,6 +95,19 @@ test("the catalog query names what each migration state lacks", async () => {
     } finally {
       await db.close();
     }
+  }
+});
+
+test("the catalog query flags an invalid hc_record_sort index", async () => {
+  const db = await createDatabase();
+  try {
+    await db.exec(
+      "UPDATE pg_index SET indisvalid = false WHERE indexrelid = 'hc_record_sort'::regclass",
+    );
+    const { rows } = await db.query(MISSING_OBJECTS_SQL);
+    assert.deepEqual(rows, [{ missing: ["hc_record_sort"] }]);
+  } finally {
+    await db.close();
   }
 });
 

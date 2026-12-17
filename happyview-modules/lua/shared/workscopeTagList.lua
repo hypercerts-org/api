@@ -21,7 +21,7 @@ local function workscope_tag_list()
   if authors then add_in(where, values, "workscope_tag.did", authors) end
   local rows, next_cursor, total_count = query_record_page({
     query = workscope_tag_query, failure = "WorkscopeTagQueryFailed",
-    alias = "workscope_tag", sort_key = created_at_sort("workscope_tag"), where = where, values = values,
+    alias = "workscope_tag", sort_key = created_at_sort("workscope_tag", true), where = where, values = values,
     limit = limit, cursor = cursor, direction = direction, include_total = parse_include_total(params),
   })
 

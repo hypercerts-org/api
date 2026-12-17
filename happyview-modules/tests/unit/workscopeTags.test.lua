@@ -196,8 +196,12 @@ test("listing applies publisher OR values and stable descending keyset paginatio
 
   local query = db.calls[1]
   assert_contains(query.sql, "workscope_tag.did IN ($1, $2)", "authors must use OR-compatible IN filtering")
-  -- An author filter keeps the parsed path, not the sort index.
+  -- An author filter keeps the parsed path, not the sort index, with guarded fallback casts.
   assert_contains(query.sql, "workscope_tag.record::jsonb->>'createdAt'", "the primary sort key is the record timestamp")
+  assert_contains(query.sql, "CASE WHEN pg_input_is_valid(workscope_tag.indexed_at, 'timestamptz') THEN workscope_tag.indexed_at::timestamptz END",
+    "filtered fallback guards indexed_at before casting")
+  assert_contains(query.sql, "CASE WHEN pg_input_is_valid(workscope_tag.created_at, 'timestamptz') THEN workscope_tag.created_at::timestamptz END",
+    "filtered fallback guards created_at before casting")
   assert_contains(query.sql, "ORDER BY sorted.sort_at DESC, workscope_tag.uri DESC", "descending order uses both stable keys")
   assert_equal(query.values[1], did_a)
   assert_equal(query.values[2], did_b)

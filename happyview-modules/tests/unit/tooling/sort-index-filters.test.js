@@ -11,20 +11,56 @@ const source = readFileSync(
   new URL("../../../lua/shared/sortIndexFilters.lua", import.meta.url),
   "utf8",
 );
+const indexMigration = readFileSync(
+  new URL(
+    "../../../../packages/record-validator/migrations/013_record_sort_index.sql",
+    import.meta.url,
+  ),
+  "utf8",
+);
+
+function runLua(body) {
+  const run = spawnSync("lua5.4", ["-"], { input: `${source}\n${body}`, encoding: "utf8" });
+  assert.equal(run.status, 0, run.stderr);
+  return run.stdout;
+}
 
 function classify(conditions) {
-  const program = `${source}
-local results = {}
+  const out = runLua(`local results = {}
 for _, condition in ipairs(${JSON.stringify(conditions).replace(/^\[/, "{").replace(/\]$/, "}")}) do
   results[#results + 1] = sort_index_filter(condition) and "1" or "0"
 end
-io.write(table.concat(results))`;
-  const run = spawnSync("lua5.4", ["-"], { input: program, encoding: "utf8" });
-  assert.equal(run.status, 0, run.stderr);
-  return [...run.stdout].map((flag) => flag === "1");
+io.write(table.concat(results))`);
+  return [...out].map((flag) => flag === "1");
 }
 
-test("collection and rkey filters, with or without an alias, may walk the sort index", () => {
+function classifyAll(whereLists) {
+  const luaLists = whereLists
+    .map((list) => JSON.stringify(list).replace(/^\[/, "{").replace(/\]$/, "}"))
+    .join(", ");
+  const out = runLua(`local results = {}
+for _, where in ipairs({${luaLists}}) do
+  results[#results + 1] = sort_index_filters(where) and "1" or "0"
+end
+io.write(table.concat(results))`);
+  return [...out].map((flag) => flag === "1");
+}
+
+test("SORT_INDEX_COLLECTIONS matches migration 013's partial index predicate exactly", () => {
+  const migrationCollections = [...indexMigration.matchAll(/'([a-z]+\.[a-zA-Z.]+)'/g)]
+    .map((match) => match[1])
+    .toSorted();
+  const luaCollections = runLua(`local names = {}
+for name in pairs(SORT_INDEX_COLLECTIONS) do names[#names + 1] = name end
+table.sort(names)
+io.write(table.concat(names, "\\n"))`)
+    .split("\n")
+    .filter(Boolean);
+  assert.equal(migrationCollections.length, 20);
+  assert.deepEqual(luaCollections, migrationCollections);
+});
+
+test("indexed collection and rkey filters, with or without an alias, may walk the sort index", () => {
   const conditions = [
     "collection = 'app.certified.actor.profile'",
     "award.collection = 'app.certified.badge.award'",
@@ -34,6 +70,34 @@ test("collection and rkey filters, with or without an alias, may walk the sort i
   assert.deepEqual(
     classify(conditions),
     conditions.map(() => true),
+  );
+  assert.deepEqual(
+    classifyAll([
+      ["collection = 'app.certified.actor.profile'", "rkey = 'self'"],
+      ["award.collection = 'app.certified.badge.award'"],
+      ["collection = 'org.hypercerts.claim.activity'", "FALSE"],
+    ]),
+    [true, true, true],
+  );
+});
+
+test("unindexed collections and missing collection filters keep the parsed path", () => {
+  assert.deepEqual(
+    classify([
+      "collection = 'app.bsky.feed.post'",
+      "item.collection = 'org.hypercerts.unindexed.record'",
+    ]),
+    [false, false],
+  );
+  assert.deepEqual(
+    classifyAll([
+      [],
+      ["rkey = 'self'"],
+      ["FALSE"],
+      ["collection = 'app.bsky.feed.post'"],
+      ["item.collection = 'org.hypercerts.unindexed.record'", "rkey = 'self'"],
+    ]),
+    [false, false, false, false, false],
   );
 });
 

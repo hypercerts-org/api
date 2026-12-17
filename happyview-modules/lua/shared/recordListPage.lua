@@ -50,8 +50,10 @@ end
 
 local function record_page_rows(page)
   local rank = page.rank_sql
+  local standard_sort = page.sort_key == created_at_sort(page.alias)
+    or page.sort_key == created_at_sort(page.alias, true)
   -- The index serves only the standard order, and only filters it can trust.
-  if not rank and page.sort_key == created_at_sort(page.alias) and sort_index_filters(page.where) then
+  if not rank and standard_sort and sort_index_filters(page.where) then
     return keyset_page_rows(page)
   end
   local alias = page.alias or "candidate"

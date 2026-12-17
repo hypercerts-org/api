@@ -769,15 +769,16 @@ Options:
 Environment:
   HYPERCERTS_VALIDATION_DATABASE_URL  Optional read-only postgres:// URL for
               HappyView's database. When set, the installer refuses to install
-              unless hc_validation.invalid_records and the functions of
-              migration 011 exist (run the record validator's migrations
-              first). When unset it warns and continues.`;
+              unless hc_validation.invalid_records, the functions of migrations
+              011 and 012, and a valid hc_record_sort index (migration 013)
+              exist (run the record validator's migrations first). When unset it
+              warns and continues.`;
 
 async function checkValidationSchema() {
   const databaseUrl = readValidationDatabaseUrl(process.env);
   if (!databaseUrl) {
     console.error(
-      'WARNING: HYPERCERTS_VALIDATION_DATABASE_URL is not set; not checking that the record validator\'s migrations have run. Until they have, queries fail unless HYPERCERTS_HIDE_INVALID_RECORDS is "false" in HappyView, and the contributors and involvedActors filters fail whatever that switch says.',
+      'WARNING: HYPERCERTS_VALIDATION_DATABASE_URL is not set; not checking that the record validator\'s migrations have run. Until they have, queries fail unless HYPERCERTS_HIDE_INVALID_RECORDS is "false" in HappyView, and the contributors/involvedActors filters and chronological lists fail (or regress without hc_record_sort) whatever that switch says.',
     );
     return;
   }

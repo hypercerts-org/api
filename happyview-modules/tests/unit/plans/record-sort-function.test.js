@@ -163,6 +163,27 @@ test("hc_record_sort_at matches the three replaced per-list sort keys, except wo
   }
 });
 
+test("hc_record_sort_at and the guarded inline fallback match workscope tags on malformed indexed_at (B3)", async () => {
+  const guardedInline = `CASE WHEN jsonb_typeof(doc->'createdAt') = 'string' AND doc->>'createdAt' ~ '${PATTERN}'
+    AND doc->>'createdAt' !~ '-00:00$' AND pg_input_is_valid(doc->>'createdAt', 'timestamptz')
+    THEN (doc->>'createdAt')::timestamptz
+    ELSE COALESCE(
+      CASE WHEN pg_input_is_valid(i, 'timestamptz') THEN i::timestamptz END,
+      CASE WHEN pg_input_is_valid(r, 'timestamptz') THEN r::timestamptz END
+    ) END`;
+  const cases = [
+    ["malformed indexed_at falls back to created_at", { createdAt: "bad" }, "not-a-date", CREATED],
+    ["empty indexed_at falls back to created_at", { createdAt: "bad" }, "", CREATED],
+    ["both fallbacks malformed returns null", { createdAt: "bad" }, "not-a-date", "also-bad"],
+  ];
+  await db.exec("SET TimeZone = 'UTC'");
+  const oldWorkscope = await sortValues(cases, ENDPOINT_SORTS.listWorkscopeTags);
+  const fnValues = await sortValues(cases, NEW_SORT);
+  const inlineValues = await sortValues(cases, guardedInline);
+  assert.deepEqual(fnValues, oldWorkscope);
+  assert.deepEqual(inlineValues, oldWorkscope);
+});
+
 test("hc_record_sort_at never raises, so no write fails on it: records that are not jsonb sort by their fallback (W1)", async () => {
   const texts = [
     '{"createdAt":"2025-06-01T12:00:00Z","name":"a\\u0000b"}',
