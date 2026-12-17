@@ -8,6 +8,8 @@ import { lua } from "../helpers/lua.js";
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
 const collection = "org.hypercerts.funding.receipt";
+// The indexed sort key a plain page orders by (sortIndexFilters.lua record_sort_key).
+const SORT = "hc_record_sort_at(receipt.record, receipt.indexed_at, receipt.created_at)";
 const author = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
 const otherAuthor = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
 const senderDid = "did:plc:cccccccccccccccccccccccc";
@@ -345,11 +347,11 @@ test("listReceipts rejects invalid mixed party entries before querying and binds
     params: { sortDirection: "desc", cursor: cursor({ direction: "desc" }), limit: "1" },
     queryResults: [[row], []],
     assertions: `
-assert(calls[1].sql:find('(sorted.sort_at, receipt.uri) <', 1, true))
-assert(calls[1].sql:find('ORDER BY sorted.sort_at DESC, receipt.uri DESC', 1, true))
+assert(calls[1].sql:find("(${SORT}, (receipt.uri || '')) < (($1)::timestamptz, $2)", 1, true))
+assert(calls[1].sql:find("ORDER BY ${SORT} DESC, (receipt.uri || '') DESC LIMIT 2", 1, true))
 assert(calls[1].values[1] == '2025-01-02T03:04:05.000000Z')
 assert(calls[1].values[2] == 'at://${author}/${collection}/cursor')
-assert(calls[1].values[3] == 2)
+assert(#calls[1].values == 2)
 `,
   });
   runLua({

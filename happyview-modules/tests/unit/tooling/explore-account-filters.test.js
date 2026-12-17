@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { PGlite } from "@electric-sql/pglite";
+import { migrationSource } from "../../pglite/happyview.js";
 import { runCases } from "../list-cases/harness.js";
 
 const PROFILE = "app.certified.actor.profile";
@@ -61,6 +62,8 @@ async function database() {
     CREATE SCHEMA hc_validation;
     CREATE TABLE hc_validation.invalid_records (uri text PRIMARY KEY, cid text, collection text);
   `);
+  // The lists sort by hc_record_sort_at.
+  await db.exec(migrationSource("012_record_sort_timestamp.sql"));
   for (const row of rows) {
     await db.query("INSERT INTO happyview_records VALUES ($1, $2, $3, 'self', $4, $5, $6, $6)", [
       row.uri,
@@ -88,7 +91,7 @@ async function dids(db, endpoint, params) {
   const [result] = runCases(source(endpoint), [{ name: endpoint, params, rows: fake }]);
   assert.ifError(result.outcome.error);
   const { sql, binds } = result.calls[0];
-  const { rows: found } = await db.query(sql, binds ?? []);
+  const { rows: found } = await db.query(sql, Array.isArray(binds) ? binds : []);
   return {
     dids: found.flatMap((row) => (row.did ? [row.did] : [])).sort(),
     total: found[0]?.total_count === undefined ? undefined : Number(found[0].total_count),

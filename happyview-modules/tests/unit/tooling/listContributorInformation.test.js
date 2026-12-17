@@ -25,6 +25,7 @@ test("listContributorInformation filters repeated authors and resumes in the sel
     read("lua/shared/listQuery.lua"),
     read("lua/shared/listWhere.lua"),
     read("lua/shared/createdAtSort.lua"),
+    read("lua/shared/sortIndexFilters.lua"),
     read("lua/shared/queryFlag.lua"),
     read("lua/shared/includeTotal.lua"),
     read("lua/shared/rankedKeyset.lua"),

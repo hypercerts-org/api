@@ -332,11 +332,12 @@ test("listAttachments uses stable direction-bound tuple cursors and rejects a cu
     queryResults: [[row], [], []],
     assertions: `
 assert(#result.attachments == 1 and result.cursor == nil)
-assert(calls[1].sql:find('(sorted.sort_at, attachment.uri) <', 1, true), calls[1].sql)
-assert(calls[1].sql:find(' ORDER BY sorted.sort_at DESC, attachment.uri DESC', 1, true), calls[1].sql)
+assert(calls[1].sql:find("(hc_record_sort_at(attachment.record, attachment.indexed_at, attachment.created_at), (attachment.uri || '')) < (($1)::timestamptz, $2)", 1, true), calls[1].sql)
+assert(calls[1].sql:find(" ORDER BY hc_record_sort_at(attachment.record, attachment.indexed_at, attachment.created_at) DESC, (attachment.uri || '') DESC LIMIT 2)", 1, true), calls[1].sql)
+assert(calls[1].sql:find(' ORDER BY page.sort_at DESC, page.uri DESC', 1, true), calls[1].sql)
 assert(calls[1].values[1] == '2025-01-02T03:04:05.000000Z')
 assert(calls[1].values[2] == '${firstUri}')
-assert(calls[1].values[#calls[1].values] == 2)
+assert(#calls[1].values == 2, 'the limit is written into the SQL, not bound')
 `,
   });
   assertLuaPass(result);
@@ -357,8 +358,9 @@ test("listAttachments defaults to 25 results in descending order", () => {
     queryResults: [[attachmentRow({})], [], []],
     assertions: `
 assert(#result.attachments == 1)
-assert(calls[1].values[1] == 26)
-assert(calls[1].sql:find(' ORDER BY sorted.sort_at DESC, attachment.uri DESC', 1, true), calls[1].sql)
+assert(#calls[1].values == 0, 'the limit is written into the SQL, not bound')
+assert(calls[1].sql:find(" ORDER BY hc_record_sort_at(attachment.record, attachment.indexed_at, attachment.created_at) DESC, (attachment.uri || '') DESC LIMIT 26)", 1, true), calls[1].sql)
+assert(calls[1].sql:find(' ORDER BY page.sort_at DESC, page.uri DESC', 1, true), calls[1].sql)
 `,
   });
   assertLuaPass(result);

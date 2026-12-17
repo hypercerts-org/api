@@ -88,7 +88,8 @@ function db.raw(sql, values)
   if sql:find("' AND rkey = 'self'", 1, true) then
     return db.sidecars[collection] or {}
   end
-  if sql:find(" AS measurement CROSS JOIN", 1) then
+  -- Filtered lists parse each measurement first; plain lists page the stored rows.
+  if sql:find(" AS measurement CROSS JOIN", 1) or sql:find(") AS page ORDER BY page.sort_at", 1, true) then
     return db.listRows
   end
   error("unexpected query in measurement contract test: " .. sql)
@@ -312,9 +313,10 @@ local global = call_list({})
 assert(#global.measurements == 2, "unfiltered results include every measurement, including subjectless records")
 assert(global.measurements[2].record.subjects == nil, "subjectless record must remain in the global result")
 local global_query = db.calls[1]
-assert(global_query.sql:find("measurement.collection = '" .. MEASUREMENT .. "'", 1, true) and global_query.values[#global_query.values] == 26)
+assert(global_query.sql:find("measurement.collection = '" .. MEASUREMENT .. "'", 1, true) and #global_query.values == 0,
+  "the limit is written into the SQL, not bound")
 assert(not global_query.sql:find("'subjects'", 1, true), "no subject filter should not exclude subjectless rows")
-assert(global_query.sql:find("ORDER BY sorted.sort_at DESC, measurement.uri DESC", 1, true))
+assert(global_query.sql:find(" ORDER BY hc_record_sort_at(measurement.record, measurement.indexed_at, measurement.created_at) DESC, (measurement.uri || '') DESC LIMIT 26)", 1, true), global_query.sql)
 
 -- Legacy records sort by a valid createdAt, then indexed_at, then the stored row creation time.
 reset_db()
@@ -324,18 +326,18 @@ assert(fallback_ascending.measurements[1].record.createdAt == nil, "missing crea
 assert(fallback_ascending.measurements[1].indexedAt == row_missing_date.indexed_at)
 assert(fallback_ascending.cursor ~= nil)
 local fallback_sql = db.calls[1].sql
-local input_check = fallback_sql:find("pg_input_is_valid", 1, true)
-local guarded_cast = fallback_sql:find("THEN (measurement.record::jsonb->>'createdAt')::timestamptz", 1, true)
-assert(input_check and guarded_cast and input_check < guarded_cast, "untrusted createdAt must be validated before casting")
-assert(fallback_sql:find("ELSE COALESCE(measurement.indexed_at::timestamptz, measurement.created_at::timestamptz) END", 1, true))
-assert(fallback_sql:find("ORDER BY sorted.sort_at ASC, measurement.uri ASC", 1, true))
+-- hc_record_sort_at (record validator migration 012) validates createdAt before casting and falls
+-- back to indexed_at, then created_at; the list must pass it all three.
+assert(fallback_sql:find("hc_record_sort_at(measurement.record, measurement.indexed_at, measurement.created_at) AS sort_at", 1, true), fallback_sql)
+assert(fallback_sql:find(" ORDER BY hc_record_sort_at(measurement.record, measurement.indexed_at, measurement.created_at) ASC, (measurement.uri || '') ASC LIMIT 2)", 1, true), fallback_sql)
 
 reset_db()
 db.listRows = { row_malformed_date }
 local fallback_ascending_next = call_list({ sortDirection = "asc", limit = "1", cursor = fallback_ascending.cursor })
 assert(fallback_ascending_next.measurements[1].record.createdAt == "not-a-timestamp", "malformed source date must not be rewritten")
 assert(fallback_ascending_next.measurements[1].indexedAt == NULL, "listMeasurements must include JSON null for SQL NULL indexed_at")
-assert(db.calls[1].sql:find("(sorted.sort_at, measurement.uri) > (($1)::timestamptz, $2)", 1, true))
+assert(db.calls[1].sql:find("(hc_record_sort_at(measurement.record, measurement.indexed_at, measurement.created_at), (measurement.uri || '')) > (($1)::timestamptz, $2)", 1, true))
+assert(#db.calls[1].values == 2)
 assert(db.calls[1].values[1] == row_missing_date.sort_timestamp and db.calls[1].values[2] == row_missing_date.uri)
 
 reset_db()
@@ -346,8 +348,8 @@ assert(fallback_descending.cursor ~= nil)
 reset_db()
 db.listRows = { row_missing_date }
 call_list({ sortDirection = "desc", limit = "1", cursor = fallback_descending.cursor })
-assert(db.calls[1].sql:find("ORDER BY sorted.sort_at DESC, measurement.uri DESC", 1, true))
-assert(db.calls[1].sql:find("(sorted.sort_at, measurement.uri) < (($1)::timestamptz, $2)", 1, true))
+assert(db.calls[1].sql:find(" ORDER BY hc_record_sort_at(measurement.record, measurement.indexed_at, measurement.created_at) DESC, (measurement.uri || '') DESC LIMIT 2)", 1, true))
+assert(db.calls[1].sql:find("(hc_record_sort_at(measurement.record, measurement.indexed_at, measurement.created_at), (measurement.uri || '')) < (($1)::timestamptz, $2)", 1, true))
 assert(db.calls[1].values[1] == row_malformed_date.sort_timestamp and db.calls[1].values[2] == row_malformed_date.uri)
 
 -- Filters use repository DID and any subject URI, with OR within arrays and AND between them.

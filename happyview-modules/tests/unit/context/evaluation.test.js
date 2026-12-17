@@ -553,7 +553,9 @@ assert(result.cursor ~= nil)
 local cursor_json = result.cursor:gsub('..', function(pair) return string.char(tonumber(pair, 16)) end)
 local token = json.decode(cursor_json)
 assert(token.v == 1 and token.d == 'asc' and token.t == '2025-01-01T00:00:00.000000Z' and token.u == '${firstUri}')
-assert(calls[1].sql:find('ORDER BY sorted.sort_at ASC, evaluation.uri ASC', 1, true))
+assert(calls[1].sql:find(" ORDER BY hc_record_sort_at(evaluation.record, evaluation.indexed_at, evaluation.created_at) ASC, (evaluation.uri || '') ASC LIMIT 2)", 1, true), calls[1].sql)
+assert(calls[1].sql:find(' ORDER BY page.sort_at ASC, page.uri ASC', 1, true), calls[1].sql)
+assert(#calls[1].values == 0, 'the limit is written into the SQL, not bound')
 assert(not table.concat(calls[2].values, '|'):find('${lookaheadEvaluatorDid}', 1, true), 'lookahead rows are not hydrated')
 `,
   });
@@ -583,9 +585,10 @@ test("listEvaluations applies an ascending tuple cursor and rejects cursors boun
     queryResults: [[after], [authorProfile, evaluatorProfile], [evaluatorOrganization]],
     assertions: `
 assert(#result.evaluations == 1 and result.evaluations[1].uri == '${afterUri}' and result.cursor == nil)
-assert(calls[1].sql:find('(sorted.sort_at, evaluation.uri) >', 1, true))
+assert(calls[1].sql:find("(hc_record_sort_at(evaluation.record, evaluation.indexed_at, evaluation.created_at), (evaluation.uri || '')) > (($1)::timestamptz, $2)", 1, true), calls[1].sql)
+assert(calls[1].sql:find(' LIMIT 2)', 1, true), calls[1].sql)
 assert(calls[1].values[1] == '2025-01-01T00:00:00.000000Z' and calls[1].values[2] == '${beforeUri}')
-assert(calls[1].values[3] == 2)
+assert(#calls[1].values == 2, 'the limit is written into the SQL, not bound')
 `,
   });
   assert.equal(page.status, 0, `${page.stderr}${page.stdout}`);
@@ -634,8 +637,8 @@ test("listEvaluations rejects invalid filters and separates database failures fr
     queryResults: [[]],
     assertions: `
 assert(type(result.evaluations) == 'table' and #result.evaluations == 0 and result.cursor == nil)
-assert(calls[1].sql:find("evaluation.collection = '${EVALUATION}'", 1, true) and calls[1].values[1] == 26)
-assert(calls[1].sql:find('ORDER BY sorted.sort_at DESC, evaluation.uri DESC', 1, true))
+assert(calls[1].sql:find("evaluation.collection = '${EVALUATION}'", 1, true) and #calls[1].values == 0)
+assert(calls[1].sql:find(" ORDER BY hc_record_sort_at(evaluation.record, evaluation.indexed_at, evaluation.created_at) DESC, (evaluation.uri || '') DESC LIMIT 26)", 1, true), calls[1].sql)
 assert(#calls == 1, 'an empty page does not hydrate actors')
 `,
   });
