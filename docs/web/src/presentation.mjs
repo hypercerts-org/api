@@ -1,7 +1,14 @@
 export const DEFAULT_SERVER_URL = "https://test.api.hypercerts.dev";
 
-const PRESENTATION_DESCRIPTION =
-  "Explore public Hypercerts XRPC queries. Browse endpoints, inspect parameters, and try requests against your selected server.";
+const PRESENTATION_DESCRIPTION = `Explore public Hypercerts XRPC queries. Browse endpoints, inspect parameters, and try requests against your selected server.
+
+**TypeScript** · Choose TypeScript in any request example to copy a typed call. Install the [API package and its peers](https://docs.hypercerts.org/reference/typescript/api) once:
+
+\`\`\`sh
+npm install @hypercerts-org/api @hypercerts-org/lexicon @atproto/lex
+\`\`\`
+
+Reuse one \`Client\` per server. It validates responses by default. Replace example DIDs and AT-URIs with identifiers from your server.`;
 
 /**
  * Validate and normalize a server base URL for the request client.
@@ -94,15 +101,28 @@ export function parseHappyviewServers(input) {
 /**
  * Make an in-memory presentation copy without changing generated artifacts.
  * @param {Record<string, any>} source
+ * @param {string} [serverUrl]
  */
-export function createPresentationSpec(source) {
+export function createPresentationSpec(source, serverUrl = DEFAULT_SERVER_URL) {
   const spec = structuredClone(source);
   spec.info = {
     ...spec.info,
     version: "local",
     description: PRESENTATION_DESCRIPTION,
   };
-  spec.servers = [{ url: DEFAULT_SERVER_URL, description: "API test (default)" }];
+  spec.servers = [{ url: serverUrl, description: "Selected server" }];
+
+  // Scalar updates its HTTP examples but treats custom samples as literal text.
+  for (const path of Object.values(spec.paths)) {
+    for (const sample of path.get?.["x-codeSamples"] ?? []) {
+      if (sample.lang === "typescript") {
+        sample.source = sample.source.replace(
+          `new Client(${JSON.stringify(source.servers[0].url)})`,
+          () => `new Client(${JSON.stringify(serverUrl)})`,
+        );
+      }
+    }
+  }
 
   stripPresentationExtensions(spec);
   return spec;
@@ -119,7 +139,7 @@ function stripPresentationExtensions(value) {
   if (!value || typeof value !== "object") return;
 
   for (const [key, child] of Object.entries(value)) {
-    if (key.startsWith("x-") && key !== "x-lexicon-maxGraphemes") {
+    if (key.startsWith("x-") && key !== "x-lexicon-maxGraphemes" && key !== "x-codeSamples") {
       delete value[key];
     } else {
       stripPresentationExtensions(child);

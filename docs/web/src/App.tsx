@@ -10,7 +10,6 @@ import {
 } from "./presentation.mjs";
 import "./styles.css";
 
-const presentationSpec = createPresentationSpec(generatedSpec);
 const configuredServers = parseHappyviewServers(import.meta.env.VITE_HAPPYVIEW_SERVERS);
 const defaultServer = firstConfiguredServer();
 
@@ -27,13 +26,9 @@ export function App() {
   const [customServer, setCustomServer] = useState("");
   const [customError, setCustomError] = useState("");
 
-  const selectedServers = useMemo(
-    () => [{ url: activeServer, description: "Selected server" }],
-    [activeServer],
-  );
   const activeSpec = useMemo(
-    () => ({ ...presentationSpec, servers: selectedServers }),
-    [selectedServers],
+    () => createPresentationSpec(generatedSpec, activeServer),
+    [activeServer],
   );
   const configuration = useMemo<AnyApiReferenceConfiguration>(
     () => ({
@@ -42,7 +37,7 @@ export function App() {
       agent: { disabled: true, hideAddApi: true },
       mcp: { disabled: true },
       hideClientButton: true,
-      servers: selectedServers,
+      servers: activeSpec.servers,
       baseServerURL: activeServer,
       theme: "default",
       layout: "modern",
@@ -66,7 +61,7 @@ export function App() {
       telemetry: false,
       withDefaultFonts: false,
     }),
-    [activeServer, activeSpec, selectedServers],
+    [activeServer, activeSpec],
   );
 
   function handleServerModeChange(event: ChangeEvent<HTMLSelectElement>) {

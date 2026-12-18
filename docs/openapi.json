@@ -72,6 +72,13 @@
             }
           }
         ],
+        "x-codeSamples": [
+          {
+            "lang": "typescript",
+            "label": "TypeScript",
+            "source": "import { Client } from \"@atproto/lex\";\nimport { app, type org } from \"@hypercerts-org/api\";\n\nconst api = new Client(\"https://test.api.hypercerts.dev\");\nconst params: app.certified.actor.getActor.$Params = {\n  actor: \"did:plc:aaaaaaaaaaaaaaaaaaaaaaaa\",\n};\n\nconst { actor }: app.certified.actor.getActor.Output =\n  await api.call(app.certified.actor.getActor, params);\n\ntype ActorView = org.hypercerts.api.defs.ActorView;"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful response.",
@@ -135,6 +142,13 @@
             "explode": true
           }
         ],
+        "x-codeSamples": [
+          {
+            "lang": "typescript",
+            "label": "TypeScript",
+            "source": "import { Client } from \"@atproto/lex\";\nimport { app, type org } from \"@hypercerts-org/api\";\n\nconst api = new Client(\"https://test.api.hypercerts.dev\");\nconst params: app.certified.actor.getActors.$Params = {\n  actors: [\n    \"did:plc:aaaaaaaaaaaaaaaaaaaaaaaa\",\n    \"did:plc:bbbbbbbbbbbbbbbbbbbbbbbb\"\n  ],\n};\n\nconst { actors }: app.certified.actor.getActors.Output =\n  await api.call(app.certified.actor.getActors, params);\n\ntype ActorView = org.hypercerts.api.defs.ActorView;"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful response.",
@@ -181,6 +195,13 @@
               "type": "string",
               "format": "at-identifier"
             }
+          }
+        ],
+        "x-codeSamples": [
+          {
+            "lang": "typescript",
+            "label": "TypeScript",
+            "source": "import { Client } from \"@atproto/lex\";\nimport { app, type org } from \"@hypercerts-org/api\";\n\nconst api = new Client(\"https://test.api.hypercerts.dev\");\nconst params: app.certified.actor.getOrganization.$Params = {\n  actor: \"did:plc:aaaaaaaaaaaaaaaaaaaaaaaa\",\n};\n\nconst { actor }: app.certified.actor.getOrganization.Output =\n  await api.call(app.certified.actor.getOrganization, params);\n\ntype ActorView = org.hypercerts.api.defs.ActorView;"
           }
         ],
         "responses": {
@@ -250,6 +271,13 @@
             "explode": true
           }
         ],
+        "x-codeSamples": [
+          {
+            "lang": "typescript",
+            "label": "TypeScript",
+            "source": "import { Client } from \"@atproto/lex\";\nimport { app } from \"@hypercerts-org/api\";\n\nconst api = new Client(\"https://test.api.hypercerts.dev\");\nconst params: app.certified.actor.getOrganizations.$Params = {\n  actors: [\n    \"did:plc:aaaaaaaaaaaaaaaaaaaaaaaa\",\n    \"did:plc:bbbbbbbbbbbbbbbbbbbbbbbb\"\n  ],\n};\n\nconst { organizations }: app.certified.actor.getOrganizations.Output =\n  await api.call(app.certified.actor.getOrganizations, params);"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful response.",
@@ -296,6 +324,13 @@
               "type": "string",
               "format": "at-identifier"
             }
+          }
+        ],
+        "x-codeSamples": [
+          {
+            "lang": "typescript",
+            "label": "TypeScript",
+            "source": "import { Client } from \"@atproto/lex\";\nimport { app, type org } from \"@hypercerts-org/api\";\n\nconst api = new Client(\"https://test.api.hypercerts.dev\");\nconst params: app.certified.actor.getProfile.$Params = {\n  actor: \"did:plc:aaaaaaaaaaaaaaaaaaaaaaaa\",\n};\n\nconst { profile }: app.certified.actor.getProfile.Output =\n  await api.call(app.certified.actor.getProfile, params);\n\ntype ProfileView = org.hypercerts.api.defs.ProfileView;"
           }
         ],
         "responses": {
@@ -363,6 +398,13 @@
             },
             "style": "form",
             "explode": true
+          }
+        ],
+        "x-codeSamples": [
+          {
+            "lang": "typescript",
+            "label": "TypeScript",
+            "source": "import { Client } from \"@atproto/lex\";\nimport { app } from \"@hypercerts-org/api\";\n\nconst api = new Client(\"https://test.api.hypercerts.dev\");\nconst params: app.certified.actor.getProfiles.$Params = {\n  actors: [\n    \"did:plc:aaaaaaaaaaaaaaaaaaaaaaaa\",\n    \"did:plc:bbbbbbbbbbbbbbbbbbbbbbbb\"\n  ],\n};\n\nconst { profiles }: app.certified.actor.getProfiles.Output =\n  await api.call(app.certified.actor.getProfiles, params);"
           }
         ],
         "responses": {
@@ -484,6 +526,13 @@
             }
           }
         ],
+        "x-codeSamples": [
+          {
+            "lang": "typescript",
+            "label": "TypeScript",
+            "source": "import { Client } from \"@atproto/lex\";\nimport { app, type org } from \"@hypercerts-org/api\";\n\nconst api = new Client(\"https://test.api.hypercerts.dev\");\nconst params: app.certified.actor.listOrganizations.$Params = {\n  includeTotal: false,\n  sortDirection: \"desc\",\n  limit: 5,\n  excludeUnlisted: false,\n};\n\nconst { actors, cursor }: app.certified.actor.listOrganizations.Output =\n  await api.call(app.certified.actor.listOrganizations, params);\n\ntype ActorView = org.hypercerts.api.defs.ActorView;"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful response.",
@@ -585,6 +634,13 @@
               "type": "string",
               "maxLength": 8192
             }
+          }
+        ],
+        "x-codeSamples": [
+          {
+            "lang": "typescript",
+            "label": "TypeScript",
+            "source": "import { Client } from \"@atproto/lex\";\nimport { app, type org } from \"@hypercerts-org/api\";\n\nconst api = new Client(\"https://test.api.hypercerts.dev\");\nconst params: app.certified.actor.listProfiles.$Params = {\n  includeTotal: false,\n  sortDirection: \"desc\",\n  limit: 5,\n  excludeUnlisted: false,\n};\n\nconst { profiles, cursor }: app.certified.actor.listProfiles.Output =\n  await api.call(app.certified.actor.listProfiles, params);\n\ntype ProfileView = org.hypercerts.api.defs.ProfileView;"
           }
         ],
         "responses": {
@@ -727,6 +783,13 @@
               "type": "string",
               "maxLength": 8192
             }
+          }
+        ],
+        "x-codeSamples": [
+          {
+            "lang": "typescript",
+            "label": "TypeScript",
+            "source": "import { Client } from \"@atproto/lex\";\nimport { app, type org } from \"@hypercerts-org/api\";\n\nconst api = new Client(\"https://test.api.hypercerts.dev\");\nconst params: app.certified.actor.searchActors.$Params = {\n  search: \"restoration\",\n  excludeUnlisted: false,\n  sortBy: \"createdAt\",\n  sortDirection: \"desc\",\n  limit: 5,\n  includeTotal: false,\n};\n\nconst { actors, cursor }: app.certified.actor.searchActors.Output =\n  await api.call(app.certified.actor.searchActors, params);\n\ntype ActorView = org.hypercerts.api.defs.ActorView;"
           }
         ],
         "responses": {
@@ -887,6 +950,13 @@
             }
           }
         ],
+        "x-codeSamples": [
+          {
+            "lang": "typescript",
+            "label": "TypeScript",
+            "source": "import { Client } from \"@atproto/lex\";\nimport { app, type org } from \"@hypercerts-org/api\";\n\nconst api = new Client(\"https://test.api.hypercerts.dev\");\nconst params: app.certified.actor.searchOrganizations.$Params = {\n  search: \"restoration\",\n  sortDirection: \"desc\",\n  limit: 5,\n  includeTotal: false,\n  excludeUnlisted: false,\n  sortBy: \"createdAt\",\n};\n\nconst { actors, cursor }: app.certified.actor.searchOrganizations.Output =\n  await api.call(app.certified.actor.searchOrganizations, params);\n\ntype ActorView = org.hypercerts.api.defs.ActorView;"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful response.",
@@ -1029,6 +1099,13 @@
             }
           }
         ],
+        "x-codeSamples": [
+          {
+            "lang": "typescript",
+            "label": "TypeScript",
+            "source": "import { Client } from \"@atproto/lex\";\nimport { app, type org } from \"@hypercerts-org/api\";\n\nconst api = new Client(\"https://test.api.hypercerts.dev\");\nconst params: app.certified.actor.searchProfiles.$Params = {\n  search: \"restoration\",\n  sortDirection: \"desc\",\n  limit: 5,\n  includeTotal: false,\n  excludeUnlisted: false,\n  sortBy: \"createdAt\",\n};\n\nconst { profiles, cursor }: app.certified.actor.searchProfiles.Output =\n  await api.call(app.certified.actor.searchProfiles, params);\n\ntype ProfileView = org.hypercerts.api.defs.ProfileView;"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful response.",
@@ -1075,6 +1152,13 @@
               "type": "string",
               "format": "at-uri"
             }
+          }
+        ],
+        "x-codeSamples": [
+          {
+            "lang": "typescript",
+            "label": "TypeScript",
+            "source": "import { Client } from \"@atproto/lex\";\nimport { app } from \"@hypercerts-org/api\";\n\nconst api = new Client(\"https://test.api.hypercerts.dev\");\nconst params: app.certified.badge.getBadgeAward.$Params = {\n  uri: \"at://did:plc:bbbbbbbbbbbbbbbbbbbbbbbb/app.certified.badge.award/3k2abc\",\n};\n\nconst { badgeAward }: app.certified.badge.getBadgeAward.Output =\n  await api.call(app.certified.badge.getBadgeAward, params);\n\ntype BadgeAwardView = app.certified.badge.getBadgeAward.BadgeAwardView;"
           }
         ],
         "responses": {
@@ -1139,6 +1223,13 @@
             }
           }
         ],
+        "x-codeSamples": [
+          {
+            "lang": "typescript",
+            "label": "TypeScript",
+            "source": "import { Client } from \"@atproto/lex\";\nimport { app } from \"@hypercerts-org/api\";\n\nconst api = new Client(\"https://test.api.hypercerts.dev\");\nconst params: app.certified.badge.getBadgeDefinition.$Params = {\n  uri: \"at://did:plc:bbbbbbbbbbbbbbbbbbbbbbbb/app.certified.badge.definition/3k2abc\",\n  includeAwardCount: false,\n};\n\nconst { badgeDefinition }: app.certified.badge.getBadgeDefinition.Output =\n  await api.call(app.certified.badge.getBadgeDefinition, params);\n\ntype BadgeDefinitionView = app.certified.badge.getBadgeDefinition.BadgeDefinitionView;"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful response.",
@@ -1185,6 +1276,13 @@
               "type": "string",
               "format": "at-uri"
             }
+          }
+        ],
+        "x-codeSamples": [
+          {
+            "lang": "typescript",
+            "label": "TypeScript",
+            "source": "import { Client } from \"@atproto/lex\";\nimport { app } from \"@hypercerts-org/api\";\n\nconst api = new Client(\"https://test.api.hypercerts.dev\");\nconst params: app.certified.badge.getBadgeResponse.$Params = {\n  uri: \"at://did:plc:bbbbbbbbbbbbbbbbbbbbbbbb/app.certified.badge.response/3k2abc\",\n};\n\nconst { badgeResponse }: app.certified.badge.getBadgeResponse.Output =\n  await api.call(app.certified.badge.getBadgeResponse, params);\n\ntype BadgeResponseView = app.certified.badge.getBadgeResponse.BadgeResponseView;"
           }
         ],
         "responses": {
@@ -1374,6 +1472,13 @@
             }
           }
         ],
+        "x-codeSamples": [
+          {
+            "lang": "typescript",
+            "label": "TypeScript",
+            "source": "import { Client } from \"@atproto/lex\";\nimport { app } from \"@hypercerts-org/api\";\n\nconst api = new Client(\"https://test.api.hypercerts.dev\");\nconst params: app.certified.badge.listBadgeAwards.$Params = {\n  sortDirection: \"desc\",\n  limit: 5,\n  includeTotal: false,\n};\n\nconst { badgeAwards, cursor }: app.certified.badge.listBadgeAwards.Output =\n  await api.call(app.certified.badge.listBadgeAwards, params);\n\ntype BadgeAwardView = app.certified.badge.getBadgeAward.BadgeAwardView;"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful response.",
@@ -1516,6 +1621,13 @@
             }
           }
         ],
+        "x-codeSamples": [
+          {
+            "lang": "typescript",
+            "label": "TypeScript",
+            "source": "import { Client } from \"@atproto/lex\";\nimport { app } from \"@hypercerts-org/api\";\n\nconst api = new Client(\"https://test.api.hypercerts.dev\");\nconst params: app.certified.badge.listBadgeDefinitions.$Params = {\n  includeTotal: false,\n  includeAwardCount: false,\n  sortDirection: \"desc\",\n  limit: 5,\n};\n\nconst { badgeDefinitions, cursor }: app.certified.badge.listBadgeDefinitions.Output =\n  await api.call(app.certified.badge.listBadgeDefinitions, params);\n\ntype BadgeDefinitionView = app.certified.badge.getBadgeDefinition.BadgeDefinitionView;"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful response.",
@@ -1620,6 +1732,13 @@
               "type": "string",
               "maxLength": 8192
             }
+          }
+        ],
+        "x-codeSamples": [
+          {
+            "lang": "typescript",
+            "label": "TypeScript",
+            "source": "import { Client } from \"@atproto/lex\";\nimport { app } from \"@hypercerts-org/api\";\n\nconst api = new Client(\"https://test.api.hypercerts.dev\");\nconst params: app.certified.badge.listBadgeResponses.$Params = {\n  includeTotal: false,\n  sortDirection: \"desc\",\n  limit: 5,\n};\n\nconst { badgeResponses, cursor }: app.certified.badge.listBadgeResponses.Output =\n  await api.call(app.certified.badge.listBadgeResponses, params);\n\ntype BadgeResponseView = app.certified.badge.getBadgeResponse.BadgeResponseView;"
           }
         ],
         "responses": {
@@ -1787,6 +1906,13 @@
             }
           }
         ],
+        "x-codeSamples": [
+          {
+            "lang": "typescript",
+            "label": "TypeScript",
+            "source": "import { Client } from \"@atproto/lex\";\nimport { app } from \"@hypercerts-org/api\";\n\nconst api = new Client(\"https://test.api.hypercerts.dev\");\nconst params: app.certified.badge.searchBadgeDefinitions.$Params = {\n  search: \"restoration\",\n  sortDirection: \"desc\",\n  limit: 5,\n  includeTotal: false,\n  includeAwardCount: false,\n  sortBy: \"createdAt\",\n};\n\nconst { badgeDefinitions, cursor }: app.certified.badge.searchBadgeDefinitions.Output =\n  await api.call(app.certified.badge.searchBadgeDefinitions, params);\n\ntype BadgeDefinitionView = app.certified.badge.searchBadgeDefinitions.BadgeDefinitionView;"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful response.",
@@ -1881,6 +2007,13 @@
             }
           }
         ],
+        "x-codeSamples": [
+          {
+            "lang": "typescript",
+            "label": "TypeScript",
+            "source": "import { Client } from \"@atproto/lex\";\nimport { app } from \"@hypercerts-org/api\";\n\nconst api = new Client(\"https://test.api.hypercerts.dev\");\nconst params: app.certified.feed.getActorLikes.$Params = {\n  actor: \"did:plc:aaaaaaaaaaaaaaaaaaaaaaaa\",\n  includeTotal: false,\n  sortDirection: \"desc\",\n  limit: 5,\n};\n\nconst { likes, cursor }: app.certified.feed.getActorLikes.Output =\n  await api.call(app.certified.feed.getActorLikes, params);\n\ntype LikeRecordView = app.certified.feed.getLikes.LikeRecordView;"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful response.",
@@ -1944,6 +2077,13 @@
             },
             "style": "form",
             "explode": true
+          }
+        ],
+        "x-codeSamples": [
+          {
+            "lang": "typescript",
+            "label": "TypeScript",
+            "source": "import { Client } from \"@atproto/lex\";\nimport { app } from \"@hypercerts-org/api\";\n\nconst api = new Client(\"https://test.api.hypercerts.dev\");\nconst params: app.certified.feed.getActorReactions.$Params = {\n  actor: \"did:plc:aaaaaaaaaaaaaaaaaaaaaaaa\",\n  subjects: [\"at://did:plc:bbbbbbbbbbbbbbbbbbbbbbbb/org.hypercerts.claim.activity/3k2abc\"],\n};\n\nconst { results }: app.certified.feed.getActorReactions.Output =\n  await api.call(app.certified.feed.getActorReactions, params);"
           }
         ],
         "responses": {
@@ -2040,6 +2180,13 @@
             }
           }
         ],
+        "x-codeSamples": [
+          {
+            "lang": "typescript",
+            "label": "TypeScript",
+            "source": "import { Client } from \"@atproto/lex\";\nimport { app } from \"@hypercerts-org/api\";\n\nconst api = new Client(\"https://test.api.hypercerts.dev\");\nconst params: app.certified.feed.getActorReposts.$Params = {\n  actor: \"did:plc:aaaaaaaaaaaaaaaaaaaaaaaa\",\n  includeTotal: false,\n  sortDirection: \"desc\",\n  limit: 5,\n};\n\nconst { reposts, cursor }: app.certified.feed.getActorReposts.Output =\n  await api.call(app.certified.feed.getActorReposts, params);\n\ntype RepostRecordView = app.certified.feed.getReposts.RepostRecordView;"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful response.",
@@ -2134,6 +2281,13 @@
             }
           }
         ],
+        "x-codeSamples": [
+          {
+            "lang": "typescript",
+            "label": "TypeScript",
+            "source": "import { Client } from \"@atproto/lex\";\nimport { app } from \"@hypercerts-org/api\";\n\nconst api = new Client(\"https://test.api.hypercerts.dev\");\nconst params: app.certified.feed.getLikes.$Params = {\n  subject: \"at://did:plc:bbbbbbbbbbbbbbbbbbbbbbbb/org.hypercerts.claim.activity/3k2abc\",\n  includeTotal: false,\n  sortDirection: \"desc\",\n  limit: 5,\n};\n\nconst { likeCount, likes, cursor }: app.certified.feed.getLikes.Output =\n  await api.call(app.certified.feed.getLikes, params);"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful response.",
@@ -2187,6 +2341,13 @@
             },
             "style": "form",
             "explode": true
+          }
+        ],
+        "x-codeSamples": [
+          {
+            "lang": "typescript",
+            "label": "TypeScript",
+            "source": "import { Client } from \"@atproto/lex\";\nimport { app } from \"@hypercerts-org/api\";\n\nconst api = new Client(\"https://test.api.hypercerts.dev\");\nconst params: app.certified.feed.getReactionCounts.$Params = {\n  subjects: [\"at://did:plc:bbbbbbbbbbbbbbbbbbbbbbbb/org.hypercerts.claim.activity/3k2abc\"],\n};\n\nconst { counts }: app.certified.feed.getReactionCounts.Output =\n  await api.call(app.certified.feed.getReactionCounts, params);"
           }
         ],
         "responses": {
@@ -2283,6 +2444,13 @@
             }
           }
         ],
+        "x-codeSamples": [
+          {
+            "lang": "typescript",
+            "label": "TypeScript",
+            "source": "import { Client } from \"@atproto/lex\";\nimport { app } from \"@hypercerts-org/api\";\n\nconst api = new Client(\"https://test.api.hypercerts.dev\");\nconst params: app.certified.feed.getReposts.$Params = {\n  subject: \"at://did:plc:bbbbbbbbbbbbbbbbbbbbbbbb/org.hypercerts.claim.activity/3k2abc\",\n  includeTotal: false,\n  sortDirection: \"desc\",\n  limit: 5,\n};\n\nconst { repostCount, reposts, cursor }: app.certified.feed.getReposts.Output =\n  await api.call(app.certified.feed.getReposts, params);"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful response.",
@@ -2339,6 +2507,13 @@
               "type": "string",
               "format": "at-uri"
             }
+          }
+        ],
+        "x-codeSamples": [
+          {
+            "lang": "typescript",
+            "label": "TypeScript",
+            "source": "import { Client } from \"@atproto/lex\";\nimport { app } from \"@hypercerts-org/api\";\n\nconst api = new Client(\"https://test.api.hypercerts.dev\");\nconst params: app.certified.graph.getEntityFollow.$Params = {\n  actor: \"did:plc:aaaaaaaaaaaaaaaaaaaaaaaa\",\n  entity: \"at://did:plc:bbbbbbbbbbbbbbbbbbbbbbbb/org.hypercerts.collection/3k2abc\",\n};\n\nconst { follow }: app.certified.graph.getEntityFollow.Output =\n  await api.call(app.certified.graph.getEntityFollow, params);\n\ntype EntityFollowRecordView = app.certified.graph.getEntityFollow.EntityFollowRecordView;"
           }
         ],
         "responses": {
@@ -2404,6 +2579,13 @@
             "explode": true
           }
         ],
+        "x-codeSamples": [
+          {
+            "lang": "typescript",
+            "label": "TypeScript",
+            "source": "import { Client } from \"@atproto/lex\";\nimport { app } from \"@hypercerts-org/api\";\n\nconst api = new Client(\"https://test.api.hypercerts.dev\");\nconst params: app.certified.graph.getEntityFollows.$Params = {\n  actor: \"did:plc:aaaaaaaaaaaaaaaaaaaaaaaa\",\n  entities: [\"at://did:plc:bbbbbbbbbbbbbbbbbbbbbbbb/org.hypercerts.collection/3k2abc\"],\n};\n\nconst { results }: app.certified.graph.getEntityFollows.Output =\n  await api.call(app.certified.graph.getEntityFollows, params);"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful response.",
@@ -2462,6 +2644,13 @@
             }
           }
         ],
+        "x-codeSamples": [
+          {
+            "lang": "typescript",
+            "label": "TypeScript",
+            "source": "import { Client } from \"@atproto/lex\";\nimport { app } from \"@hypercerts-org/api\";\n\nconst api = new Client(\"https://test.api.hypercerts.dev\");\nconst params: app.certified.graph.getFollow.$Params = {\n  actor: \"did:plc:aaaaaaaaaaaaaaaaaaaaaaaa\",\n  subject: \"did:plc:bbbbbbbbbbbbbbbbbbbbbbbb\",\n};\n\nconst { follow }: app.certified.graph.getFollow.Output =\n  await api.call(app.certified.graph.getFollow, params);\n\ntype FollowRecordView = app.certified.graph.getFollow.FollowRecordView;"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful response.",
@@ -2512,6 +2701,13 @@
             },
             "style": "form",
             "explode": true
+          }
+        ],
+        "x-codeSamples": [
+          {
+            "lang": "typescript",
+            "label": "TypeScript",
+            "source": "import { Client } from \"@atproto/lex\";\nimport { app } from \"@hypercerts-org/api\";\n\nconst api = new Client(\"https://test.api.hypercerts.dev\");\nconst params: app.certified.graph.getFollowerCounts.$Params = {\n  subjects: [\n    \"did:plc:bbbbbbbbbbbbbbbbbbbbbbbb\",\n    \"at://did:plc:bbbbbbbbbbbbbbbbbbbbbbbb/org.hypercerts.collection/3k2abc\"\n  ],\n};\n\nconst { counts }: app.certified.graph.getFollowerCounts.Output =\n  await api.call(app.certified.graph.getFollowerCounts, params);"
           }
         ],
         "responses": {
@@ -2579,6 +2775,13 @@
             },
             "style": "form",
             "explode": true
+          }
+        ],
+        "x-codeSamples": [
+          {
+            "lang": "typescript",
+            "label": "TypeScript",
+            "source": "import { Client } from \"@atproto/lex\";\nimport { app } from \"@hypercerts-org/api\";\n\nconst api = new Client(\"https://test.api.hypercerts.dev\");\nconst params: app.certified.graph.getFollows.$Params = {\n  actor: \"did:plc:aaaaaaaaaaaaaaaaaaaaaaaa\",\n  subjects: [\"did:plc:bbbbbbbbbbbbbbbbbbbbbbbb\"],\n};\n\nconst { results }: app.certified.graph.getFollows.Output =\n  await api.call(app.certified.graph.getFollows, params);"
           }
         ],
         "responses": {
@@ -2675,6 +2878,13 @@
             }
           }
         ],
+        "x-codeSamples": [
+          {
+            "lang": "typescript",
+            "label": "TypeScript",
+            "source": "import { Client } from \"@atproto/lex\";\nimport { app } from \"@hypercerts-org/api\";\n\nconst api = new Client(\"https://test.api.hypercerts.dev\");\nconst params: app.certified.graph.listActorFollowers.$Params = {\n  actor: \"did:plc:aaaaaaaaaaaaaaaaaaaaaaaa\",\n  includeTotal: false,\n  sortDirection: \"desc\",\n  limit: 5,\n};\n\nconst { followers, totalCount, cursor }: app.certified.graph.listActorFollowers.Output =\n  await api.call(app.certified.graph.listActorFollowers, params);\n\ntype ActorFollowView = app.certified.graph.getFollow.ActorFollowView;"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful response.",
@@ -2765,6 +2975,13 @@
             }
           }
         ],
+        "x-codeSamples": [
+          {
+            "lang": "typescript",
+            "label": "TypeScript",
+            "source": "import { Client } from \"@atproto/lex\";\nimport { app } from \"@hypercerts-org/api\";\n\nconst api = new Client(\"https://test.api.hypercerts.dev\");\nconst params: app.certified.graph.listActorFollowing.$Params = {\n  actor: \"did:plc:aaaaaaaaaaaaaaaaaaaaaaaa\",\n  includeTotal: false,\n  sortDirection: \"desc\",\n  limit: 5,\n};\n\nconst { following, totalCount, cursor }: app.certified.graph.listActorFollowing.Output =\n  await api.call(app.certified.graph.listActorFollowing, params);\n\ntype ActorFollowView = app.certified.graph.getFollow.ActorFollowView;"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful response.",
@@ -2853,6 +3070,13 @@
               "type": "string",
               "maxLength": 8192
             }
+          }
+        ],
+        "x-codeSamples": [
+          {
+            "lang": "typescript",
+            "label": "TypeScript",
+            "source": "import { Client } from \"@atproto/lex\";\nimport { app } from \"@hypercerts-org/api\";\n\nconst api = new Client(\"https://test.api.hypercerts.dev\");\nconst params: app.certified.graph.listEntityFollowers.$Params = {\n  entity: \"at://did:plc:bbbbbbbbbbbbbbbbbbbbbbbb/org.hypercerts.collection/3k2abc\",\n  includeTotal: false,\n  sortDirection: \"desc\",\n  limit: 5,\n};\n\nconst { followers, totalCount, cursor }: app.certified.graph.listEntityFollowers.Output =\n  await api.call(app.certified.graph.listEntityFollowers, params);\n\ntype EntityFollowerView = app.certified.graph.listEntityFollowers.EntityFollowerView;"
           }
         ],
         "responses": {
@@ -2962,6 +3186,13 @@
             }
           }
         ],
+        "x-codeSamples": [
+          {
+            "lang": "typescript",
+            "label": "TypeScript",
+            "source": "import { Client } from \"@atproto/lex\";\nimport { app } from \"@hypercerts-org/api\";\n\nconst api = new Client(\"https://test.api.hypercerts.dev\");\nconst params: app.certified.graph.listEntityFollowing.$Params = {\n  actor: \"did:plc:aaaaaaaaaaaaaaaaaaaaaaaa\",\n  includeTotal: false,\n  sortDirection: \"desc\",\n  limit: 5,\n};\n\nconst { entities, cursor }: app.certified.graph.listEntityFollowing.Output =\n  await api.call(app.certified.graph.listEntityFollowing, params);"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful response.",
@@ -3027,6 +3258,13 @@
             }
           }
         ],
+        "x-codeSamples": [
+          {
+            "lang": "typescript",
+            "label": "TypeScript",
+            "source": "import { Client } from \"@atproto/lex\";\nimport { app } from \"@hypercerts-org/api\";\n\nconst api = new Client(\"https://test.api.hypercerts.dev\");\nconst params: app.certified.graph.listRecentFollows.$Params = {\n  limit: 5,\n};\n\nconst { follows, cursor }: app.certified.graph.listRecentFollows.Output =\n  await api.call(app.certified.graph.listRecentFollows, params);\n\ntype RecentFollowView = app.certified.graph.listRecentFollows.RecentFollowView;"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful response.",
@@ -3069,6 +3307,13 @@
               "type": "string",
               "format": "at-uri"
             }
+          }
+        ],
+        "x-codeSamples": [
+          {
+            "lang": "typescript",
+            "label": "TypeScript",
+            "source": "import { Client } from \"@atproto/lex\";\nimport { app } from \"@hypercerts-org/api\";\n\nconst api = new Client(\"https://test.api.hypercerts.dev\");\nconst params: app.certified.link.getEvmLink.$Params = {\n  uri: \"at://did:plc:bbbbbbbbbbbbbbbbbbbbbbbb/app.certified.link.evm/3k2abc\",\n};\n\nconst { evmLink }: app.certified.link.getEvmLink.Output =\n  await api.call(app.certified.link.getEvmLink, params);\n\ntype EvmLinkView = app.certified.link.getEvmLink.EvmLinkView;"
           }
         ],
         "responses": {
@@ -3204,6 +3449,13 @@
             }
           }
         ],
+        "x-codeSamples": [
+          {
+            "lang": "typescript",
+            "label": "TypeScript",
+            "source": "import { Client } from \"@atproto/lex\";\nimport { app } from \"@hypercerts-org/api\";\n\nconst api = new Client(\"https://test.api.hypercerts.dev\");\nconst params: app.certified.link.listEvmLinks.$Params = {\n  includeTotal: false,\n  sortDirection: \"desc\",\n  limit: 5,\n};\n\nconst { evmLinks, cursor }: app.certified.link.listEvmLinks.Output =\n  await api.call(app.certified.link.listEvmLinks, params);\n\ntype EvmLinkView = app.certified.link.getEvmLink.EvmLinkView;"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful response.",
@@ -3246,6 +3498,13 @@
               "type": "string",
               "format": "at-uri"
             }
+          }
+        ],
+        "x-codeSamples": [
+          {
+            "lang": "typescript",
+            "label": "TypeScript",
+            "source": "import { Client } from \"@atproto/lex\";\nimport { app } from \"@hypercerts-org/api\";\n\nconst api = new Client(\"https://test.api.hypercerts.dev\");\nconst params: app.certified.location.getLocation.$Params = {\n  uri: \"at://did:plc:bbbbbbbbbbbbbbbbbbbbbbbb/app.certified.location/3k2abc\",\n};\n\nconst { location }: app.certified.location.getLocation.Output =\n  await api.call(app.certified.location.getLocation, params);\n\ntype LocationView = app.certified.location.getLocation.LocationView;"
           }
         ],
         "responses": {
@@ -3380,6 +3639,13 @@
             }
           }
         ],
+        "x-codeSamples": [
+          {
+            "lang": "typescript",
+            "label": "TypeScript",
+            "source": "import { Client } from \"@atproto/lex\";\nimport { app } from \"@hypercerts-org/api\";\n\nconst api = new Client(\"https://test.api.hypercerts.dev\");\nconst params: app.certified.location.listLocations.$Params = {\n  limit: 5,\n  includeTotal: false,\n  sortDirection: \"desc\",\n};\n\nconst { locations, cursor }: app.certified.location.listLocations.Output =\n  await api.call(app.certified.location.listLocations, params);\n\ntype LocationView = app.certified.location.getLocation.LocationView;"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful response.",
@@ -3422,6 +3688,13 @@
               "type": "string",
               "format": "at-uri"
             }
+          }
+        ],
+        "x-codeSamples": [
+          {
+            "lang": "typescript",
+            "label": "TypeScript",
+            "source": "import { Client } from \"@atproto/lex\";\nimport { org } from \"@hypercerts-org/api\";\n\nconst api = new Client(\"https://test.api.hypercerts.dev\");\nconst params: org.hypercerts.claim.getActivity.$Params = {\n  uri: \"at://did:plc:bbbbbbbbbbbbbbbbbbbbbbbb/org.hypercerts.claim.activity/3k2abc\",\n};\n\nconst { activity }: org.hypercerts.claim.getActivity.Output =\n  await api.call(org.hypercerts.claim.getActivity, params);\n\ntype ActivityView = org.hypercerts.claim.getActivity.ActivityView;"
           }
         ],
         "responses": {
@@ -3476,6 +3749,13 @@
             }
           }
         ],
+        "x-codeSamples": [
+          {
+            "lang": "typescript",
+            "label": "TypeScript",
+            "source": "import { Client } from \"@atproto/lex\";\nimport { org } from \"@hypercerts-org/api\";\n\nconst api = new Client(\"https://test.api.hypercerts.dev\");\nconst params: org.hypercerts.claim.getContribution.$Params = {\n  uri: \"at://did:plc:bbbbbbbbbbbbbbbbbbbbbbbb/org.hypercerts.claim.contribution/3k2abc\",\n};\n\nconst { contribution }: org.hypercerts.claim.getContribution.Output =\n  await api.call(org.hypercerts.claim.getContribution, params);\n\ntype ContributionView = org.hypercerts.claim.getContribution.ContributionView;"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful response.",
@@ -3528,6 +3808,13 @@
             }
           }
         ],
+        "x-codeSamples": [
+          {
+            "lang": "typescript",
+            "label": "TypeScript",
+            "source": "import { Client } from \"@atproto/lex\";\nimport { org } from \"@hypercerts-org/api\";\n\nconst api = new Client(\"https://test.api.hypercerts.dev\");\nconst params: org.hypercerts.claim.getContributorInformation.$Params = {\n  uri: \"at://did:plc:bbbbbbbbbbbbbbbbbbbbbbbb/org.hypercerts.claim.contributorInformation/3k2abc\",\n};\n\nconst { contributorInformation }: org.hypercerts.claim.getContributorInformation.Output =\n  await api.call(org.hypercerts.claim.getContributorInformation, params);\n\ntype ContributorInformationView = org.hypercerts.claim.getContributorInformation.ContributorInformationView;"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful response.",
@@ -3578,6 +3865,13 @@
               "type": "string",
               "format": "at-uri"
             }
+          }
+        ],
+        "x-codeSamples": [
+          {
+            "lang": "typescript",
+            "label": "TypeScript",
+            "source": "import { Client } from \"@atproto/lex\";\nimport { org } from \"@hypercerts-org/api\";\n\nconst api = new Client(\"https://test.api.hypercerts.dev\");\nconst params: org.hypercerts.claim.getRights.$Params = {\n  uri: \"at://did:plc:bbbbbbbbbbbbbbbbbbbbbbbb/org.hypercerts.claim.rights/3k2abc\",\n};\n\nconst { rights }: org.hypercerts.claim.getRights.Output =\n  await api.call(org.hypercerts.claim.getRights, params);\n\ntype RightsView = org.hypercerts.claim.getRights.RightsView;"
           }
         ],
         "responses": {
@@ -3737,6 +4031,13 @@
             }
           }
         ],
+        "x-codeSamples": [
+          {
+            "lang": "typescript",
+            "label": "TypeScript",
+            "source": "import { Client } from \"@atproto/lex\";\nimport { org } from \"@hypercerts-org/api\";\n\nconst api = new Client(\"https://test.api.hypercerts.dev\");\nconst params: org.hypercerts.claim.listActivities.$Params = {\n  includeTotal: false,\n  sortDirection: \"desc\",\n  limit: 5,\n};\n\nconst { activities, cursor }: org.hypercerts.claim.listActivities.Output =\n  await api.call(org.hypercerts.claim.listActivities, params);\n\ntype ActivityView = org.hypercerts.claim.getActivity.ActivityView;"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful response.",
@@ -3851,6 +4152,13 @@
               "type": "string",
               "maxLength": 8192
             }
+          }
+        ],
+        "x-codeSamples": [
+          {
+            "lang": "typescript",
+            "label": "TypeScript",
+            "source": "import { Client } from \"@atproto/lex\";\nimport { org } from \"@hypercerts-org/api\";\n\nconst api = new Client(\"https://test.api.hypercerts.dev\");\nconst params: org.hypercerts.claim.listContributions.$Params = {\n  includeTotal: false,\n  sortDirection: \"desc\",\n  limit: 5,\n};\n\nconst { contributions, cursor }: org.hypercerts.claim.listContributions.Output =\n  await api.call(org.hypercerts.claim.listContributions, params);\n\ntype ContributionView = org.hypercerts.claim.getContribution.ContributionView;"
           }
         ],
         "responses": {
@@ -3969,6 +4277,13 @@
             }
           }
         ],
+        "x-codeSamples": [
+          {
+            "lang": "typescript",
+            "label": "TypeScript",
+            "source": "import { Client } from \"@atproto/lex\";\nimport { org } from \"@hypercerts-org/api\";\n\nconst api = new Client(\"https://test.api.hypercerts.dev\");\nconst params: org.hypercerts.claim.listContributorInformation.$Params = {\n  includeTotal: false,\n  sortDirection: \"desc\",\n  limit: 5,\n};\n\nconst { contributorInformation, cursor }: org.hypercerts.claim.listContributorInformation.Output =\n  await api.call(org.hypercerts.claim.listContributorInformation, params);\n\ntype ContributorInformationView = org.hypercerts.claim.getContributorInformation.ContributorInformationView;"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful response.",
@@ -4083,6 +4398,13 @@
               "type": "string",
               "maxLength": 8192
             }
+          }
+        ],
+        "x-codeSamples": [
+          {
+            "lang": "typescript",
+            "label": "TypeScript",
+            "source": "import { Client } from \"@atproto/lex\";\nimport { org } from \"@hypercerts-org/api\";\n\nconst api = new Client(\"https://test.api.hypercerts.dev\");\nconst params: org.hypercerts.claim.listRights.$Params = {\n  includeTotal: false,\n  sortDirection: \"desc\",\n  limit: 5,\n};\n\nconst { rights, cursor }: org.hypercerts.claim.listRights.Output =\n  await api.call(org.hypercerts.claim.listRights, params);\n\ntype RightsView = org.hypercerts.claim.getRights.RightsView;"
           }
         ],
         "responses": {
@@ -4261,6 +4583,13 @@
             }
           }
         ],
+        "x-codeSamples": [
+          {
+            "lang": "typescript",
+            "label": "TypeScript",
+            "source": "import { Client } from \"@atproto/lex\";\nimport { org } from \"@hypercerts-org/api\";\n\nconst api = new Client(\"https://test.api.hypercerts.dev\");\nconst params: org.hypercerts.claim.searchActivities.$Params = {\n  search: \"restoration\",\n  sortDirection: \"desc\",\n  limit: 5,\n  includeTotal: false,\n  sortBy: \"createdAt\",\n};\n\nconst { activities, cursor }: org.hypercerts.claim.searchActivities.Output =\n  await api.call(org.hypercerts.claim.searchActivities, params);\n\ntype ActivityView = org.hypercerts.claim.getActivity.ActivityView;"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful response.",
@@ -4307,6 +4636,13 @@
               "type": "string",
               "format": "at-uri"
             }
+          }
+        ],
+        "x-codeSamples": [
+          {
+            "lang": "typescript",
+            "label": "TypeScript",
+            "source": "import { Client } from \"@atproto/lex\";\nimport { org } from \"@hypercerts-org/api\";\n\nconst api = new Client(\"https://test.api.hypercerts.dev\");\nconst params: org.hypercerts.collection.getCollection.$Params = {\n  uri: \"at://did:plc:bbbbbbbbbbbbbbbbbbbbbbbb/org.hypercerts.collection/3k2abc\",\n};\n\nconst { collection }: org.hypercerts.collection.getCollection.Output =\n  await api.call(org.hypercerts.collection.getCollection, params);\n\ntype CollectionView = org.hypercerts.collection.getCollection.CollectionView;"
           }
         ],
         "responses": {
@@ -4377,6 +4713,13 @@
               "type": "string",
               "maxLength": 8192
             }
+          }
+        ],
+        "x-codeSamples": [
+          {
+            "lang": "typescript",
+            "label": "TypeScript",
+            "source": "import { Client } from \"@atproto/lex\";\nimport { org } from \"@hypercerts-org/api\";\n\nconst api = new Client(\"https://test.api.hypercerts.dev\");\nconst params: org.hypercerts.collection.listCollectionItems.$Params = {\n  collection: \"at://did:plc:bbbbbbbbbbbbbbbbbbbbbbbb/org.hypercerts.collection/3k2abc\",\n  limit: 5,\n};\n\nconst { items, cursor }: org.hypercerts.collection.listCollectionItems.Output =\n  await api.call(org.hypercerts.collection.listCollectionItems, params);\n\ntype CollectionItemView = org.hypercerts.collection.listCollectionItems.CollectionItemView;"
           }
         ],
         "responses": {
@@ -4550,6 +4893,13 @@
               "type": "string",
               "maxLength": 8192
             }
+          }
+        ],
+        "x-codeSamples": [
+          {
+            "lang": "typescript",
+            "label": "TypeScript",
+            "source": "import { Client } from \"@atproto/lex\";\nimport { org } from \"@hypercerts-org/api\";\n\nconst api = new Client(\"https://test.api.hypercerts.dev\");\nconst params: org.hypercerts.collection.listCollections.$Params = {\n  includeTotal: false,\n  sortDirection: \"desc\",\n  limit: 5,\n};\n\nconst { collections, cursor }: org.hypercerts.collection.listCollections.Output =\n  await api.call(org.hypercerts.collection.listCollections, params);\n\ntype CollectionView = org.hypercerts.collection.getCollection.CollectionView;"
           }
         ],
         "responses": {
@@ -4744,6 +5094,13 @@
             }
           }
         ],
+        "x-codeSamples": [
+          {
+            "lang": "typescript",
+            "label": "TypeScript",
+            "source": "import { Client } from \"@atproto/lex\";\nimport { org } from \"@hypercerts-org/api\";\n\nconst api = new Client(\"https://test.api.hypercerts.dev\");\nconst params: org.hypercerts.collection.searchCollections.$Params = {\n  search: \"restoration\",\n  sortDirection: \"desc\",\n  limit: 5,\n  includeTotal: false,\n  sortBy: \"createdAt\",\n};\n\nconst { collections, cursor }: org.hypercerts.collection.searchCollections.Output =\n  await api.call(org.hypercerts.collection.searchCollections, params);\n\ntype CollectionView = org.hypercerts.collection.getCollection.CollectionView;"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful response.",
@@ -4786,6 +5143,13 @@
               "type": "string",
               "format": "at-uri"
             }
+          }
+        ],
+        "x-codeSamples": [
+          {
+            "lang": "typescript",
+            "label": "TypeScript",
+            "source": "import { Client } from \"@atproto/lex\";\nimport { org } from \"@hypercerts-org/api\";\n\nconst api = new Client(\"https://test.api.hypercerts.dev\");\nconst params: org.hypercerts.context.getAcknowledgement.$Params = {\n  uri: \"at://did:plc:bbbbbbbbbbbbbbbbbbbbbbbb/org.hypercerts.context.acknowledgement/3k2abc\",\n};\n\nconst { acknowledgement }: org.hypercerts.context.getAcknowledgement.Output =\n  await api.call(org.hypercerts.context.getAcknowledgement, params);\n\ntype AcknowledgementView = org.hypercerts.api.defs.AcknowledgementView;"
           }
         ],
         "responses": {
@@ -4838,6 +5202,13 @@
               "type": "string",
               "format": "at-uri"
             }
+          }
+        ],
+        "x-codeSamples": [
+          {
+            "lang": "typescript",
+            "label": "TypeScript",
+            "source": "import { Client } from \"@atproto/lex\";\nimport { org } from \"@hypercerts-org/api\";\n\nconst api = new Client(\"https://test.api.hypercerts.dev\");\nconst params: org.hypercerts.context.getAttachment.$Params = {\n  uri: \"at://did:plc:bbbbbbbbbbbbbbbbbbbbbbbb/org.hypercerts.context.attachment/3k2abc\",\n};\n\nconst { attachment }: org.hypercerts.context.getAttachment.Output =\n  await api.call(org.hypercerts.context.getAttachment, params);\n\ntype AttachmentView = org.hypercerts.context.getAttachment.AttachmentView;"
           }
         ],
         "responses": {
@@ -4900,6 +5271,13 @@
             "explode": true
           }
         ],
+        "x-codeSamples": [
+          {
+            "lang": "typescript",
+            "label": "TypeScript",
+            "source": "import { Client } from \"@atproto/lex\";\nimport { org } from \"@hypercerts-org/api\";\n\nconst api = new Client(\"https://test.api.hypercerts.dev\");\nconst params: org.hypercerts.context.getCommentCounts.$Params = {\n  subjects: [\"at://did:plc:bbbbbbbbbbbbbbbbbbbbbbbb/org.hypercerts.claim.activity/3k2abc\"],\n};\n\nconst { counts }: org.hypercerts.context.getCommentCounts.Output =\n  await api.call(org.hypercerts.context.getCommentCounts, params);"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful response.",
@@ -4948,6 +5326,13 @@
             }
           }
         ],
+        "x-codeSamples": [
+          {
+            "lang": "typescript",
+            "label": "TypeScript",
+            "source": "import { Client } from \"@atproto/lex\";\nimport { org } from \"@hypercerts-org/api\";\n\nconst api = new Client(\"https://test.api.hypercerts.dev\");\nconst params: org.hypercerts.context.getEvaluation.$Params = {\n  uri: \"at://did:plc:bbbbbbbbbbbbbbbbbbbbbbbb/org.hypercerts.context.evaluation/3k2abc\",\n};\n\nconst { evaluation }: org.hypercerts.context.getEvaluation.Output =\n  await api.call(org.hypercerts.context.getEvaluation, params);\n\ntype EvaluationView = org.hypercerts.context.getEvaluation.EvaluationView;"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful response.",
@@ -4994,6 +5379,13 @@
               "type": "string",
               "format": "at-uri"
             }
+          }
+        ],
+        "x-codeSamples": [
+          {
+            "lang": "typescript",
+            "label": "TypeScript",
+            "source": "import { Client } from \"@atproto/lex\";\nimport { org } from \"@hypercerts-org/api\";\n\nconst api = new Client(\"https://test.api.hypercerts.dev\");\nconst params: org.hypercerts.context.getMeasurement.$Params = {\n  uri: \"at://did:plc:bbbbbbbbbbbbbbbbbbbbbbbb/org.hypercerts.context.measurement/3k2abc\",\n};\n\nconst { measurement }: org.hypercerts.context.getMeasurement.Output =\n  await api.call(org.hypercerts.context.getMeasurement, params);\n\ntype MeasurementView = org.hypercerts.context.getMeasurement.MeasurementView;"
           }
         ],
         "responses": {
@@ -5126,6 +5518,13 @@
               "type": "string",
               "maxLength": 8192
             }
+          }
+        ],
+        "x-codeSamples": [
+          {
+            "lang": "typescript",
+            "label": "TypeScript",
+            "source": "import { Client } from \"@atproto/lex\";\nimport { org } from \"@hypercerts-org/api\";\n\nconst api = new Client(\"https://test.api.hypercerts.dev\");\nconst params: org.hypercerts.context.listAcknowledgements.$Params = {\n  includeTotal: false,\n  sortDirection: \"desc\",\n  limit: 5,\n};\n\nconst { acknowledgements, cursor }: org.hypercerts.context.listAcknowledgements.Output =\n  await api.call(org.hypercerts.context.listAcknowledgements, params);\n\ntype AcknowledgementView = org.hypercerts.api.defs.AcknowledgementView;"
           }
         ],
         "responses": {
@@ -5273,6 +5672,13 @@
               "type": "string",
               "maxLength": 8192
             }
+          }
+        ],
+        "x-codeSamples": [
+          {
+            "lang": "typescript",
+            "label": "TypeScript",
+            "source": "import { Client } from \"@atproto/lex\";\nimport { org } from \"@hypercerts-org/api\";\n\nconst api = new Client(\"https://test.api.hypercerts.dev\");\nconst params: org.hypercerts.context.listAttachments.$Params = {\n  includeTotal: false,\n  sortDirection: \"desc\",\n  limit: 5,\n};\n\nconst { attachments, cursor }: org.hypercerts.context.listAttachments.Output =\n  await api.call(org.hypercerts.context.listAttachments, params);\n\ntype AttachmentView = org.hypercerts.context.getAttachment.AttachmentView;"
           }
         ],
         "responses": {
@@ -5423,6 +5829,13 @@
             }
           }
         ],
+        "x-codeSamples": [
+          {
+            "lang": "typescript",
+            "label": "TypeScript",
+            "source": "import { Client } from \"@atproto/lex\";\nimport { org } from \"@hypercerts-org/api\";\n\nconst api = new Client(\"https://test.api.hypercerts.dev\");\nconst params: org.hypercerts.context.listEvaluations.$Params = {\n  includeTotal: false,\n  sortDirection: \"desc\",\n  limit: 5,\n};\n\nconst { evaluations, cursor }: org.hypercerts.context.listEvaluations.Output =\n  await api.call(org.hypercerts.context.listEvaluations, params);\n\ntype EvaluationView = org.hypercerts.context.getEvaluation.EvaluationView;"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful response.",
@@ -5551,6 +5964,13 @@
             }
           }
         ],
+        "x-codeSamples": [
+          {
+            "lang": "typescript",
+            "label": "TypeScript",
+            "source": "import { Client } from \"@atproto/lex\";\nimport { org } from \"@hypercerts-org/api\";\n\nconst api = new Client(\"https://test.api.hypercerts.dev\");\nconst params: org.hypercerts.context.listMeasurements.$Params = {\n  includeTotal: false,\n  sortDirection: \"desc\",\n  limit: 5,\n};\n\nconst { measurements, cursor }: org.hypercerts.context.listMeasurements.Output =\n  await api.call(org.hypercerts.context.listMeasurements, params);\n\ntype MeasurementView = org.hypercerts.context.getMeasurement.MeasurementView;"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful response.",
@@ -5593,6 +6013,13 @@
               "type": "string",
               "format": "at-uri"
             }
+          }
+        ],
+        "x-codeSamples": [
+          {
+            "lang": "typescript",
+            "label": "TypeScript",
+            "source": "import { Client } from \"@atproto/lex\";\nimport { org } from \"@hypercerts-org/api\";\n\nconst api = new Client(\"https://test.api.hypercerts.dev\");\nconst params: org.hypercerts.entity.getFeature.$Params = {\n  uri: \"at://did:plc:bbbbbbbbbbbbbbbbbbbbbbbb/org.hypercerts.entity.feature/3k2abc\",\n};\n\nconst { feature }: org.hypercerts.entity.getFeature.Output =\n  await api.call(org.hypercerts.entity.getFeature, params);\n\ntype FeatureView = org.hypercerts.entity.defs.FeatureView;"
           }
         ],
         "responses": {
@@ -5737,6 +6164,13 @@
             }
           }
         ],
+        "x-codeSamples": [
+          {
+            "lang": "typescript",
+            "label": "TypeScript",
+            "source": "import { Client } from \"@atproto/lex\";\nimport { org } from \"@hypercerts-org/api\";\n\nconst api = new Client(\"https://test.api.hypercerts.dev\");\nconst params: org.hypercerts.entity.listFeatures.$Params = {\n  includeTotal: false,\n  sortDirection: \"desc\",\n  limit: 5,\n};\n\nconst { features, cursor }: org.hypercerts.entity.listFeatures.Output =\n  await api.call(org.hypercerts.entity.listFeatures, params);\n\ntype FeatureView = org.hypercerts.entity.defs.FeatureView;"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful response.",
@@ -5779,6 +6213,13 @@
               "type": "string",
               "format": "at-uri"
             }
+          }
+        ],
+        "x-codeSamples": [
+          {
+            "lang": "typescript",
+            "label": "TypeScript",
+            "source": "import { Client } from \"@atproto/lex\";\nimport { org } from \"@hypercerts-org/api\";\n\nconst api = new Client(\"https://test.api.hypercerts.dev\");\nconst params: org.hypercerts.funding.getReceipt.$Params = {\n  uri: \"at://did:plc:bbbbbbbbbbbbbbbbbbbbbbbb/org.hypercerts.funding.receipt/3k2abc\",\n};\n\nconst { receipt }: org.hypercerts.funding.getReceipt.Output =\n  await api.call(org.hypercerts.funding.getReceipt, params);\n\ntype ReceiptView = org.hypercerts.funding.getReceipt.ReceiptView;"
           }
         ],
         "responses": {
@@ -5962,6 +6403,13 @@
             }
           }
         ],
+        "x-codeSamples": [
+          {
+            "lang": "typescript",
+            "label": "TypeScript",
+            "source": "import { Client } from \"@atproto/lex\";\nimport { org } from \"@hypercerts-org/api\";\n\nconst api = new Client(\"https://test.api.hypercerts.dev\");\nconst params: org.hypercerts.funding.listReceipts.$Params = {\n  includeTotal: false,\n  sortDirection: \"desc\",\n  limit: 5,\n};\n\nconst { receipts, cursor }: org.hypercerts.funding.listReceipts.Output =\n  await api.call(org.hypercerts.funding.listReceipts, params);\n\ntype ReceiptView = org.hypercerts.funding.getReceipt.ReceiptView;"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful response.",
@@ -6008,6 +6456,13 @@
               "type": "string",
               "format": "at-uri"
             }
+          }
+        ],
+        "x-codeSamples": [
+          {
+            "lang": "typescript",
+            "label": "TypeScript",
+            "source": "import { Client } from \"@atproto/lex\";\nimport { org } from \"@hypercerts-org/api\";\n\nconst api = new Client(\"https://test.api.hypercerts.dev\");\nconst params: org.hypercerts.vocab.getVocabTag.$Params = {\n  uri: \"at://did:plc:bbbbbbbbbbbbbbbbbbbbbbbb/org.hypercerts.vocab.tag/3k2abc\",\n};\n\nconst { vocabTag }: org.hypercerts.vocab.getVocabTag.Output =\n  await api.call(org.hypercerts.vocab.getVocabTag, params);\n\ntype VocabTagView = org.hypercerts.vocab.getVocabTag.VocabTagView;"
           }
         ],
         "responses": {
@@ -6129,6 +6584,13 @@
             }
           }
         ],
+        "x-codeSamples": [
+          {
+            "lang": "typescript",
+            "label": "TypeScript",
+            "source": "import { Client } from \"@atproto/lex\";\nimport { org } from \"@hypercerts-org/api\";\n\nconst api = new Client(\"https://test.api.hypercerts.dev\");\nconst params: org.hypercerts.vocab.listVocabTags.$Params = {\n  includeTotal: false,\n  sortDirection: \"desc\",\n  limit: 5,\n};\n\nconst { vocabTags, cursor }: org.hypercerts.vocab.listVocabTags.Output =\n  await api.call(org.hypercerts.vocab.listVocabTags, params);\n\ntype VocabTagView = org.hypercerts.vocab.getVocabTag.VocabTagView;"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful response.",
@@ -6175,6 +6637,13 @@
               "type": "string",
               "format": "at-uri"
             }
+          }
+        ],
+        "x-codeSamples": [
+          {
+            "lang": "typescript",
+            "label": "TypeScript",
+            "source": "import { Client } from \"@atproto/lex\";\nimport { org } from \"@hypercerts-org/api\";\n\nconst api = new Client(\"https://test.api.hypercerts.dev\");\nconst params: org.hypercerts.workscope.getWorkscopeTag.$Params = {\n  uri: \"at://did:plc:bbbbbbbbbbbbbbbbbbbbbbbb/org.hypercerts.workscope.tag/3k2abc\",\n};\n\nconst { workscopeTag }: org.hypercerts.workscope.getWorkscopeTag.Output =\n  await api.call(org.hypercerts.workscope.getWorkscopeTag, params);\n\ntype WorkscopeTagView = org.hypercerts.workscope.getWorkscopeTag.WorkscopeTagView;"
           }
         ],
         "responses": {
@@ -6295,6 +6764,13 @@
               "type": "string",
               "maxLength": 8192
             }
+          }
+        ],
+        "x-codeSamples": [
+          {
+            "lang": "typescript",
+            "label": "TypeScript",
+            "source": "import { Client } from \"@atproto/lex\";\nimport { org } from \"@hypercerts-org/api\";\n\nconst api = new Client(\"https://test.api.hypercerts.dev\");\nconst params: org.hypercerts.workscope.listWorkscopeTags.$Params = {\n  includeTotal: false,\n  sortDirection: \"desc\",\n  limit: 5,\n};\n\nconst { workscopeTags, cursor }: org.hypercerts.workscope.listWorkscopeTags.Output =\n  await api.call(org.hypercerts.workscope.listWorkscopeTags, params);\n\ntype WorkscopeTagView = org.hypercerts.workscope.getWorkscopeTag.WorkscopeTagView;"
           }
         ],
         "responses": {

@@ -1,3 +1,5 @@
+import { typescriptSample } from "./typescript-sample.mjs";
+
 export const DEFAULT_SERVER_URL = "https://test.api.hypercerts.dev";
 
 const SCHEMA_FIELDS = [
@@ -156,8 +158,23 @@ function operationParameters(parametersDef, id, lexicons, schemas) {
   return parameters;
 }
 
-function operationFor(lexicon, lexicons, schemas, coverage, sources) {
+function querySample(lexicon, lexicons, parameters, serverUrl) {
+  const { id, defs } = lexicon;
+  const output = defs.output;
+  // Follow the response view to its record type, including shared view definitions.
+  // The query's namespace alone doesn't identify the collection (e.g. getEvmLink).
+  const result = output?.properties?.[output.required?.[0]];
+  const ref = result?.items?.ref ?? result?.ref;
+  const view = ref?.endsWith("View") ? referenceParts(ref, id) : undefined;
+  const record = view
+    ? lexicons.get(view.lexiconId)?.defs[view.definitionName]?.properties?.record?.ref
+    : undefined;
+  return typescriptSample({ id, parameters, serverUrl, output, view, record });
+}
+
+function operationFor(lexicon, lexicons, schemas, metadata) {
   const { id } = lexicon;
+  const { coverage = {}, sources = {}, serverUrl = DEFAULT_SERVER_URL } = metadata;
   const main = lexicon.defs.main;
   const isQuery = main.type === "query";
   const parameters = operationParameters(main.parameters, id, lexicons, schemas);
@@ -168,6 +185,9 @@ function operationFor(lexicon, lexicons, schemas, coverage, sources) {
     tags: [namespaceTag(id)],
     description: main.description ?? `XRPC ${main.type} ${id}`,
     parameters,
+    ...(isQuery
+      ? { "x-codeSamples": [querySample(lexicon, lexicons, parameters, serverUrl)] }
+      : {}),
     responses: {
       200: {
         description: "Successful response.",
@@ -204,13 +224,7 @@ export function buildOpenApi(lexicons, metadata = {}) {
 
   for (const lexicon of sorted) {
     if (!lexicon?.id || !["query", "procedure"].includes(lexicon.defs?.main?.type)) continue;
-    const { method, operation } = operationFor(
-      lexicon,
-      lexiconMap,
-      schemas,
-      metadata.coverage ?? {},
-      metadata.sources ?? {},
-    );
+    const { method, operation } = operationFor(lexicon, lexiconMap, schemas, metadata);
     const path = `/xrpc/${lexicon.id}`;
     paths[path] ??= {};
     paths[path][method] = operation;
