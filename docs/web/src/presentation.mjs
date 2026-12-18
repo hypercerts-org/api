@@ -1,4 +1,4 @@
-export const DEFAULT_SERVER_URL = "https://test.api.hypercerts.dev";
+export const DEFAULT_SERVER_URL = "https://api.test.hypercerts.dev";
 
 export const PRESENTATION_DESCRIPTION = `Explore public Hypercerts XRPC queries. Browse endpoints, inspect parameters, and try requests against your selected server.
 
@@ -85,6 +85,8 @@ export function parseHappyviewServers(input) {
     let url;
     try {
       url = normalizeBaseUrl(server.url);
+      // Older Vercel configurations still name the retired test origin.
+      if (url === "https://test.api.hypercerts.dev") url = DEFAULT_SERVER_URL;
     } catch (error) {
       throw new TypeError(`${entry} has an invalid URL: ${error.message}`);
     }

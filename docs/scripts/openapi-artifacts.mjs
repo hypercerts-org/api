@@ -1,3 +1,5 @@
+import service from "../../happyview-modules/package.json" with { type: "json" };
+import bindings from "../../packages/api/package.json" with { type: "json" };
 import { buildOpenApi, DEFAULT_SERVER_URL } from "./openapi.mjs";
 
 /** Repository-relative location of the OpenAPI copy bundled with the hypercerts-api skill. */
@@ -72,9 +74,10 @@ export function buildDocumentationArtifacts(sourceIndex, lexicons) {
     coverage,
     sources,
     serverUrl: DEFAULT_SERVER_URL,
-    version: "manifest-snapshot",
+    version: service.version,
     source: `${sourceIndex.apiManifest}; @hypercerts-org/lexicon@${sourceIndex.pinnedLexiconPackage}`,
   });
+  document["x-hypercerts-bindings-version"] = bindings.version;
   if (document["x-hypercerts-unresolved-references"].length > 0) {
     const references = document["x-hypercerts-unresolved-references"]
       .map(({ component, reference }) => `${component} -> ${reference}`)

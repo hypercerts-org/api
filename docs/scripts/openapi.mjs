@@ -1,6 +1,6 @@
 import { typescriptSample } from "./typescript-sample.mjs";
 
-export const DEFAULT_SERVER_URL = "https://test.api.hypercerts.dev";
+export const DEFAULT_SERVER_URL = "https://api.test.hypercerts.dev";
 
 const SCHEMA_FIELDS = [
   "type",
