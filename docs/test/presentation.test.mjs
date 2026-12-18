@@ -91,7 +91,7 @@ test("presentation preserves endpoint contracts and explains unresolved schema r
     /response schemas may be partial|CORS|browser/i,
   );
   assert.deepEqual(presentation.servers, [
-    { url: "https://test.api.hypercerts.dev", description: "API test (default)" },
+    { url: "https://test.api.hypercerts.dev", description: "Selected server" },
   ]);
   assert.equal(Object.hasOwn(presentation, "x-hypercerts-source"), false);
   assert.equal(Object.hasOwn(presentation, "x-hypercerts-unresolved-references"), false);
@@ -126,6 +126,19 @@ test("presentation preserves endpoint contracts and explains unresolved schema r
     description:
       "Schema reference demo.external.record is outside the committed local Lexicon snapshot.",
   });
+});
+
+test("TypeScript samples follow the selected server without changing the download", () => {
+  const custom = normalizeBaseUrl("https://example.test/api/$&/");
+  const presentation = createPresentationSpec(source, custom);
+  for (const [path, { get }] of Object.entries(source.paths)) {
+    const sample = presentation.paths[path].get["x-codeSamples"].find(
+      (s) => s.lang === "typescript",
+    );
+    assert.ok(sample.source.includes(`new Client("${custom}")`), path);
+    assert.ok(sample.source.includes(`api.call(${get["x-lexicon-id"]},`), path);
+    assert.ok(get["x-codeSamples"][0].source.includes(source.servers[0].url), path);
+  }
 });
 
 test("build-time HappyView server config keeps an ordered default and rejects invalid settings", () => {

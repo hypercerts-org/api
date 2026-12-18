@@ -1,5 +1,9 @@
 # Request construction, filters, and pagination
 
+## Use the TypeScript bindings
+
+Install `@hypercerts-org/api` with its peers `@atproto/lex` and `@hypercerts-org/lexicon`. Each query in the [bundled OpenAPI contract](openapi.json) has a TypeScript `x-codeSamples` entry with its namespace import, `Client.call`, parameters and result types. Replace the sample server and illustrative identifiers with your target and inputs. Reuse a `Client` per server. It validates responses by default and serializes arrays as repeated keys. The exported `$Params` includes resolved defaults; callers can omit defaulted fields when passing parameters directly to `Client.call`.
+
 ## Build one public XRPC GET
 
 Every query is `GET /xrpc/<full NSID>` on either base URL in the parent [`SKILL.md`](../SKILL.md). Encode every argument in the query string. Do not send a request body or credentials.
