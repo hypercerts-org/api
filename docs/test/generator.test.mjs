@@ -77,6 +77,8 @@ test("OpenAPI generation preserves query contract and marks unresolved refs", ()
   assert.equal(Object.hasOwn(search.schema, "description"), false);
   assert.equal(search.schema.maxLength, 40);
   assert.equal(search.example, "river bank");
+  assert.match(operation["x-codeSamples"][0].source, /search: "river bank"/);
+  assert.match(operation["x-codeSamples"][0].source, /emptyExample: ""/);
   assert.equal(emptyExample.example, "");
   assert.equal(tags.description, "Repeated tag filters.");
   assert.deepEqual(tags.schema, {
