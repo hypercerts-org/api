@@ -1,0 +1,34 @@
+name: Publish release contract
+
+on:
+  release:
+    types: [published]
+
+permissions: {}
+
+jobs:
+  contract:
+    if: startsWith(github.event.release.tag_name, '@hypercerts-org/happyview-modules@') || startsWith(github.event.release.tag_name, '@hypercerts-org/api@')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ github.event.release.tag_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: Verify the tagged snapshot and published bindings
+        run: |
+          node docs/scripts/generate-openapi.mjs
+          git diff --exit-code -- docs/openapi.json
+          node docs/scripts/check-published.mjs docs/openapi.json happyview-modules/package.json packages/api/package.json "$TAG"
+      - name: Attach the checked snapshot without overwriting a previous asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" docs/openapi.json

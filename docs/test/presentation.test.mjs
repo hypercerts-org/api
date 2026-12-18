@@ -91,7 +91,7 @@ test("presentation preserves endpoint contracts and explains unresolved schema r
     /response schemas may be partial|CORS|browser/i,
   );
   assert.deepEqual(presentation.servers, [
-    { url: "https://test.api.hypercerts.dev", description: "Selected server" },
+    { url: "https://api.test.hypercerts.dev", description: "Selected server" },
   ]);
   assert.equal(Object.hasOwn(presentation, "x-hypercerts-source"), false);
   assert.equal(Object.hasOwn(presentation, "x-hypercerts-unresolved-references"), false);
@@ -144,7 +144,10 @@ test("TypeScript samples follow the selected server without changing the downloa
 test("build-time HappyView server config keeps an ordered default and rejects invalid settings", () => {
   const parse = presentationModule.parseHappyviewServers;
   assert.deepEqual(parse(undefined), [
-    { label: "API test", url: "https://test.api.hypercerts.dev" },
+    { label: "API test", url: "https://api.test.hypercerts.dev" },
+  ]);
+  assert.deepEqual(parse('[{"label":"Test","url":"https://test.api.hypercerts.dev/"}]'), [
+    { label: "Test", url: "https://api.test.hypercerts.dev" },
   ]);
   assert.deepEqual(
     parse(
