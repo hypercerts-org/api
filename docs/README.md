@@ -13,12 +13,12 @@ pnpm install --frozen-lockfile
 pnpm docs:dev
 ```
 
-Open <http://127.0.0.1:5173>. The explorer defaults to `https://test.api.hypercerts.dev`; a Custom server choice is also available. Requests go directly from your browser to the selected server.
+Open <http://127.0.0.1:5173>. The explorer defaults to `https://api.test.hypercerts.dev`; a Custom server choice is also available. Requests go directly from your browser to the selected server.
 
 To offer named servers, set `VITE_HAPPYVIEW_SERVERS` when starting the dev server or building the site:
 
 ```sh
-VITE_HAPPYVIEW_SERVERS='[{"label":"Staging","url":"https://api.staging.hypercerts.dev"},{"label":"Test","url":"https://test.api.hypercerts.dev"},{"label":"Production","url":"https://api.hypercerts.dev"}]' pnpm docs:dev
+VITE_HAPPYVIEW_SERVERS='[{"label":"Staging","url":"https://api.staging.hypercerts.dev"},{"label":"Test","url":"https://api.test.hypercerts.dev"},{"label":"Production","url":"https://api.hypercerts.dev"}]' pnpm docs:dev
 ```
 
 The value must be a nonempty JSON array of labeled, distinct http(s) base URLs without credentials, query, or fragment. The first entry is the default; Custom remains available. These URLs are public in the browser bundle, so do not include secrets. Changing a deployed site's configuration requires a rebuild and redeploy.
@@ -49,4 +49,14 @@ pnpm --filter hypercerts-api-endpoints test
 
 The filtered `build` command writes the deployable static site to `docs/dist/`; `preview` serves that build locally, and `test` runs the explorer suite. The workspace-root `pnpm build` also builds the API Lua bundles.
 
-**Font licenses:** The body font, Hanken Grotesk, and the display font, Instrument Serif, are both under the SIL Open Font License 1.1. Their licenses are in `docs/public/fonts/OFL-HankenGrotesk.txt` and `docs/public/fonts/OFL-InstrumentSerif.txt`.
+The version PR regenerates `info.version` (service) and `x-hypercerts-bindings-version` (client). When the release bot publishes either GitHub Release, `reference.yml` checks the tagged snapshot against the exact npm package in a temporary consumer and attaches `openapi.json` to the release. Retry the failed job if npm has not propagated yet. The live explorer follows `production`, independently of release assets and the version running on any selected server.
+
+## Reuse the explorer
+
+Other services can depend on this private workspace directory at a reviewed commit (`github:hypercerts-org/api#<full-sha>&path:/docs` with pnpm). This requires no npm release. Pin the source and lockfile together. Each site builds and hosts its own assets.
+
+- Pass the service's public method Lexicons and any referenced definitions to `buildServiceOpenApi` in `scripts/openapi.mjs`. Supply `info`, `servers`, `source`, optional `securitySchemes`, and `describe({ lexicon, parameters })` returning operation metadata and `samples`. Include only methods the service actually serves. Check unresolved references and compile the samples against the service's own bindings.
+- `typedCall` in `scripts/typescript-sample.mjs` renders the client, imports and typed result. Supply the setup, arguments and any extra types for that service.
+- Use `mountExplorer` from `web/src/Explorer.tsx` in a Vite app with this directory's `public/` assets. Supply the generated `spec`, named `servers`, short `name`, `guide` URL, download `filename` and `introduction`. Serve the same spec at `/openapi.json`. The test button and custom server are opt-in (`interactive`); the public read API enables them.
+
+**Font licenses:** Instrument Sans and Geist Mono are the Latin variable fonts from Fontsource 5.3.1. Their SIL Open Font License 1.1 files and those of the previous fonts are in `docs/public/fonts/`.

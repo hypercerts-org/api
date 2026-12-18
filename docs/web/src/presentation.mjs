@@ -1,6 +1,6 @@
-export const DEFAULT_SERVER_URL = "https://test.api.hypercerts.dev";
+export const DEFAULT_SERVER_URL = "https://api.test.hypercerts.dev";
 
-const PRESENTATION_DESCRIPTION = `Explore public Hypercerts XRPC queries. Browse endpoints, inspect parameters, and try requests against your selected server.
+export const PRESENTATION_DESCRIPTION = `Explore public Hypercerts XRPC queries. Browse endpoints, inspect parameters, and try requests against your selected server.
 
 **TypeScript** · Choose TypeScript in any request example to copy a typed call. Install the [API package and its peers](https://docs.hypercerts.org/reference/typescript/api) once:
 
@@ -85,6 +85,8 @@ export function parseHappyviewServers(input) {
     let url;
     try {
       url = normalizeBaseUrl(server.url);
+      // Older Vercel configurations still name the retired test origin.
+      if (url === "https://test.api.hypercerts.dev") url = DEFAULT_SERVER_URL;
     } catch (error) {
       throw new TypeError(`${entry} has an invalid URL: ${error.message}`);
     }
@@ -102,23 +104,26 @@ export function parseHappyviewServers(input) {
  * Make an in-memory presentation copy without changing generated artifacts.
  * @param {Record<string, any>} source
  * @param {string} [serverUrl]
+ * @param {string} [introduction]
  */
-export function createPresentationSpec(source, serverUrl = DEFAULT_SERVER_URL) {
+export function createPresentationSpec(
+  source,
+  serverUrl = DEFAULT_SERVER_URL,
+  introduction = PRESENTATION_DESCRIPTION,
+) {
   const spec = structuredClone(source);
   spec.info = {
     ...spec.info,
-    version: "local",
-    description: PRESENTATION_DESCRIPTION,
+    description: introduction,
   };
   spec.servers = [{ url: serverUrl, description: "Selected server" }];
 
   // Scalar updates its HTTP examples but treats custom samples as literal text.
   for (const path of Object.values(spec.paths)) {
-    for (const sample of path.get?.["x-codeSamples"] ?? []) {
+    for (const sample of [path.get, path.post].flatMap((op) => op?.["x-codeSamples"] ?? [])) {
       if (sample.lang === "typescript") {
-        sample.source = sample.source.replace(
-          `new Client(${JSON.stringify(source.servers[0].url)})`,
-          () => `new Client(${JSON.stringify(serverUrl)})`,
+        sample.source = sample.source.replaceAll(JSON.stringify(source.servers[0].url), () =>
+          JSON.stringify(serverUrl),
         );
       }
     }

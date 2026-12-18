@@ -2,24 +2,15 @@
 @import "@hypercerts-org/ui-react/styles.css";
 
 @font-face {
-  font-family: "Instrument Serif";
-  src: url("/fonts/InstrumentSerif-Regular.woff2") format("woff2");
-  font-weight: 400;
-  font-style: normal;
+  font-family: "Instrument Sans";
+  src: url("/fonts/instrument-sans.woff2") format("woff2");
+  font-weight: 400 700;
   font-display: swap;
 }
 
 @font-face {
-  font-family: "Instrument Serif";
-  src: url("/fonts/InstrumentSerif-Italic.woff2") format("woff2");
-  font-weight: 400;
-  font-style: italic;
-  font-display: swap;
-}
-
-@font-face {
-  font-family: "Hanken Grotesk";
-  src: url("/fonts/HankenGrotesk-Variable.woff2") format("woff2");
+  font-family: "Geist Mono";
+  src: url("/fonts/geist-mono.woff2") format("woff2");
   font-weight: 100 900;
   font-style: normal;
   font-display: swap;
@@ -27,15 +18,15 @@
 
 :root {
   --brand-white: #ffffff;
-  --ui-bg: #f1f1f1;
-  --surface-cream: #f9f6ef;
-  --brand-black: #000000;
-  --ui-grey-dark: #535353;
-  --ui-grey-muted: #666666;
-  --ui-separator: #d2d2d2;
-  --brand-accent: #af2901;
+  --ui-bg: #f6f5f1;
+  --surface-cream: #dcefe6;
+  --brand-black: #2b2a27;
+  --ui-grey-dark: #464541;
+  --ui-grey-muted: #686762;
+  --ui-separator: #e1dfd8;
+  --brand-accent: #0a6e55;
   --status-danger-bg: #f9eeeb;
-  --body-font-family: "Hanken Grotesk", system-ui, sans-serif;
+  --body-font-family: "Instrument Sans", system-ui, sans-serif;
   /* @hypercerts-org/ui-react sets --font-body for its components (read through
    * --hc-font-body); point it at the same stack. */
   --font-body: var(--body-font-family);
@@ -49,6 +40,7 @@
 
 .light-mode {
   --scalar-font: var(--body-font-family);
+  --scalar-font-code: "Geist Mono", ui-monospace, monospace;
   --scalar-background-1: var(--brand-white);
   --scalar-background-2: var(--ui-bg);
   --scalar-background-3: var(--surface-cream);
@@ -138,6 +130,7 @@ select {
 
 .header-actions {
   display: flex;
+  flex-wrap: wrap;
   min-width: 0;
   align-items: center;
   justify-content: flex-end;
@@ -198,7 +191,7 @@ select {
 }
 
 .custom-server-form input[aria-invalid="true"] {
-  border-color: var(--brand-accent);
+  border-color: #af2901;
   background: var(--status-danger-bg);
 }
 
@@ -226,15 +219,16 @@ select {
   width: max-content;
   max-width: min(360px, 80vw);
   padding: 8px 10px;
-  border: 1px solid var(--brand-accent);
+  border: 1px solid #af2901;
   border-radius: 5px;
   background: var(--status-danger-bg);
-  color: var(--brand-accent);
+  color: #af2901;
   font-size: 12px;
 }
 
 .download-link {
   display: inline-flex;
+  min-block-size: 32px;
   min-width: max-content;
   align-items: center;
   gap: 7px;
@@ -243,8 +237,10 @@ select {
   text-decoration: none;
 }
 
-.download-link:hover {
+.download-link:hover,
+.download-link:focus-visible {
   color: var(--brand-accent);
+  text-decoration: underline;
 }
 
 .reference-main {
