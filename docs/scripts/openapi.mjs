@@ -94,6 +94,19 @@ function objectSchema(source, result, currentLexiconId, lexicons, schemas, activ
 
 function toSchema(source, currentLexiconId, lexicons, schemas, active = new Set()) {
   if (!source || typeof source !== "object") return {};
+  if (source.type === "unknown") return { description: source.description ?? "Any JSON value." };
+  if (source.type === "blob") {
+    return {
+      type: "object",
+      required: ["$type", "ref", "mimeType", "size"],
+      properties: {
+        $type: { type: "string", const: "blob" },
+        ref: { type: "object", required: ["$link"], properties: { $link: { type: "string" } } },
+        mimeType: { type: "string" },
+        size: { type: "integer", minimum: 0 },
+      },
+    };
+  }
   if (source.type === "ref") {
     return referenceSchema(source.ref, currentLexiconId, lexicons, schemas, active);
   }
@@ -172,22 +185,20 @@ function querySample(lexicon, lexicons, parameters, serverUrl) {
   return typescriptSample({ id, parameters, serverUrl, output, view, record });
 }
 
-function operationFor(lexicon, lexicons, schemas, metadata) {
+function operationFor(lexicon, lexicons, schemas, describe) {
   const { id } = lexicon;
-  const { coverage = {}, sources = {}, serverUrl = DEFAULT_SERVER_URL } = metadata;
   const main = lexicon.defs.main;
   const isQuery = main.type === "query";
   const parameters = operationParameters(main.parameters, id, lexicons, schemas);
 
   const output = main.output?.schema ? toSchema(main.output.schema, id, lexicons, schemas) : {};
+  const { samples, ...details } = describe({ lexicon, lexicons, parameters });
   const operation = {
     operationId: id.replaceAll(".", "_"),
     tags: [namespaceTag(id)],
     description: main.description ?? `XRPC ${main.type} ${id}`,
     parameters,
-    ...(isQuery
-      ? { "x-codeSamples": [querySample(lexicon, lexicons, parameters, serverUrl)] }
-      : {}),
+    ...(samples ? { "x-codeSamples": samples } : {}),
     responses: {
       200: {
         description: "Successful response.",
@@ -197,17 +208,18 @@ function operationFor(lexicon, lexicons, schemas, metadata) {
       },
     },
     "x-lexicon-id": id,
-    "x-hypercerts-coverage": coverage[id] ?? "unclassified",
-    ...(sources[id] ? { "x-hypercerts-source": sources[id] } : {}),
+    ...details,
   };
   if (Array.isArray(main.errors) && main.errors.length > 0)
     operation["x-lexicon-errors"] = main.errors;
-  if (main.type === "procedure" && main.input?.schema) {
+  if (main.type === "procedure" && main.input) {
     operation.requestBody = {
       required: true,
       content: {
         [main.input.encoding ?? "application/json"]: {
-          schema: toSchema(main.input.schema, id, lexicons, schemas),
+          schema: main.input.schema
+            ? toSchema(main.input.schema, id, lexicons, schemas)
+            : { type: "string", format: "binary" },
         },
       },
     };
@@ -216,15 +228,44 @@ function operationFor(lexicon, lexicons, schemas, metadata) {
 }
 
 export function buildOpenApi(lexicons, metadata = {}) {
+  const { coverage = {}, sources = {}, serverUrl = DEFAULT_SERVER_URL } = metadata;
+  return buildServiceOpenApi(lexicons, {
+    info: {
+      title: "Hypercerts API",
+      version: metadata.version ?? "source-snapshot",
+      description:
+        "Public Hypercerts XRPC endpoints. Coverage labels describe local source manifests, not deployment or runtime verification. Records that fail Lexicon validation are omitted from every response, as if they were not indexed.",
+    },
+    servers: [{ url: serverUrl, description: "API test server (default)" }],
+    source: metadata.source ?? "Committed Lexicon snapshots in sources/lexicons.",
+    describe({ lexicon, lexicons, parameters }) {
+      const { id } = lexicon;
+      return {
+        ...(lexicon.defs.main.type === "query"
+          ? { samples: [querySample(lexicon, lexicons, parameters, serverUrl)] }
+          : {}),
+        "x-hypercerts-coverage": coverage[id] ?? "unclassified",
+        ...(sources[id] ? { "x-hypercerts-source": sources[id] } : {}),
+      };
+    },
+  });
+}
+
+// Each service selects its public Lexicons and supplies policy not expressed by them.
+export function buildServiceOpenApi(
+  lexicons,
+  { info, servers, source, describe, securitySchemes },
+) {
   const sorted = [...lexicons].sort((left, right) => left.id.localeCompare(right.id));
   const lexiconMap = new Map(sorted.map((lexicon) => [lexicon.id, lexicon]));
+  if (lexiconMap.size !== sorted.length) throw new Error("Duplicate Lexicon ID");
   const schemas = {};
   const paths = {};
   const tags = new Set();
 
   for (const lexicon of sorted) {
     if (!lexicon?.id || !["query", "procedure"].includes(lexicon.defs?.main?.type)) continue;
-    const { method, operation } = operationFor(lexicon, lexiconMap, schemas, metadata);
+    const { method, operation } = operationFor(lexicon, lexiconMap, schemas, describe);
     const path = `/xrpc/${lexicon.id}`;
     paths[path] ??= {};
     paths[path][method] = operation;
@@ -233,19 +274,12 @@ export function buildOpenApi(lexicons, metadata = {}) {
 
   return {
     openapi: "3.1.0",
-    info: {
-      title: "Hypercerts API",
-      version: metadata.version ?? "source-snapshot",
-      description:
-        "Public Hypercerts XRPC endpoints. Coverage labels describe local source manifests, not deployment or runtime verification. Records that fail Lexicon validation are omitted from every response, as if they were not indexed.",
-    },
-    servers: [
-      { url: metadata.serverUrl ?? DEFAULT_SERVER_URL, description: "API test server (default)" },
-    ],
+    info,
+    servers,
     tags: [...tags].sort().map((name) => ({ name })),
     paths,
-    components: { schemas },
-    "x-hypercerts-source": metadata.source ?? "Committed Lexicon snapshots in sources/lexicons.",
+    components: { schemas, ...(securitySchemes ? { securitySchemes } : {}) },
+    "x-hypercerts-source": source,
     "x-hypercerts-unresolved-references": Object.entries(schemas)
       .filter(([, schema]) => Object.hasOwn(schema, "x-lexicon-ref"))
       .map(([name, schema]) => ({ component: name, reference: schema["x-lexicon-ref"] }))
