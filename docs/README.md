@@ -23,6 +23,8 @@ VITE_HAPPYVIEW_SERVERS='[{"label":"Staging","url":"https://api.staging.hypercert
 
 The value must be a nonempty JSON array of labeled, distinct http(s) base URLs without credentials, query, or fragment. The first entry is the default; Custom remains available. These URLs are public in the browser bundle, so do not include secrets. Changing a deployed site's configuration requires a rebuild and redeploy.
 
+Choose **TypeScript** in an operation's request examples for a typed `@hypercerts-org/api` call. The client URL follows the request server. Sample identifiers are placeholders: substitute a DID or record URI from the selected server. See the [API package guide](https://docs.hypercerts.org/reference/typescript/api) for setup.
+
 ## Refresh the committed API reference
 
 From the workspace root, run:
@@ -34,6 +36,8 @@ pnpm docs:sync
 The command reads `happyview-modules/manifest.json`, the registered module manifests, local API Lexicons, and the pinned `@hypercerts-org/lexicon` package. It refreshes the endpoint index, committed Lexicon snapshots, and both OpenAPI snapshots. Schema references are resolved locally; the command does not fetch remote Lexicons or contact HappyView. Install the repository-pinned dependencies first with `pnpm install --frozen-lockfile`.
 
 The exact explorer operations and their module inclusion come from the manifest. Manifest inclusion does not imply runtime or deployment validation. The endpoint test suite, also run by the workspace-root `pnpm check`, performs a read-only freshness check of the full index metadata, every referenced snapshot (including pinned package schemas), and both OpenAPI snapshots against the current API sources. That check requires the pinned Lexicon dependency, but the explorer build and runtime still use committed snapshots without needing an API checkout.
+
+`pnpm docs:sync` also generates `x-codeSamples` for each query in both snapshots. Prefer examples declared in the Lexicon. For required inputs without examples, `scripts/typescript-sample.mjs` supplies illustrative values. The exported `$Params` type includes defaulted fields even when callers can omit them. `pnpm --filter @hypercerts-org/api test` compiles the committed samples against the built package and its peers as part of `pnpm check`.
 
 ## Build and check
 
