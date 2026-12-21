@@ -27,7 +27,7 @@ jobs:
       matrix:
         include:
           - environment: Test
-            url: https://test.api.hypercerts.dev
+            url: https://api.test.hypercerts.dev
           - environment: Staging
             url: https://api.staging.hypercerts.dev
           - environment: Production
