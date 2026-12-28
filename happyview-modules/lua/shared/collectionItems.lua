@@ -155,6 +155,8 @@ local function collection_items_response()
     if usable then
       local item = {}
       for key, value in pairs(source) do item[key] = value end
+      -- The source may name its own type (#item); this is a view of it.
+      item["$type"] = nil
       page[#page + 1] = item
       page_sources[#page_sources + 1] = source
     end

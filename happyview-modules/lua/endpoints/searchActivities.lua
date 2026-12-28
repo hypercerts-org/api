@@ -183,6 +183,8 @@ local function activity_projection_hydrate_views(views)
         if type(source) ~= "string" then
           local projection = {}
           for key, value in pairs(source) do projection[key] = value end
+          -- The source may name its own type (#contributor); this is a view of it.
+          projection["$type"] = nil
           projection.contributorInformation = ACTIVITY_PROJECTION_NULL
           projection.actor = ACTIVITY_PROJECTION_NULL
           projections[#projections + 1] = projection

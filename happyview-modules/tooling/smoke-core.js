@@ -24,7 +24,7 @@ export function normalizeBaseUrl(raw) {
     url = new URL(raw);
   } catch {
     throw new Error(
-      `Invalid API base URL "${raw}"; pass --base-url or set API_BASE_URL to an https:// origin such as https://test.api.hypercerts.dev`,
+      `Invalid API base URL "${raw}"; pass --base-url or set API_BASE_URL to an https:// origin such as https://api.test.hypercerts.dev`,
     );
   }
   if (url.protocol !== "https:" && url.protocol !== "http:")
@@ -255,7 +255,7 @@ export function resolveBaseUrl(flags) {
   const raw = flags["base-url"] ?? process.env.API_BASE_URL;
   if (!raw)
     throw new Error(
-      "No API base URL: set API_BASE_URL or pass --base-url (for example https://test.api.hypercerts.dev)",
+      "No API base URL: set API_BASE_URL or pass --base-url (for example https://api.test.hypercerts.dev)",
     );
   return normalizeBaseUrl(raw);
 }

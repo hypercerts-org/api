@@ -29,8 +29,14 @@ function stepScript(name) {
   return body.map((line) => line.slice(margin)).join("\n");
 }
 
+// In a git hook, git sets GIT_DIR and the like to the real repository, and they
+// win over `cwd`: without them, the commands stay in the throwaway repository.
+const env = Object.fromEntries(
+  Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_")),
+);
+
 function git(cwd, ...args) {
-  const result = spawnSync("git", args, { cwd, encoding: "utf8" });
+  const result = spawnSync("git", args, { cwd, env, encoding: "utf8" });
   assert.equal(result.status, 0, `git ${args.join(" ")}: ${result.stderr}`);
   return result.stdout.trim();
 }
@@ -53,7 +59,7 @@ function guard(dir, commit, branch) {
   return spawnSync("bash", ["-e", "-c", stepScript("Check the commit is on the deploy branch")], {
     cwd: dir,
     encoding: "utf8",
-    env: { ...process.env, COMMIT: commit, BRANCH: branch },
+    env: { ...env, COMMIT: commit, BRANCH: branch },
   });
 }
 

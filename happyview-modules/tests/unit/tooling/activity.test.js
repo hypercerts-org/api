@@ -381,6 +381,37 @@ test("getActivity skips legacy string contributors in a dense projection and pre
   );
 });
 
+test("getActivity leaves a contributor's own $type out of its view and keeps it in the record", () => {
+  const recordJson = {
+    $type: ACTIVITY,
+    title: "Typed contributors",
+    createdAt: indexedAt,
+    contributors: [
+      {
+        $type: `${ACTIVITY}#contributor`,
+        contributorIdentity: {
+          $type: `${ACTIVITY}#contributorIdentity`,
+          identity: contributorDid,
+        },
+        contributionWeight: "1",
+      },
+    ],
+  };
+  const result = runGetActivity({ recordJson, serialize: true });
+  assert.equal(result.status, 0, `${result.stderr}${result.stdout}`);
+  const { activity } = JSON.parse(result.stdout);
+  assert.deepEqual(activity.record, recordJson);
+  const [contributor] = activity.contributors;
+  assert.equal(Object.hasOwn(contributor, "$type"), false);
+  assert.deepEqual(
+    contributor.contributorIdentity,
+    recordJson.contributors[0].contributorIdentity,
+    "a union member keeps the $type that tells it apart",
+  );
+  assert.equal(contributor.contributionWeight, "1");
+  assert.equal(contributor.actor.did, contributorDid);
+});
+
 test("getActivity serializes contributor-information indexed_at null and timestamp strings", () => {
   const contributorInformation = {
     ...rows[2],

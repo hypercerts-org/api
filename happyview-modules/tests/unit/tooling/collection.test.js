@@ -886,6 +886,35 @@ assert(second_page.items[1].record == NULL and second_page.cursor == nil)
   assert.equal(result.status, 0, `${result.stderr}${result.stdout}`);
 });
 
+test("listCollectionItems leaves an item's own $type out of its view", () => {
+  const item = {
+    $type: `${COLLECTION}#item`,
+    itemIdentifier: { uri: itemUris[0], cid: `bafyrei${"a".repeat(52)}` },
+    itemWeight: "1",
+  };
+  const source = `
+local NULL = {}
+json = {
+  decode = function(value) if value == 'null' then return NULL end return { items = ${lua([item])} } end,
+}
+toarray = function(value) return value end
+params = { collection = ${JSON.stringify(collectionUri)} }
+db = {
+  backend = function() return 'postgres' end,
+  raw = function(sql, values)
+    if values[1] ~= ${JSON.stringify(collectionUri)} then return {} end
+    return { { uri = values[1], record = 'collection-record' } }
+  end,
+}
+dofile('lua/endpoints/listCollectionItems.lua')
+local view = handle().items[1]
+assert(view['$type'] == nil, 'the item kept its own $type')
+assert(view.itemWeight == '1' and view.itemIdentifier.uri == ${JSON.stringify(itemUris[0])})
+`;
+  const result = spawnSync("lua5.4", ["-e", source], { cwd: root, encoding: "utf8" });
+  assert.equal(result.status, 0, `${result.stderr}${result.stdout}`);
+});
+
 test("listCollectionItems preserves source order and weights and resolves supported items by URI while keeping pinned CIDs", () => {
   const itemCollectionUri = `at://${did}/${COLLECTION}/parent`;
   const featureDid = "did:plc:eeeeeeeeeeeeeeeeeeeeeeee";
