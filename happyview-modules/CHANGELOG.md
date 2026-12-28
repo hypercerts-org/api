@@ -1,5 +1,11 @@
 # @hypercerts-org/happyview-modules
 
+## 0.10.1
+
+### Patch Changes
+
+- [#181](https://github.com/hypercerts-org/api/pull/181) [`1ed2732`](https://github.com/hypercerts-org/api/commit/1ed273240963e979a98d06ff06b2c0bf1d7250ef) Thanks [@kristoferlund](https://github.com/kristoferlund)! - Activities whose contributors name their own `$type` no longer fail response validation. The API copied that `$type` into its own `contributors` entries, where typed clients expect a different one, so one such activity made a whole page of results fail. The items of `listCollectionItems` had the same problem. The original `record` is returned unchanged.
+
 ## 0.10.0
 
 ### Minor Changes

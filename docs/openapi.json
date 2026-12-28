@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Hypercerts API",
-    "version": "0.10.0",
+    "version": "0.10.1",
     "description": "Public Hypercerts XRPC endpoints. Coverage labels describe local source manifests, not deployment or runtime verification. Records that fail Lexicon validation are omitted from every response, as if they were not indexed."
   },
   "servers": [
