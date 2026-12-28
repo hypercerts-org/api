@@ -253,8 +253,8 @@ For the pinned HappyView release, ordinary Lua `error()` exceptions return HTTP 
 Two read-only runners check a deployed API. They send anonymous `GET` requests only and never write.
 
 ```sh
-API_BASE_URL=https://test.api.hypercerts.dev pnpm smoke   # one call per installed query, about 10 seconds
-API_BASE_URL=https://test.api.hypercerts.dev pnpm e2e     # pagination walks, batches, count invariants, about 1-2 minutes
+API_BASE_URL=https://api.test.hypercerts.dev pnpm smoke   # one call per installed query, about 10 seconds
+API_BASE_URL=https://api.test.hypercerts.dev pnpm e2e     # pagination walks, batches, count invariants, about 1-2 minutes
 ```
 
 `--base-url <url>` works instead of `API_BASE_URL`. Run them against Test; Staging and Production are checked by CI.
